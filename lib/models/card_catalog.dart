@@ -57,6 +57,22 @@ class CardCatalog {
     'OFFENSIVE_HORSE': CardInfo('-1马', '装备牌', '你计算与其他角色的距离 -1', equipColor),
   };
 
+  /// 坐骑的专属牌面素材（6 匹名马各一张图，不再共用「+1马/-1马」通用图）
+  static const Map<String, String> _horseArt = {
+    '赤兔': 'HORSE_CHITU',
+    '的卢': 'HORSE_DILU',
+    '绝影': 'HORSE_JUYING',
+    '爪黄飞电': 'HORSE_ZHUAHUANG',
+    '紫骍': 'HORSE_ZIXING',
+    '大宛': 'HORSE_DAYUAN',
+  };
+
+  /// 牌面素材键：坐骑按「马名」取专属图，其余按 typeKey
+  static String artKey(String typeKey, String name) => _horseArt[name] ?? typeKey;
+
+  /// 全部牌（用于牌库 / 牌面自检页面）
+  static List<MapEntry<String, CardInfo>> get allEntries => _map.entries.toList();
+
   static CardInfo of(String typeKey, String fallbackName) {
     return _map[typeKey] ??
         _map[_nameAlias[fallbackName]] ??

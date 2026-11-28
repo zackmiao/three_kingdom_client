@@ -76,6 +76,8 @@ class CardFace extends StatelessWidget {
     'ZHU_GE_LIAN_NU', 'ZHANG_BA_SHE_MAO', 'QING_GANG_JIAN', 'GUAN_SHI_FU',
     'BA_GUA_ZHEN', 'REN_WANG_DUN', 'BAI_YIN_SHI_ZI', 'TENG_JIA',
     'DEFENSIVE_HORSE', 'OFFENSIVE_HORSE',
+    'HORSE_CHITU', 'HORSE_DILU', 'HORSE_JUYING', 'HORSE_ZHUAHUANG',
+    'HORSE_ZIXING', 'HORSE_DAYUAN',
   };
 
   /// 楷体/宋体优先，缺字时回落到系统默认
@@ -93,6 +95,8 @@ class CardFace extends StatelessWidget {
     // 所有内部字号/间距都按宽度等比缩放，改尺寸不会破坏排版
     final double unit = w / handW;
     final info = CardCatalog.of(typeKey, name);
+    // 坐骑按马名取专属牌面，其余按 typeKey 取图
+    final String artKey = CardCatalog.artKey(typeKey, name);
     final accent = info.accent;
 
     return Container(
@@ -117,7 +121,7 @@ class CardFace extends StatelessWidget {
         children: [
           // ---------- 1. 卡面插画（完整铺满，不叠加任何遮罩） ----------
           Image.asset(
-            'assets/cards/$typeKey.png',
+            'assets/cards/$artKey.png',
             fit: BoxFit.cover,
             filterQuality: FilterQuality.high,
             gaplessPlayback: true,

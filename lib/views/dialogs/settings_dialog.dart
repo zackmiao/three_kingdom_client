@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/user_service.dart';
+import '../card_gallery_screen.dart';
 
 /// 设置面板：音效 / 语音 / 动画速度 / 手牌排序 / 战况日志 / 拖拽确认 / 界面缩放
 class SettingsDialog extends StatefulWidget {
@@ -76,6 +77,22 @@ class _SettingsDialogState extends State<SettingsDialog> {
                         _s.confirmDropPlay, (v) => _update(() => _s.confirmDropPlay = v)),
                     _switch('显示战况日志', '底部左侧保留战况按钮',
                         _s.showBattleLog, (v) => _update(() => _s.showBattleLog = v)),
+                    const Divider(color: Colors.white12, height: 20),
+                    TextButton.icon(
+                      onPressed: () {
+                        Navigator.of(context).pop();
+                        CardGalleryScreen.show(context);
+                      },
+                      icon: const Icon(Icons.style,
+                          size: 18, color: Color(0xFFFFC107)),
+                      label: const Text('牌库 · 牌面自检（查看全部 30 张牌面）',
+                          style: TextStyle(
+                              fontSize: 13, color: Color(0xFFFFE0B2))),
+                      style: TextButton.styleFrom(
+                        alignment: Alignment.centerLeft,
+                        padding: EdgeInsets.zero,
+                      ),
+                    ),
                   ],
                 ),
               ),
