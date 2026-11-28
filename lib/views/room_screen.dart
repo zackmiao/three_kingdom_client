@@ -47,7 +47,7 @@ class _RoomScreenState extends State<RoomScreen> {
 
   static const Map<String, String> _modeLabels = {
     'IDENTITY': '身份场',
-    'TEAM_2V2': '2v2',
+    'TEAM_2V2': '2v2 排位',
     'LANDLORD': '斗地主',
     'TEST': '测试模式',
   };

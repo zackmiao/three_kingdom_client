@@ -31,7 +31,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
 
   static const List<_ModeInfo> _modes = [
     _ModeInfo('IDENTITY', '身份场', '主公 / 忠臣 / 反贼 / 内奸', '2~8 人', Colors.amber),
-    _ModeInfo('TEAM_2V2', '2v2', '暖方 2 人 对 冷方 2 人', '4 人', Colors.tealAccent),
+    _ModeInfo('TEAM_2V2', '2v2 排位', '暖方 2 人 对 冷方 2 人（交叉座次 1-2-2-1）', '4 人', Colors.tealAccent),
     _ModeInfo('LANDLORD', '斗地主', '地主 1 人 对 农民 2 人', '3 人', Colors.deepOrangeAccent),
     // 测试模式只对内测权限账号展示（服务端也会再校验一次）
     _ModeInfo('TEST', '测试模式', '自定义对局，可自选任意武将', '1~8 人', Colors.lightGreenAccent),
@@ -488,7 +488,7 @@ class _RoomInfo {
   String get modeLabel {
     switch (mode) {
       case 'TEAM_2V2':
-        return '2v2';
+        return '2v2 排位';
       case 'LANDLORD':
         return '斗地主';
       default:

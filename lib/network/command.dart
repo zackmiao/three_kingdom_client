@@ -63,6 +63,15 @@ enum Command {
 
   /// 【无懈可击】链式询问的生效状态角标：`targetId|targetName|trickName|ACTIVE|NEGATED|DONE`
   WUXIE_STATUS,
+
+  /// 【无懈可击】独立抢答询问（不占用主询问栏）：`askId|秒数|已抵消标记|锦囊名|目标名|提示`
+  WUXIE_ASK,
+
+  /// 关闭某次无懈抢答（有人抢答成功 / 全员放弃 / 超时）：data = askId
+  WUXIE_ASK_CLOSE,
+
+  /// 客户端回传无懈抢答：`askId:cardUid`（cardUid 为手牌实例 ID，PASS = 放弃）
+  RESPOND_WUXIE,
     ASK_ACTION,
     ASK_RESPONSE,
     RESPOND_CARD,

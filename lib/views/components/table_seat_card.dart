@@ -984,13 +984,14 @@ class TableSeatCard extends StatelessWidget {
                   top: showTargetSword ? -54 : -22,
                   child: _WuxieBadge(state: wuxieBadge, trick: wuxieTrick),
                 ),
-              // 斗地主：地主武将卡左侧挂「飞扬 / 跋扈」专属锁定技标签
+              // 斗地主：地主武将卡右侧挂「飞扬 / 跋扈」专属锁定技标签
+              // （挂在右边缘、身份角标「地」的**下方**，避免压住角标与势力块）
               if (lordTags.isNotEmpty)
                 Positioned(
-                  left: compact ? -4 : -6,
-                  top: compact ? 8 : 6,
+                  right: compact ? -2 : -4,
+                  top: compact ? 30 : 27,
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       for (final t in lordTags) _LordTag(text: t, scale: k),
                     ],

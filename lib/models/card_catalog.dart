@@ -59,14 +59,26 @@ class CardCatalog {
 
   static CardInfo of(String typeKey, String fallbackName) {
     return _map[typeKey] ??
+        _map[_nameAlias[fallbackName]] ??
         CardInfo(fallbackName, '牌', '', basicColor);
   }
+
+  /// 坐骑的专属名 → typeKey（牌面素材按「-1马 / +1马」两张图共用）
+  static const Map<String, String> _nameAlias = {
+    '赤兔': 'OFFENSIVE_HORSE',
+    '大宛': 'OFFENSIVE_HORSE',
+    '紫骍': 'OFFENSIVE_HORSE',
+    '的卢': 'DEFENSIVE_HORSE',
+    '绝影': 'DEFENSIVE_HORSE',
+    '爪黄飞电': 'DEFENSIVE_HORSE',
+  };
 
   /// 由中文牌名反查 typeKey（客户端从播报文本解析牌名时用）
   static String? typeKeyOfName(String name) {
     for (final e in _map.entries) {
       if (e.value.name == name) return e.key;
     }
-    return null;
+    // 坐骑有专属名（赤兔 / 的卢 …），映射到共用的 -1马 / +1马 牌面
+    return _nameAlias[name];
   }
 }

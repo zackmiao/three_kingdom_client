@@ -131,6 +131,16 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
 
   /// 本次【杀】已被【闪】抵消（中央盖「已抵消」印章）
   bool _dodgedStamp = false;
+  /// 无懈把中央这张锦囊抵消了 → 中央盖红「已抵消」印章（反无懈翻回 ACTIVE 时动态移除）
+  bool _wuxieStampVisible = false;
+  /// 顶部独立无懈浮条：askId|剩余秒数|已抵消标记|锦囊名|目标名|提示文本
+  String? _wuxieAskId;
+  String _wuxieAskTrick = '';
+  String _wuxieAskTarget = '';
+  bool _wuxieAskNegated = false;
+  int _wuxieAskLeft = 0;
+  int _wuxieAskTotal = 0;
+  Timer? _wuxieAskTimer;
 
   /// 正在等待目标响应【闪】
   bool _waitingForDodge = false;
@@ -263,6 +273,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     _countdownTimer?.cancel();
     _wuguCloseTimer?.cancel();
     _waitingTimer?.cancel();
+    _wuxieAskTimer?.cancel();
     super.dispose();
   }
 
@@ -329,6 +340,12 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
         break;
       case Command.WUXIE_STATUS:
         _handleWuxieStatus(packet.data);
+        break;
+      case Command.WUXIE_ASK:
+        _handleWuxieAsk(packet.data);
+        break;
+      case Command.WUXIE_ASK_CLOSE:
+        _handleWuxieAskClose(packet.data);
         break;
       case Command.CARD_TRANSFER:
         _handleCardTransfer(packet.data);
@@ -592,6 +609,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       // 目标光束逐个点亮，形成「按座次依次扫射」的节奏
       _activeCardTargetIds = <String>[];
       _dodgedStamp = false;
+      _wuxieStampVisible = false;
       _waitingForDodge = _isShaNature(nature) && targetIds.isNotEmpty;
       _shownCards.add(played);
       while (_shownCards.length > 4) {
@@ -3568,6 +3586,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                             ]),
                           ),
                           if (_dodgedStamp) _buildDodgeStamp(),
+                          if (_wuxieStampVisible) _buildWuxieStamp(),
                           if (_responseCard != null)
                             Positioned(
                               right: 2,
@@ -3604,6 +3623,14 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
               },
             ),
           ),
+          // 顶部独立无懈抢答浮条（不占用底部主操作栏）
+          if (_wuxieAskId != null)
+            Positioned(
+              top: 6,
+              left: 0,
+              right: 0,
+              child: Center(child: _buildWuxieAskBar()),
+            ),
           // 群体锦囊横幅
           if (_aoeBanner != null)
             Positioned(
@@ -3687,6 +3714,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
 
     if (!mounted) return;
     setState(() {
+      // 印章动态联动：NEGATED 盖红「已抵消」，翻回 ACTIVE 或 DONE 时移除
+      _wuxieStampVisible = state == 'NEGATED';
       if (state == 'DONE' || state.isEmpty) {
         _wuxieTargetId = null;
         _wuxieBadgeState = '';
@@ -3697,6 +3726,203 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
         _wuxieTrickName = trick;
       }
     });
+  }
+
+  /// 服务端独立无懈抢答询问：`askId|秒数|已抵消标记|锦囊名|目标名|提示文本`
+  void _handleWuxieAsk(String data) {
+    final p = data.split('|');
+    if (p.length < 6) return;
+    final askId = p[0].trim();
+    final secs = int.tryParse(p[1].trim()) ?? 5;
+    if (!mounted) return;
+    _wuxieAskTimer?.cancel();
+    setState(() {
+      _wuxieAskId = askId;
+      _wuxieAskNegated = p[2].trim() == '1';
+      _wuxieAskTrick = p[3].trim();
+      _wuxieAskTarget = p[4].trim();
+      _wuxieAskTotal = secs;
+      _wuxieAskLeft = secs;
+    });
+    _wuxieAskTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      if (_wuxieAskLeft <= 1) {
+        t.cancel();
+        setState(() => _wuxieAskId = null); // 超时由服务端收尾，这里只收起浮条
+      } else {
+        setState(() => _wuxieAskLeft -= 1);
+      }
+    });
+  }
+
+  /// 该次无懈抢答已结束（有人抢答 / 全员放弃 / 超时）：关闭浮条。
+  void _handleWuxieAskClose(String askId) {
+    if (_wuxieAskId == null) return;
+    if (askId.trim() != _wuxieAskId) return;
+    _wuxieAskTimer?.cancel();
+    if (!mounted) return;
+    setState(() => _wuxieAskId = null);
+  }
+
+  void _answerWuXie(bool useIt) {
+    final askId = _wuxieAskId;
+    if (askId == null) return;
+    String answer = 'PASS';
+    if (useIt) {
+      final card = _handCards.cast<CardModel?>().firstWhere(
+            (c) => c != null && c.typeKey.toUpperCase() == 'WU_XIE_KE_JI',
+            orElse: () => null,
+          );
+      if (card == null) {
+        _showToast('手里没有【无懈可击】');
+        return;
+      }
+      answer = '${card.cardId}'; // 手牌实例 UID，不用下标
+    }
+    _socket.sendPacket(Packet(
+        command: Command.RESPOND_WUXIE,
+        senderId: widget.playerId,
+        data: '$askId:$answer'));
+    _wuxieAskTimer?.cancel();
+    setState(() => _wuxieAskId = null);
+  }
+
+  /// 顶部独立无懈抢答浮条（金色=可打出、红色=反无懈局面），不覆盖底部主操作栏
+  Widget _buildWuxieAskBar() {
+    final neg = _wuxieAskNegated;
+    final accent = neg ? const Color(0xFFEF5350) : const Color(0xFFFFC107);
+    final ratio = _wuxieAskTotal <= 0
+        ? 0.0
+        : (_wuxieAskLeft / _wuxieAskTotal).clamp(0.0, 1.0);
+    final hasWuXie = _handCards
+        .any((c) => c.typeKey.toUpperCase() == 'WU_XIE_KE_JI');
+    final prompt = neg
+        ? '「$_wuxieAskTarget」的【$_wuxieAskTrick】已被抵消，是否反无懈保住它？'
+        : '是否对「$_wuxieAskTarget」的【$_wuxieAskTrick】使用【无懈可击】？';
+
+    return Material(
+      type: MaterialType.transparency,
+      child: Container(
+        width: 560,
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 9),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: neg
+                ? const [Color(0xF2B71C1C), Color(0xF23B0808)]
+                : const [Color(0xF2B8860B), Color(0xF23E2723)],
+          ),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: accent, width: 1.8),
+          boxShadow: [
+            BoxShadow(
+                color: accent.withValues(alpha: 0.55),
+                blurRadius: 18,
+                spreadRadius: 2),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Icon(neg ? Icons.shield_moon : Icons.block, color: accent, size: 19),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    prompt,
+                    style: const TextStyle(
+                      color: Color(0xFFFFF3CD),
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Text(
+                  '${_wuxieAskLeft}s',
+                  style: TextStyle(
+                      color: accent, fontSize: 13, fontWeight: FontWeight.w900),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: LinearProgressIndicator(
+                value: ratio,
+                minHeight: 4,
+                backgroundColor: const Color(0x33FFFFFF),
+                valueColor: AlwaysStoppedAnimation<Color>(accent),
+              ),
+            ),
+            const SizedBox(height: 7),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                ElevatedButton.icon(
+                  onPressed: hasWuXie ? () => _answerWuXie(true) : null,
+                  icon: const Icon(Icons.auto_awesome, size: 16),
+                  label: Text(hasWuXie ? '使用无懈' : '无【无懈可击】'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: accent,
+                    foregroundColor: const Color(0xFF2B1E00),
+                    disabledBackgroundColor: const Color(0x33FFFFFF),
+                    elevation: 0,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                    textStyle: const TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.w900),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                OutlinedButton(
+                  onPressed: () => _answerWuXie(false),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFFE0E0E0),
+                    side: const BorderSide(color: Color(0x66FFFFFF)),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                    textStyle: const TextStyle(fontSize: 13),
+                  ),
+                  child: const Text('放弃'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 中央结算台的红「已抵消」印章（无懈抵消锦囊）
+  Widget _buildWuxieStamp() {
+    return IgnorePointer(
+      child: Transform.translate(
+        offset: const Offset(46, 34),
+        child: Transform.rotate(
+          angle: -0.14,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            decoration: BoxDecoration(
+              color: const Color(0x22FF1744),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: const Color(0xFFFF5252), width: 2.4),
+            ),
+            child: const Text(
+              '已抵消',
+              style: TextStyle(
+                color: Color(0xFFFF5252),
+                fontSize: 22,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 5,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   /// 响应牌微缩卡片：叠压在中央主牌右下角，不挤占主卡槽。
@@ -3793,7 +4019,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
               isRenDeMode: _isRenDeMode,
               isZhiHengMode: _isZhiHengMode,
               isChuHaiMode: _isChuHaiMode,
-              hasZhangBaWeapon: hasZhangBa,
+              hasZhangBaWeapon: false, // 丈八蛇矛已改为技能栏主动技，底部不再提供切换按钮
               hasRenDeSkill: hasRenDe,
               hasZhiHengSkill: hasZhiHeng,
               hasChuHaiSkill: hasChuHai,
@@ -4093,13 +4319,80 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       child: Column(
         children: [
           // 技能按钮（主动技可发动；不可发动时置暗；长按/点击被动技查看描述）
-          if (manualSkills.isNotEmpty)
+          if (manualSkills.isNotEmpty || _weapon.contains('丈八蛇矛'))
             Container(
               height: compactSkills ? 50 : 58,
               padding: EdgeInsets.fromLTRB(6, compactSkills ? 4 : 6, 6, 4),
               child: ListView(
                 scrollDirection: Axis.horizontal,
                 children: [
+                  // 装备主动技：装备【丈八蛇矛】后出现在技能栏（两牌当杀）
+                  if (_weapon.contains('丈八蛇矛'))
+                    Padding(
+                      padding: EdgeInsets.only(right: compactSkills ? 5 : 8),
+                      child: GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            _isZhangBaMode = !_isZhangBaMode;
+                            _isRenDeMode = false;
+                            _isZhiHengMode = false;
+                            _isChuHaiMode = false;
+                            _activeSkill = null;
+                            _selectedIndices.clear();
+                            _selectedTargetIds.clear();
+                          });
+                        },
+                        child: Container(
+                          padding: EdgeInsets.symmetric(
+                              horizontal: chipPadH, vertical: chipPadV),
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(colors: _isZhangBaMode
+                                ? const [Color(0xFFFFD54F), Color(0xFFC9A227)]
+                                : const [Color(0xFF4A3B2A), Color(0xFF2E2418)]),
+                            borderRadius: BorderRadius.circular(7),
+                            border: Border.all(
+                              color: _isZhangBaMode
+                                  ? const Color(0xFFFFF59D)
+                                  : const Color(0xFF8A6D3B),
+                              width: _isZhangBaMode ? 1.6 : 1,
+                            ),
+                            boxShadow: _isZhangBaMode
+                                ? [
+                                    BoxShadow(
+                                      color: const Color(0xAAFFC107),
+                                      blurRadius: 12,
+                                      spreadRadius: 1,
+                                    ),
+                                  ]
+                                : null,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '丈八蛇矛',
+                                style: TextStyle(
+                                  fontSize: skillNameSize,
+                                  fontWeight: FontWeight.w900,
+                                  color: _isZhangBaMode
+                                      ? const Color(0xFF3E2600)
+                                      : Colors.white,
+                                ),
+                              ),
+                              Text(
+                                _isZhangBaMode ? '请选两张手牌' : '两牌当杀',
+                                style: TextStyle(
+                                  fontSize: skillBadgeSize,
+                                  color: _isZhangBaMode
+                                      ? const Color(0xFF5B4000)
+                                      : const Color(0xFFBDBDBD),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   for (final sk in manualSkills)
                     Padding(
                       padding: EdgeInsets.only(right: compactSkills ? 5 : 8),
@@ -4330,9 +4623,27 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
             SizedBox(
               width: 32,
               child: Center(
-                child: Text(icon,
-                    style: TextStyle(
-                        fontSize: 19, color: has ? Colors.white : Colors.white24)),
+                child: () {
+                  final String? key =
+                      has ? CardCatalog.typeKeyOfName(name) : null;
+                  if (key != null) {
+                    // 已装备：直接显示该装备的真实牌面缩略图
+                    return CardFace(
+                      typeKey: key,
+                      name: name,
+                      index: 0,
+                      isRed: false,
+                      suitSymbol: '',
+                      points: '',
+                      width: 24,
+                      showIndex: false,
+                    );
+                  }
+                  return Text(icon,
+                      style: TextStyle(
+                          fontSize: 19,
+                          color: has ? Colors.white : Colors.white24));
+                }(),
               ),
             ),
             Expanded(

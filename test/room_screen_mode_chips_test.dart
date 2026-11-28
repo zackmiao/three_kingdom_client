@@ -28,7 +28,7 @@ void main() {
 
     // 非内测：不应出现「测试模式」切换按钮，其余三种模式都在
     expect(find.text('身份场'), findsWidgets);
-    expect(find.text('2v2'), findsWidgets);
+    expect(find.text('2v2 排位'), findsWidgets);
     expect(find.text('斗地主'), findsWidgets);
     expect(find.text('测试模式'), findsNothing);
   });
