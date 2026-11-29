@@ -273,6 +273,12 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   void initState() {
     super.initState();
     _subscription = _socket.packetStream.listen(_handlePacket);
+    // 选将界面已销毁、牌桌已挂载：通知服务端可以开始发牌与开局询问
+    _socket.sendPacket(Packet(
+      command: Command.DRAFT_READY,
+      senderId: widget.playerId,
+      data: '',
+    ));
   }
 
   /// 供拆分到 part 文件里的扩展方法安全触发重建（扩展方法内直接调 setState 会触发 protected 警告）。
