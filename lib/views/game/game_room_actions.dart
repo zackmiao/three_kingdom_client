@@ -24,6 +24,12 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
   }
 
   void _onConfirmAction() {
+    // 【无懈可击】并发询问（底部栏统一交互）：点【确定】= 打出无懈
+    if (_wuxieAskId != null) {
+      _answerWuXie(true);
+      return;
+    }
+
     // 【火攻】两步交互（全部走底部真实手牌区，不再弹居中大窗）
     if (_huoGongExposeMine || _huoGongDiscardSuit != null) {
       if (_selectedIndices.isEmpty) {
@@ -989,6 +995,10 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
 
   /// 判断这张牌现在能不能用：不能用的一律置暗（响应阶段看能不能响应，出牌阶段看次数/条件）。
   bool _isCardPlayableNow(CardModel card) {
+    // 【无懈可击】并发询问：只有【无懈可击】亮起可选，其余手牌压暗禁点
+    if (_wuxieAskId != null) {
+      return card.typeKey.toUpperCase() == 'WU_XIE_KE_JI';
+    }
     // 【火攻】第二步：只有与展示牌同花色的手牌可选，其余压暗禁点
     if (_huoGongDiscardSuit != null) {
       return card.suitKey.toUpperCase() == _huoGongDiscardSuit!.toUpperCase();

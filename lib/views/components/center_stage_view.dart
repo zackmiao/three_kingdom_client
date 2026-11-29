@@ -14,6 +14,9 @@ class PlayedCard {
   /// 牌面下半部分的半透明黑底白字水印（例如「某某 火攻展示」）
   final String? watermark;
 
+  /// 进入中央结算区的时间：主视图据此在 3000ms 后自动淡出移除（含响应牌）
+  final DateTime createdAt;
+
   PlayedCard({
     required this.name,
     this.typeKey,
@@ -22,7 +25,8 @@ class PlayedCard {
     this.points,
     this.suit,
     this.watermark,
-  });
+    DateTime? createdAt,
+  }) : createdAt = createdAt ?? DateTime.now();
 }
 
 /// 中央结算区：横向排开的牌流（可同时展示多张，如【杀】与响应的【闪】），

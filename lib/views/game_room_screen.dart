@@ -129,6 +129,9 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   List<String> _activeCardTargetIds = [];
   List<String> _activeCardTargetNames = [];
   Timer? _cardDisplayTimer;
+  /// 中央结算牌生命周期清扫器：每张牌最多在中央停留 3000ms，到点自动淡出移除
+  Timer? _cardSweepTimer;
+  static const Duration _cardLifetime = Duration(milliseconds: 3000);
 
   /// 当前结算中牌的属性：SHA / FIRE / THUNDER / OTHER（决定攻击光束配色）
   String _activeNature = 'OTHER';
@@ -140,13 +143,9 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   bool _dodgedStamp = false;
   /// 无懈把中央这张锦囊抵消了 → 中央盖红「已抵消」印章（反无懈翻回 ACTIVE 时动态移除）
   bool _wuxieStampVisible = false;
-  /// 顶部独立无懈浮条：askId|剩余秒数|已抵消标记|锦囊名|目标名|提示文本
+  /// 无懈可击并发询问（走底部统一操作栏）：askId 与剩余秒数
   String? _wuxieAskId;
-  String _wuxieAskTrick = '';
-  String _wuxieAskTarget = '';
-  bool _wuxieAskNegated = false;
   int _wuxieAskLeft = 0;
-  int _wuxieAskTotal = 0;
   Timer? _wuxieAskTimer;
 
   /// 正在等待目标响应【闪】
@@ -279,6 +278,20 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       senderId: widget.playerId,
       data: '',
     ));
+    // 中央结算牌自动淡出：任何来源加入的牌（主动牌 / 响应牌 / 判定牌）都在 3 秒后移除
+    _cardSweepTimer = Timer.periodic(const Duration(milliseconds: 400), (_) {
+      if (!mounted || _shownCards.isEmpty) return;
+      final now = DateTime.now();
+      final expired = _shownCards
+          .where((c) => now.difference(c.createdAt) >= _cardLifetime)
+          .toList();
+      if (expired.isEmpty) return;
+      _refresh(() {
+        for (final c in expired) {
+          _shownCards.remove(c);
+        }
+      });
+    });
   }
 
   /// 供拆分到 part 文件里的扩展方法安全触发重建（扩展方法内直接调 setState 会触发 protected 警告）。
@@ -288,6 +301,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   void dispose() {
     _subscription?.cancel();
     _cardDisplayTimer?.cancel();
+    _cardSweepTimer?.cancel();
     _countdownTimer?.cancel();
     _wuguCloseTimer?.cancel();
     _waitingTimer?.cancel();

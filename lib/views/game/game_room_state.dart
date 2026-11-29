@@ -545,7 +545,15 @@ extension _GameRoomStateExt on _GameRoomScreenState {
         }
       }
       if (part.startsWith('TURN:')) _turnPlayerId = part.substring(5);
-      if (part.startsWith('PHASE:')) _currentPhaseName = part.substring(6);
+      if (part.startsWith('PHASE:')) {
+        final nextPhase = part.substring(6);
+        // 任意角色进入新的【出牌阶段】时，清空上一回合残留的中央结算牌，
+        // 避免上一轮的【闪】一直卡在牌桌正中央。
+        if (nextPhase == '出牌阶段' && _currentPhaseName != '出牌阶段') {
+          _shownCards.clear();
+        }
+        _currentPhaseName = nextPhase;
+      }
       if (part.startsWith('ROLE:')) _myRole = part.substring(5);
       if (part.startsWith('ROLECN:')) _myRoleCn = part.substring(7);
       if (part.startsWith('MODE:')) _gameMode = part.substring(5);

@@ -451,14 +451,7 @@ extension _GameRoomViewExt on _GameRoomScreenState {
               },
             ),
           ),
-          // 顶部独立无懈抢答浮条（不占用底部主操作栏）
-          if (_wuxieAskId != null)
-            Positioned(
-              top: 6,
-              left: 0,
-              right: 0,
-              child: Center(child: _buildWuxieAskBar()),
-            ),
+          // 无懈可击询问已统一走底部 ActionPromptBar（不再有顶部独立浮条）
           // 群体锦囊横幅
           if (_aoeBanner != null)
             Positioned(
@@ -557,20 +550,30 @@ extension _GameRoomViewExt on _GameRoomScreenState {
   }
 
   /// 服务端独立无懈抢答询问：`askId|秒数|已抵消标记|锦囊名|目标名|提示文本`
+  /// 走底部统一操作栏：底部提示 + 红色倒计时 + 手牌只亮【无懈可击】，点【确定】打出、【放弃】跳过。
   void _handleWuxieAsk(String data) {
     final p = data.split('|');
     if (p.length < 6) return;
     final askId = p[0].trim();
     final secs = int.tryParse(p[1].trim()) ?? 5;
+    final negated = p[2].trim() == '1';
+    final trick = p[3].trim();
+    final targetName = p[4].trim();
     if (!mounted) return;
     _wuxieAskTimer?.cancel();
+    _countdownTimer?.cancel();
     _refresh(() {
       _wuxieAskId = askId;
-      _wuxieAskNegated = p[2].trim() == '1';
-      _wuxieAskTrick = p[3].trim();
-      _wuxieAskTarget = p[4].trim();
-      _wuxieAskTotal = secs;
       _wuxieAskLeft = secs;
+      _askPrompt = negated
+          ? '【无懈可击】「$targetName」的【$trick】已被抵消，是否反无懈保住它？（点手牌中的【无懈可击】后按确定）'
+          : '【无懈可击】是否对「$targetName」的【$trick】使用【无懈可击】？（点手牌中的【无懈可击】后按确定，放弃点 PASS）';
+      _isResponding = true;
+      _isConfirmAsk = false;
+      _selectedIndices.clear();
+      _selectedTargetIds.clear();
+      _countdownTotal = secs;
+      _secondsLeft = secs;
     });
     _wuxieAskTimer = Timer.periodic(const Duration(seconds: 1), (t) {
       if (!mounted) {
@@ -579,20 +582,38 @@ extension _GameRoomViewExt on _GameRoomScreenState {
       }
       if (_wuxieAskLeft <= 1) {
         t.cancel();
-        _refresh(() => _wuxieAskId = null); // 超时由服务端收尾，这里只收起浮条
+        // 超时由服务端收尾，这里只收起底部提示
+        _refresh(() {
+          _wuxieAskId = null;
+          _wuxieAskLeft = 0;
+          _secondsLeft = 0;
+          _countdownTotal = 0;
+          _askPrompt = null;
+          _isResponding = false;
+        });
       } else {
-        _refresh(() => _wuxieAskLeft -= 1);
+        _refresh(() {
+          _wuxieAskLeft -= 1;
+          _secondsLeft = _wuxieAskLeft;
+        });
       }
     });
   }
 
-  /// 该次无懈抢答已结束（有人抢答 / 全员放弃 / 超时）：关闭浮条。
+  /// 该次无懈抢答已结束（有人抢答 / 全员放弃 / 超时）：收起底部提示。
   void _handleWuxieAskClose(String askId) {
     if (_wuxieAskId == null) return;
     if (askId.trim() != _wuxieAskId) return;
     _wuxieAskTimer?.cancel();
     if (!mounted) return;
-    _refresh(() => _wuxieAskId = null);
+    _refresh(() {
+      _wuxieAskId = null;
+      _wuxieAskLeft = 0;
+      _secondsLeft = 0;
+      _countdownTotal = 0;
+      _askPrompt = null;
+      _isResponding = false;
+    });
   }
 
   void _answerWuXie(bool useIt) {
@@ -615,113 +636,15 @@ extension _GameRoomViewExt on _GameRoomScreenState {
         senderId: widget.playerId,
         data: '$askId:$answer'));
     _wuxieAskTimer?.cancel();
-    _refresh(() => _wuxieAskId = null);
-  }
-
-  /// 顶部独立无懈抢答浮条（金色=可打出、红色=反无懈局面），不覆盖底部主操作栏
-  Widget _buildWuxieAskBar() {
-    final neg = _wuxieAskNegated;
-    final accent = neg ? const Color(0xFFEF5350) : const Color(0xFFFFC107);
-    final ratio = _wuxieAskTotal <= 0
-        ? 0.0
-        : (_wuxieAskLeft / _wuxieAskTotal).clamp(0.0, 1.0);
-    final hasWuXie = _handCards
-        .any((c) => c.typeKey.toUpperCase() == 'WU_XIE_KE_JI');
-    final prompt = neg
-        ? '「$_wuxieAskTarget」的【$_wuxieAskTrick】已被抵消，是否反无懈保住它？'
-        : '是否对「$_wuxieAskTarget」的【$_wuxieAskTrick】使用【无懈可击】？';
-
-    return Material(
-      type: MaterialType.transparency,
-      child: Container(
-        width: 560,
-        padding: const EdgeInsets.fromLTRB(14, 8, 14, 9),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: neg
-                ? const [Color(0xF2B71C1C), Color(0xF23B0808)]
-                : const [Color(0xF2B8860B), Color(0xF23E2723)],
-          ),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: accent, width: 1.8),
-          boxShadow: [
-            BoxShadow(
-                color: accent.withValues(alpha: 0.55),
-                blurRadius: 18,
-                spreadRadius: 2),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Icon(neg ? Icons.shield_moon : Icons.block, color: accent, size: 19),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    prompt,
-                    style: const TextStyle(
-                      color: Color(0xFFFFF3CD),
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                Text(
-                  '${_wuxieAskLeft}s',
-                  style: TextStyle(
-                      color: accent, fontSize: 13, fontWeight: FontWeight.w900),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(3),
-              child: LinearProgressIndicator(
-                value: ratio,
-                minHeight: 4,
-                backgroundColor: const Color(0x33FFFFFF),
-                valueColor: AlwaysStoppedAnimation<Color>(accent),
-              ),
-            ),
-            const SizedBox(height: 7),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                ElevatedButton.icon(
-                  onPressed: hasWuXie ? () => _answerWuXie(true) : null,
-                  icon: const Icon(Icons.auto_awesome, size: 16),
-                  label: Text(hasWuXie ? '使用无懈' : '无【无懈可击】'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: accent,
-                    foregroundColor: const Color(0xFF2B1E00),
-                    disabledBackgroundColor: const Color(0x33FFFFFF),
-                    elevation: 0,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                    textStyle: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.w900),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                OutlinedButton(
-                  onPressed: () => _answerWuXie(false),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFFE0E0E0),
-                    side: const BorderSide(color: Color(0x66FFFFFF)),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                    textStyle: const TextStyle(fontSize: 13),
-                  ),
-                  child: const Text('放弃'),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
+    _refresh(() {
+      _wuxieAskId = null;
+      _wuxieAskLeft = 0;
+      _secondsLeft = 0;
+      _countdownTotal = 0;
+      _askPrompt = null;
+      _isResponding = false;
+      _selectedIndices.clear();
+    });
   }
 
   /// 中央结算台的红「已抵消」印章（无懈抵消锦囊）

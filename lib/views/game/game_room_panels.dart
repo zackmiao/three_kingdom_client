@@ -107,7 +107,14 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                   _selectedTargetIds.clear();
                 });
               },
-              onPass: () => _sendResponse(_isConfirmAsk ? '0' : 'PASS'),
+              onPass: () {
+                // 【无懈可击】并发询问：放弃 = 告知服务端 PASS
+                if (_wuxieAskId != null) {
+                  _answerWuXie(false);
+                  return;
+                }
+                _sendResponse(_isConfirmAsk ? '0' : 'PASS');
+              },
             ),
           SizedBox(
             height: 330,
