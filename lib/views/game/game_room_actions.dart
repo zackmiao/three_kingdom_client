@@ -410,7 +410,7 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       );
       _refresh(() {
         _shownCards.add(revealed);
-        if (_shownCards.length > 4) _shownCards.removeAt(0);
+        if (_shownCards.length > 5) _shownCards.removeAt(0);
       });
       Future.delayed(const Duration(milliseconds: 2600), () {
         if (!mounted) return;

@@ -421,12 +421,6 @@ extension _GameRoomViewExt on _GameRoomScreenState {
                           ),
                           if (_dodgedStamp) _buildDodgeStamp(),
                           if (_wuxieStampVisible) _buildWuxieStamp(),
-                          if (_responseCard != null)
-                            Positioned(
-                              right: 2,
-                              bottom: 2,
-                              child: _buildResponseCard(_responseCard!),
-                            ),
                         ],
                       ),
                       if (_waitingForDodge) ...[
@@ -759,46 +753,6 @@ extension _GameRoomViewExt on _GameRoomScreenState {
     );
   }
 
-  /// 响应牌微缩卡片：叠压在中央主牌右下角，不挤占主卡槽。
-  Widget _buildResponseCard(PlayedCard card) {
-    return IgnorePointer(
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(3, 3, 3, 2),
-        decoration: BoxDecoration(
-          color: const Color(0xE6140F0B),
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: const Color(0xFF4DD0E1), width: 1.2),
-          boxShadow: const [
-            BoxShadow(color: Color(0x884DD0E1), blurRadius: 10),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            CardFace(
-              typeKey: card.typeKey ?? '',
-              name: card.name,
-              suitSymbol: '',
-              points: card.points ?? '',
-              isRed: card.suit == 'HEART' || card.suit == 'DIAMOND',
-              index: 0,
-              showIndex: false,
-              width: 46,
-            ),
-            const SizedBox(height: 1),
-            Text(
-              '响应 · ${card.sourceName}',
-              style: const TextStyle(
-                fontSize: 7.4,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFFB2EBF2),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 
   Widget _buildDodgeStamp() {
     return IgnorePointer(

@@ -302,7 +302,7 @@ extension _GameRoomStateExt on _GameRoomScreenState {
       audio.playSfx('play', volume: 0.9);
       _refresh(() {
         _shownCards.add(recastCard);
-        while (_shownCards.length > 4) {
+        while (_shownCards.length > 5) {
           _shownCards.removeAt(0);
         }
       });
@@ -378,7 +378,7 @@ extension _GameRoomStateExt on _GameRoomScreenState {
           _activeCardTargetIds =
               tgNames.map((n) => _findPlayerIdByName(n)).whereType<String>().toList();
           _shownCards.add(playedCard);
-          while (_shownCards.length > 4) {
+          while (_shownCards.length > 5) {
             _shownCards.removeAt(0);
           }
         });

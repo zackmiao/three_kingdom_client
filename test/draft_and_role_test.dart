@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:three_kingdom_client/views/components/table_seat_card.dart';
-import 'package:three_kingdom_client/views/dialogs/landlord_bid_dialog.dart';
+import 'package:three_kingdom_client/views/hero_select_screen.dart';
 
 void main() {
   Widget host(Widget child) => MaterialApp(
@@ -45,39 +45,29 @@ void main() {
     expect(taps, 1);
   });
 
-  testWidgets('抢地主弹窗：低于当前最高分的档位禁用，点 300 返回 300', (tester) async {
-    int? result;
-    await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: Builder(
-          builder: (context) => TextButton(
-            onPressed: () async {
-              result = await LandlordBidDialog.show(
-                context,
-                prompt: '请选择叫分',
-                currentHighest: 200,
-              );
-            },
-            child: const Text('open'),
-          ),
+  testWidgets('叫分按钮：不高于当前最高分时禁用，可点的档位才回调', (tester) async {
+    final tapped = <String>[];
+    await tester.pumpWidget(host(Row(
+      children: [
+        BidScoreButton(
+          label: '100 分',
+          enabled: false,
+          onTap: () => tapped.add('100'),
+          color: const Color(0xFF8D6E63),
         ),
-      ),
-    ));
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
+        BidScoreButton(
+          label: '300 分',
+          enabled: true,
+          onTap: () => tapped.add('300'),
+          color: const Color(0xFFFFB300),
+        ),
+      ],
+    )));
 
-    expect(find.text('100 分'), findsOneWidget);
-    expect(find.text('200 分'), findsOneWidget);
-    expect(find.text('300 分'), findsOneWidget);
-    expect(find.text('不叫'), findsOneWidget);
-
-    // 100 / 200 不高于当前最高 200 → 不可点，点击无效
     await tester.tap(find.text('100 分'), warnIfMissed: false);
-    await tester.pumpAndSettle();
-    expect(find.text('300 分'), findsOneWidget);
+    expect(tapped, isEmpty);
 
     await tester.tap(find.text('300 分'));
-    await tester.pumpAndSettle();
-    expect(result, 300);
+    expect(tapped, ['300']);
   });
 }

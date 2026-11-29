@@ -45,15 +45,6 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
       case Command.ASK_LUCKY:
         _handleLuckyPrompt(packet.data);
         break;
-      case Command.HERO_CANDIDATES:
-        // 只有对局内的「选将阶段」才带 DRAW| 前缀；房间级候选（ROOM_SYNC 下发）不弹窗
-        if (packet.data.startsWith('DRAW|')) {
-          _handleHeroCandidates(packet.data.substring(5));
-        } else if (packet.data.startsWith('PREVIEW|')) {
-          // 斗地主：先发 3 将框看将面，随后才叫分（非模态预览条，不挡叫分弹窗）
-          _handleHeroPreview(packet.data.substring(8));
-        }
-        break;
       case Command.SHOW_JUDGE_RESULT:
         // 判定牌：直接弹判定结果窗口（不再做「牌飞向武将」的特效）
         AudioService.instance.playSfx('judge');
@@ -65,21 +56,6 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
         break;
       case Command.WAITING_RESPONSE:
         _handleWaitingResponse(packet.data);
-        break;
-      case Command.DRAFT_PHASE:
-        _handleDraftPhase(packet.data);
-        break;
-      case Command.DRAFT_PICK:
-        _handleDraftPick(packet.data);
-        break;
-      case Command.LANDLORD_BID:
-        _handleLandlordBid(packet.data);
-        break;
-      case Command.BID_STATE:
-        _handleBidState(packet.data);
-        break;
-      case Command.LANDLORD_CHOSEN:
-        _handleLandlordChosen(packet.data);
         break;
       case Command.WUXIE_STATUS:
         _handleWuxieStatus(packet.data);
@@ -193,64 +169,6 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
     }
   }
 
-  /// 开局选将：服务端 payload 为 3 名候选武将的序列化串（`;` 连接）。
-  /// 选中后把武将名作为回应发回去，服务端据此设定出战武将。
-  Future<void> _handleHeroCandidates(String data) async {
-    final heroes = HeroModel.parseAll(data);
-    if (heroes.isEmpty) {
-      _sendResponse('PASS');
-      return;
-    }
-
-    final testMode = _gameMode == 'TEST';
-    _refresh(() {
-      _askPrompt = testMode
-          ? "选将阶段（测试模式）：可从全部 ${heroes.length} 名武将中自选"
-          : "选将阶段：请从 ${heroes.length} 名候选中选择本局出战的武将";
-      _isMyTurn = false;
-      _isResponding = false;
-      _selectedIndices.clear();
-      _selectedTargetIds.clear();
-    });
-
-    // 测试模式候选是全部武将：直接用带筛选的完整武将网格自选
-    if (heroes.length > 8) {
-      final done = Completer<String?>();
-      HeroSelectDialog.show(
-        context,
-        heroes,
-        title: '选择出战武将（测试模式）',
-        currentHero: _heroName,
-        onSelect: (h) {
-          if (!done.isCompleted) done.complete(h.name);
-        },
-      );
-      final picked = await done.future
-          .timeout(const Duration(minutes: 3), onTimeout: () => null);
-      if (!mounted) return;
-      _refresh(() => _askPrompt = "");
-      _sendResponse(picked ?? heroes.first.name);
-      return;
-    }
-
-    final notifier = ValueNotifier<List<HeroModel>>(heroes);
-    String chosen = heroes.first.name;
-    await HeroDrawDialog.show(
-      context,
-      candidates: notifier,
-      currentHero: _heroName,
-      title: '选择出战武将',
-      dismissible: false,
-      onPick: (h) => chosen = h.name,
-      // 每位候选武将只能用一次「换」：服务端会重新下发一份候选列表
-      onRerollHero: (h) => chosen = 'REROLL:${h.name}',
-    );
-    notifier.dispose();
-    if (!mounted) return;
-    _refresh(() => _askPrompt = "");
-    _sendResponse(chosen);
-  }
-
   /// 手气卡询问：服务端 payload 形如 `手气卡剩余 4 张|序号#类型#花色#点数#ID#中文名#NONE;...`
   /// 回 "1" = 换一副起手牌，"0" = 就用这手牌。
   Future<void> _handleLuckyPrompt(String data) async {
@@ -322,14 +240,22 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
     final resolvedTypeKey =
         typeKeyRaw.isEmpty ? (CardCatalog.typeKeyOfName(cardName) ?? '') : typeKeyRaw;
 
-    // 响应阶段打出的牌（服务端 isResponse 标记）：只做「主牌右下角微缩叠压」，不进主卡槽
+    // 响应阶段打出的牌（服务端 isResponse 标记）：与主牌同尺寸平铺在中央结算区，
+    // 底部标注「响应 · 出处」，不再缩成小牌叠压在主牌右下角。
     final isResponse = parts.length > 7 && parts[7].trim() == '1';
     if (isResponse) {
-      AudioService.instance.playCard(cardName);
-      _refresh(() => _responseCard = played);
-      Timer(const Duration(milliseconds: 1800), () {
-        if (!mounted) return;
-        _refresh(() => _responseCard = null);
+      _refresh(() {
+        _shownCards.add(PlayedCard(
+          name: cardName,
+          typeKey: played.typeKey,
+          sourceName: '响应 · $sourceName',
+          targetNames: const <String>[],
+          suit: played.suit,
+          points: played.points,
+        ));
+        while (_shownCards.length > 5) {
+          _shownCards.removeAt(0);
+        }
       });
       return;
     }
@@ -357,7 +283,7 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
       _wuxieStampVisible = false;
       _waitingForDodge = _isShaNature(nature) && targetIds.isNotEmpty;
       _shownCards.add(played);
-      while (_shownCards.length > 4) {
+      while (_shownCards.length > 5) {
         _shownCards.removeAt(0);
       }
     });

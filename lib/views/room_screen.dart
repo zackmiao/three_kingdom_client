@@ -7,7 +7,8 @@ import '../network/command.dart';
 import '../network/packet.dart';
 import '../network/socket_service.dart';
 import '../services/user_service.dart';
-import 'game_room_screen.dart';
+import 'hero_select_screen.dart';
+
 import 'hero_book_screen.dart';
 import 'lobby_screen.dart';
 
@@ -138,7 +139,7 @@ class _RoomScreenState extends State<RoomScreen> {
     if (_state != "PLAYING" || _navigating) return;
     _navigating = true;
     Navigator.of(context).pushReplacement(MaterialPageRoute(
-      builder: (_) => GameRoomScreen(playerId: widget.playerId, playerName: widget.playerName),
+      builder: (_) => HeroSelectScreen(playerId: widget.playerId, playerName: widget.playerName),
     ));
   }
 

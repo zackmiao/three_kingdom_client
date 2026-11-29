@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../models/card_catalog.dart';
 import '../models/card_model.dart';
-import '../models/hero_model.dart';
 import '../models/opponent_model.dart';
 import '../models/prompt_rules.dart';
 import '../models/skill_model.dart';
@@ -25,11 +24,8 @@ import 'components/table_seat_card.dart';
 import 'components/target_arrow_painter.dart';
 import 'components/wugu_stage.dart';
 import 'dialogs/choice_prompt_dialog.dart';
-import 'dialogs/hero_draw_dialog.dart';
-import 'dialogs/hero_select_dialog.dart';
 import 'dialogs/judge_result_dialog.dart';
 import 'dialogs/lucky_card_dialog.dart';
-import 'dialogs/landlord_bid_dialog.dart';
 import 'dialogs/pindian_dialog.dart';
 import 'dialogs/settings_dialog.dart';
 import 'dialogs/target_zone_dialog.dart';
@@ -45,7 +41,7 @@ part 'game/game_room_actions.dart';
 part 'game/game_room_view.dart';
 part 'game/game_room_panels.dart';
 part 'game/game_room_widgets.dart';
-part 'game/game_room_draft.dart';
+part 'game/game_room_roles.dart';
 
 class GameRoomScreen extends StatefulWidget {
   final String playerId;
@@ -156,22 +152,9 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   /// 正在等待目标响应【闪】
   bool _waitingForDodge = false;
 
-  /// ===== 选将 / 抢地主阶段 =====
-  /// 阶段 key：MAIN_PICK / OTHERS_PICK / ALL_PICK / BID，空串表示无阶段
-  String _draftPhase = '';
-  String _draftHint = '';
-  int _draftTotal = 0;
-  int _draftSecondsLeft = 0;
-  Timer? _draftTimer;
-  /// 已亮将 / 队友预选：`玩家id → 玩家名|武将名|阵营`
-  final Map<String, String> _draftPicks = <String, String>{};
-  /// 斗地主：当前最高叫分与叫分者
-  int _bidHighest = 0;
-  String _bidLeader = '';
   /// 本地身份标记：HIDDEN 的玩家由玩家自己点击角标猜测 忠/反/内
   final Map<String, String> _roleMarks = <String, String>{};
-  /// 斗地主：先发的候选将框（看将面后再叫分，非模态预览条）
-  List<HeroModel> _previewHeroes = const <HeroModel>[];
+
 
   /// 刚刚受击的玩家（武将卡闪红）
   final Set<String> _hitSeats = <String>{};
@@ -285,8 +268,6 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
 
   /// 刚发过「牌被拿走 / 被弃置」明牌动画的席位，短时间内屏蔽手牌数量变化触发的冗余飞牌
   final Map<String, DateTime> _suppressFlowUntil = <String, DateTime>{};
-  /// 响应阶段打出的牌（【闪】/【无懈可击】/决斗续【杀】），以微缩卡片叠压在中央主牌右下角
-  PlayedCard? _responseCard;
 
   @override
   void initState() {
@@ -305,7 +286,6 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     _wuguCloseTimer?.cancel();
     _waitingTimer?.cancel();
     _wuxieAskTimer?.cancel();
-    _draftTimer?.cancel();
     super.dispose();
   }
 
@@ -360,22 +340,6 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
             Positioned(left: 12, top: 8, child: _buildIdentityPanel()),
             // 右上：牌堆 / 轮次 / 倒计时
             Positioned(right: 12, top: 8, child: _buildStatusCapsule(isDrunk)),
-            // 顶部：选将 / 抢地主阶段条 + 斗地主「先发将框」预览
-            if (_draftPhase.isNotEmpty || _previewHeroes.isNotEmpty)
-              Positioned(
-                top: 4,
-                left: 0,
-                right: 0,
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (_draftPhase.isNotEmpty) _buildDraftBar(),
-                      if (_previewHeroes.isNotEmpty) _buildHeroPreviewStrip(),
-                    ],
-                  ),
-                ),
-              ),
             // 特效层
             ..._buildEffects(),
           ],

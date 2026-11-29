@@ -55,6 +55,7 @@ enum Command {
     BID_STATE,
     // 地主确定：`玩家id|玩家名|叫分`
     LANDLORD_CHOSEN,
+  DRAFT_DONE,
 
     // 终局结算
     GAME_OVER,

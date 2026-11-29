@@ -27,7 +27,9 @@ class PlayedCard {
 
 /// 中央结算区：横向排开的牌流（可同时展示多张，如【杀】与响应的【闪】），
 /// 牌下方压印「来源 对 目标」水印。
-class CenterStageView extends StatelessWidget {
+///
+/// 所有牌（含响应牌）统一标准牌面尺寸；超出上限时最早的一张向左平滑淡出。
+class CenterStageView extends StatefulWidget {
   final List<PlayedCard> cards;
 
   const CenterStageView({super.key, required this.cards});
@@ -36,8 +38,43 @@ class CenterStageView extends StatelessWidget {
   static const double cardH = 180;
 
   @override
+  State<CenterStageView> createState() => _CenterStageViewState();
+}
+
+class _CenterStageViewState extends State<CenterStageView> {
+  /// 正在向左淡出的旧牌（从 cards 里被挤出去的那些）
+  final List<PlayedCard> _leaving = <PlayedCard>[];
+  List<PlayedCard> _prev = const <PlayedCard>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _prev = List<PlayedCard>.of(widget.cards);
+  }
+
+  @override
+  void didUpdateWidget(covariant CenterStageView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final current = widget.cards;
+    if (current.length < _prev.length) {
+      final removed = _prev
+          .where((c) => !current.any((x) => identical(x, c)))
+          .toList(growable: false);
+      if (removed.isNotEmpty) {
+        final gone = removed.first;
+        _leaving.add(gone);
+        Future.delayed(const Duration(milliseconds: 280), () {
+          if (mounted) setState(() => _leaving.remove(gone));
+        });
+      }
+    }
+    _prev = List<PlayedCard>.of(current);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (cards.isEmpty) {
+    final cards = widget.cards;
+    if (cards.isEmpty && _leaving.isEmpty) {
       return SizedBox(
         width: 230,
         height: 150,
@@ -67,12 +104,39 @@ class CenterStageView extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
+        // 最早的一张：向左平移并淡出
+        for (final gone in _leaving)
+          _LeavingCard(key: ObjectKey(gone), card: gone),
         for (int i = 0; i < cards.length; i++)
           Padding(
-            padding: EdgeInsets.only(left: i == 0 ? 0 : 14),
+            padding: EdgeInsets.only(left: (i == 0 && _leaving.isEmpty) ? 0 : 14),
             child: _CardWithWatermark(card: cards[i], index: i),
           ),
       ],
+    );
+  }
+}
+
+/// 被挤出去的旧牌：向左滑出 + 渐隐，动画结束后由父级移除。
+class _LeavingCard extends StatelessWidget {
+  final PlayedCard card;
+
+  const _LeavingCard({super.key, required this.card});
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeInCubic,
+      builder: (context, t, child) => Transform.translate(
+        offset: Offset(-70 * t, 0),
+        child: Opacity(opacity: (1 - t).clamp(0.0, 1.0), child: child),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.only(right: 14),
+        child: _CardWithWatermark(card: card, index: 0, animateIn: false),
+      ),
     );
   }
 }
@@ -81,11 +145,18 @@ class _CardWithWatermark extends StatelessWidget {
   final PlayedCard card;
   final int index;
 
-  const _CardWithWatermark({required this.card, required this.index});
+  /// false 时跳过入场缩放（用于已在淡出的旧牌，避免二次动画叠加）
+  final bool animateIn;
+
+  const _CardWithWatermark({required this.card, required this.index, this.animateIn = true});
 
   @override
   Widget build(BuildContext context) {
     final isRed = card.suit == 'HEART' || card.suit == 'DIAMOND';
+
+    if (!animateIn) {
+      return _content(context, isRed);
+    }
 
     return TweenAnimationBuilder<double>(
       key: ValueKey('${card.name}-${card.sourceName}-$index'),
@@ -96,7 +167,13 @@ class _CardWithWatermark extends StatelessWidget {
         scale: 0.6 + 0.4 * t,
         child: Opacity(opacity: t.clamp(0.0, 1.0), child: child),
       ),
-      child: Column(
+      child: _content(context, isRed),
+    );
+  }
+
+  /// 牌面 + 出处水印（入场动画与淡出动画共用）
+  Widget _content(BuildContext context, bool isRed) {
+    return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           // 使用官方牌面（带水印时牌面下半部分叠半透明黑底白字说明）
@@ -177,7 +254,6 @@ class _CardWithWatermark extends StatelessWidget {
             ),
           ),
         ],
-      ),
     );
   }
 }
