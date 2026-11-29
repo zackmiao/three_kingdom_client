@@ -376,10 +376,10 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
-                      _buildEquipSlot('⚔', '武器', _weapon),
-                      _buildEquipSlot('🛡', '防具', _armor),
-                      _buildEquipSlot('🐎', '-1 马', _offHorse),
-                      _buildEquipSlot('🐴', '+1 马', _defHorse),
+                      _buildEquipSlot('⚔', '武器', _weapon, 'WEAPON'),
+                      _buildEquipSlot('🛡', '防具', _armor, 'ARMOR'),
+                      _buildEquipSlot('🐎', '-1 马', _offHorse, 'OFFENSIVE_HORSE'),
+                      _buildEquipSlot('🐴', '+1 马', _defHorse, 'DEFENSIVE_HORSE'),
                     ],
                   ),
                 ),
@@ -608,11 +608,19 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
   }
 
   /// 主视角装备栏的一格（图标 + 槽位名 + 装备名）
-  Widget _buildEquipSlot(String icon, String label, String name) {
+  Widget _buildEquipSlot(String icon, String label, String name, String eqKey) {
     final bool has = name != '无' && name.isNotEmpty;
+    final bool picking = _activeSkill == '据守';
+    final bool picked = _juShouEquips.contains(eqKey);
     return Tooltip(
       message: has ? '$label：$name' : '$label：未装备',
-      child: Container(
+      child: GestureDetector(
+        onTap: picking && has
+            ? () => _refresh(() {
+                  if (!_juShouEquips.remove(eqKey)) _juShouEquips.add(eqKey);
+                })
+            : null,
+        child: Container(
         height: 40,
         margin: const EdgeInsets.only(bottom: 5),
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
@@ -624,8 +632,10 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
           ),
           borderRadius: BorderRadius.circular(6),
           border: Border.all(
-              color: has ? const Color(0xFFFFD54F) : const Color(0x33FFD9A0),
-              width: has ? 1.1 : 0.8),
+              color: picked
+                  ? const Color(0xFFFF5252)
+                  : (has ? const Color(0xFFFFD54F) : const Color(0x33FFD9A0)),
+              width: picked ? 2.0 : (has ? 1.1 : 0.8)),
         ),
         child: Row(
           children: [
@@ -674,6 +684,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
             ),
           ],
         ),
+      ),
       ),
     );
   }

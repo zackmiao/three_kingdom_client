@@ -216,6 +216,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
 
   /// 技能转化浮层当前声明的牌名下标（0=殺 1=雷殺 2=火殺）。
   int _conversionOption = 0;
+  /// 【据守】：本阶段被选中要弃置的装备槽（WEAPON/ARMOR/OFFENSIVE_HORSE/DEFENSIVE_HORSE）。
+  final Set<String> _juShouEquips = <String>{};
 
   /// 当前声明的转化牌名（手牌铭牌与底部提示共用）。
   String get _conversionLabel =>

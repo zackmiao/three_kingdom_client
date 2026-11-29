@@ -174,6 +174,16 @@ extension _GameRoomStateExt on _GameRoomScreenState {
         if (mounted) _refresh(() => _dodgedStamp = false);
       });
     }
+    // 义绝：触发时给被保护的角色套一圈蓝色光效并飘「已免疫」，同时刷新谋关羽的义绝记录
+    if (log.contains('义绝') && log.contains('防止')) {
+      final m = RegExp(r'防止了\s*(\S+?)\s*即将进入濒死').firstMatch(log);
+      final who = m != null ? m.group(1) : _playerMentioned(log);
+      if (who != null && _findPlayerIdByName(who) != null) {
+        _spawnBurst(who, const Color(0xFF42A5F5));
+        _spawnSeatFloat(who, '已免疫', const Color(0xFF64B5F6));
+        audio.playSfx('shield');
+      }
+    }
     if (log.contains('伤害') || log.contains('防止')) {
       if (_waitingForDodge && mounted) {
         _refresh(() => _waitingForDodge = false);

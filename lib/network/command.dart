@@ -89,6 +89,7 @@ enum Command {
     RESPOND_CARD,
   /// 技能转化出牌：`技能key|源手牌UID|目标牌名key|目标角色ID`（如 `WUSHENG|57|SHA|P_2`）
   USE_SKILL_CONVERT,
+  SHOW_HAND,
     SHOW_JUDGE_RESULT,
     ASK_TARGET_ZONE,
     ASK_WU_GU,

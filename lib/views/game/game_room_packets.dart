@@ -45,6 +45,9 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
       case Command.ASK_LUCKY:
         _handleLuckyPrompt(packet.data);
         break;
+      case Command.SHOW_HAND:
+        _handleShowHand(packet.data);
+        break;
       case Command.SHOW_JUDGE_RESULT:
         // 判定牌：直接弹判定结果窗口（不再做「牌飞向武将」的特效）
         AudioService.instance.playSfx('judge');
@@ -461,6 +464,79 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
         height: 90,
         arc: 70,
       );
+    });
+  }
+  /// 【解围】等观看类技能：仅自己收到的目标手牌，点一张即回传序号。
+  void _handleShowHand(String data) {
+    final seg = data.split('|');
+    if (seg.length < 3) return;
+    final targetName = seg[1].trim();
+    final cards = <Map<String, String>>[];
+    for (final raw in seg[2].split(';')) {
+      final p = raw.split('#');
+      if (p.length < 5) continue;
+      cards.add(<String, String>{
+        'cardId': p[0].trim(),
+        'typeKey': p[1].trim(),
+        'suitKey': p[2].trim(),
+        'point': p[3].trim(),
+        'name': p[4].trim(),
+      });
+    }
+    if (cards.isEmpty) return;
+    showDialog<int>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF2B2118),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: Color(0x88FFC94D)),
+        ),
+        title: Text('【解围】$targetName 的手牌',
+            style: const TextStyle(color: Color(0xFFFFD54F), fontSize: 16)),
+        content: SizedBox(
+          width: 640,
+          child: Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (var i = 0; i < cards.length; i++)
+                GestureDetector(
+                  key: ValueKey('show-hand-$i-${cards[i]['cardId']}'),
+                  onTap: () => Navigator.of(ctx).pop(i),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CardFace(
+                        typeKey: cards[i]['typeKey']!,
+                        name: cards[i]['name']!,
+                        index: 0,
+                        isRed: cards[i]['suitKey'] == 'HEART' ||
+                            cards[i]['suitKey'] == 'DIAMOND',
+                        suitSymbol: GameLogParser.suitCn(cards[i]['suitKey']!),
+                        points: cards[i]['point']!,
+                        width: 84,
+                        showIndex: false,
+                      ),
+                      const SizedBox(height: 4),
+                      Text('$i', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(-1),
+            child: const Text('放弃', style: TextStyle(color: Colors.white54)),
+          ),
+        ],
+      ),
+    ).then((pick) {
+      if (!mounted) return;
+      _sendResponse(pick == null || pick < 0 ? 'PASS' : '$pick');
     });
   }
 

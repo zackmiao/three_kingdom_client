@@ -18,6 +18,13 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       }
       return '选择 1 名角色，作为【$_conversionLabel】的目标';
     }
+    if (_activeSkill == '据守') {
+      final n = _selectedIndices.length + _juShouEquips.length;
+      return '你可发动据守：最多弃置 2 张牌（手牌或点击装备栏选择），然后翻面并获得等量护甲（已选 $n / 2）';
+    }
+    if (_activeSkill == '解围') {
+      return '你可发动解围：消耗 1 点护甲，选择一名有手牌的其他角色，观看并获得其一张手牌';
+    }
     return _askPrompt ?? '';
   }
 
@@ -158,7 +165,16 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
           _sendResponse('SONG:${_skillParam ?? '2'}:$target');
           return;
         case '据守':
-          _sendResponse(list.isEmpty ? 'JUSHOU' : 'JUSHOU:${list.join(",")}');
+          final tokens = <String>[
+            for (final i in list) 'h$i',
+            for (final e in _juShouEquips) 'e$e',
+          ];
+          if (tokens.length > 2) {
+            _showToast('【据守】最多只能弃置 2 张牌（当前已选 ${tokens.length} 张）');
+            return;
+          }
+          _sendResponse(tokens.isEmpty ? 'JUSHOU' : 'JUSHOU:${tokens.join(",")}');
+          _refresh(() => _juShouEquips.clear());
           return;
         case '解围':
           if (target == null) {
