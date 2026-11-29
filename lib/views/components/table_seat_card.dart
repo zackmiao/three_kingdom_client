@@ -815,17 +815,27 @@ class TableSeatCard extends StatelessWidget {
                     ),
                   ),
                 if (flipped)
+                  const Positioned.fill(
+                    child: IgnorePointer(
+                      child: ColoredBox(color: Color(0x4D000000)),
+                    ),
+                  ),
+                if (flipped)
                   Positioned(
                     right: 4,
                     top: 44 * k,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 0.5),
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                       decoration: BoxDecoration(
-                        color: const Color(0xFF4A148C),
+                        color: const Color(0xCC4A148C),
                         borderRadius: BorderRadius.circular(3),
+                        border: Border.all(color: const Color(0xFFE1BEE7), width: 0.8),
                       ),
-                      child: Text('背面',
-                          style: TextStyle(fontSize: 7 * k, color: Colors.white)),
+                      child: Text('已翻面',
+                          style: TextStyle(
+                              fontSize: 8 * k,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.white)),
                     ),
                   ),
                 // 濒死求桃：整张牌压灰 + 红字警示
