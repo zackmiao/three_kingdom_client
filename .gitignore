@@ -58,3 +58,6 @@ app.*.map.json
 /preview_pid*.png
 
 .vscode/
+
+# 打包产物（安装包与暂存的服务端 JAR）
+/dist/

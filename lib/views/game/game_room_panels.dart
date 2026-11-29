@@ -269,14 +269,6 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
           }),
           if (AppSettings.instance.showBattleLog)
             tool(Icons.receipt_long, '战况', () => _scaffoldKey.currentState?.openEndDrawer()),
-          if (_gameMode == 'TEST')
-            tool(Icons.auto_awesome, '摸一张', () {
-              _socket.sendPacket(Packet(
-                  command: Command.TEST_GRANT_CARD, senderId: widget.playerId, data: ''));
-              _flash('🧪【测试】已请求发一张牌', Colors.lightGreenAccent);
-            }),
-          if (_gameMode == 'TEST')
-            tool(Icons.switch_account, '附身', _showPossessDialog),
           tool(Icons.settings, '设置', () => SettingsDialog.show(context)),
         ],
       ),

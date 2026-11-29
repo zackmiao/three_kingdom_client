@@ -6,8 +6,11 @@ import '../network/socket_service.dart';
 import 'hero_book_screen.dart';
 import 'room_screen.dart';
 import '../services/user_service.dart';
+import '../services/update_service.dart';
+import '../config/app_config.dart';
 import 'dialogs/profile_dialog.dart';
 import 'dialogs/settings_dialog.dart';
+import 'dialogs/update_dialog.dart';
 
 class LobbyScreen extends StatefulWidget {
   final String playerId;
@@ -109,7 +112,41 @@ class _LobbyScreenState extends State<LobbyScreen> {
     });
 
     // 进大厅就拉一次房间列表
-    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshRooms());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _refreshRooms();
+      // 启动时静默检查一次更新（发现新版本才弹窗）
+      _checkUpdate(silent: true);
+    });
+  }
+
+  /// 是否正在检查更新（避免重复点击）
+  bool _checkingUpdate = false;
+
+  /// 检查 GitHub Releases 更新。
+  /// [silent] 为 true 时（启动自动检查）只在发现新版本时弹窗，其余情况不打扰玩家。
+  Future<void> _checkUpdate({bool silent = false}) async {
+    if (_checkingUpdate) return;
+    setState(() => _checkingUpdate = true);
+    try {
+      final result = await UpdateService.instance.checkForUpdate();
+      if (!mounted) return;
+      if (result == null) {
+        if (!silent) {
+          showUpdateSnack(context, '检查更新失败：请检查网络或代理设置',
+              color: const Color(0xFF6D4C41));
+        }
+        return;
+      }
+      if (result.level == UpdateLevel.none) {
+        if (!silent) {
+          showUpdateSnack(context, '已是最新版本 ${AppConfig.displayVersion}');
+        }
+        return;
+      }
+      await UpdateDialog.show(context, result);
+    } finally {
+      if (mounted) setState(() => _checkingUpdate = false);
+    }
   }
 
   void _refreshRooms() {
@@ -198,6 +235,28 @@ class _LobbyScreenState extends State<LobbyScreen> {
             icon: const Icon(Icons.person, color: Color(0xFFFFD9A0), size: 18),
             label: const Text('个人信息',
                 style: TextStyle(color: Color(0xFFFFD9A0), fontWeight: FontWeight.bold)),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
+            child: Text(
+              AppConfig.displayVersion,
+              style: const TextStyle(fontSize: 12, color: Color(0xFF9E9E9E)),
+            ),
+          ),
+          TextButton.icon(
+            onPressed: _checkingUpdate ? null : () => _checkUpdate(),
+            icon: _checkingUpdate
+                ? const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2))
+                : const Icon(Icons.system_update_alt,
+                    color: Color(0xFF9AD0FF), size: 18),
+            label: Text(
+              _checkingUpdate ? '检查中…' : '检查更新',
+              style: const TextStyle(
+                  color: Color(0xFF9AD0FF), fontWeight: FontWeight.bold),
+            ),
           ),
           IconButton(
             tooltip: '设置',

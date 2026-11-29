@@ -1,0 +1,236 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import '../config/app_config.dart';
+
+/// GitHub Release 信息（只保留客户端用得到的字段）
+class ReleaseInfo {
+  final String tagName;
+  final String name;
+  final String body;
+  final String htmlUrl;
+  final String? assetUrl;
+  final String? assetName;
+  final int assetSize;
+
+  const ReleaseInfo({
+    required this.tagName,
+    required this.name,
+    required this.body,
+    required this.htmlUrl,
+    this.assetUrl,
+    this.assetName,
+    this.assetSize = 0,
+  });
+
+  static ReleaseInfo? fromJson(Map<String, dynamic> json) {
+    final tag = (json['tag_name'] ?? '').toString();
+    if (tag.isEmpty) return null;
+    String? assetUrl;
+    String? assetName;
+    var assetSize = 0;
+    final assets = json['assets'];
+    if (assets is List) {
+      for (final a in assets) {
+        if (a is! Map) continue;
+        final n = (a['name'] ?? '').toString();
+        final u = (a['browser_download_url'] ?? '').toString();
+        if (n.toLowerCase().endsWith('.exe') && u.isNotEmpty) {
+          assetUrl = u;
+          assetName = n;
+          assetSize = int.tryParse('${a['size'] ?? 0}') ?? 0;
+          break;
+        }
+      }
+    }
+    return ReleaseInfo(
+      tagName: tag,
+      name: (json['name'] ?? tag).toString(),
+      body: (json['body'] ?? '').toString(),
+      htmlUrl: (json['html_url'] ?? AppConfig.releasesPage).toString(),
+      assetUrl: assetUrl,
+      assetName: assetName,
+      assetSize: assetSize,
+    );
+  }
+}
+
+/// 更新强度
+///  - [none]：已是最新
+///  - [recommended]：仅修订号升级（1.0.0 → 1.0.1），可「稍后再说」，联机向下兼容
+///  - [forced]：主/次版本变化或 Release 说明里含 [FORCE]，必须更新后才能联机
+enum UpdateLevel { none, recommended, forced }
+
+class UpdateCheckResult {
+  final ReleaseInfo release;
+  final UpdateLevel level;
+
+  const UpdateCheckResult({required this.release, required this.level});
+
+  String get remoteVersion => normalizeVersion(release.tagName);
+  String get localVersion => AppConfig.version;
+  bool get hasInstaller => release.assetUrl != null;
+}
+
+/// 版本号比较工具（1.0.0 / v1.0.1 / 1.2 …… 都按数字分段比较）
+class VersionUtils {
+  VersionUtils._();
+
+  static List<int> parse(String raw) {
+    final cleaned = raw.trim().replaceFirst(RegExp(r'^[vV]'), '');
+    final parts = cleaned.split(RegExp(r'[.\-+]'));
+    final nums = <int>[];
+    for (final p in parts) {
+      final m = RegExp(r'^\d+').firstMatch(p);
+      if (m == null) break;
+      nums.add(int.tryParse(m.group(0)!) ?? 0);
+    }
+    while (nums.length < 3) {
+      nums.add(0);
+    }
+    return nums;
+  }
+
+  /// remote 是否比 local 新
+  static bool isNewer(String remote, String local) {
+    final r = parse(remote);
+    final l = parse(local);
+    for (var i = 0; i < 3; i++) {
+      if (r[i] > l[i]) return true;
+      if (r[i] < l[i]) return false;
+    }
+    return false;
+  }
+
+  /// 主版本或次版本是否变化（true 表示联机协议可能不兼容 → 强制更新）
+  static bool majorOrMinorChanged(String remote, String local) {
+    final r = parse(remote);
+    final l = parse(local);
+    return r[0] != l[0] || r[1] != l[1];
+  }
+}
+
+String normalizeVersion(String raw) {
+  final nums = VersionUtils.parse(raw);
+  return '${nums[0]}.${nums[1]}.${nums[2]}';
+}
+
+/// GitHub Releases 自动更新服务
+///
+/// - 走系统 HTTP 代理（`HttpClient.findProxyFromEnvironment`），公司网络/代理环境同样可用
+/// - 下载安装包到临时目录，全程回调进度
+/// - 安装完成后直接退出当前进程，由 Inno Setup 覆盖安装
+class UpdateService {
+  UpdateService._();
+
+  static final UpdateService instance = UpdateService._();
+
+  static const Duration _connectTimeout = Duration(seconds: 10);
+  static const String _userAgent = 'ThreeKingdomClient/${AppConfig.version}';
+
+  HttpClient _newClient() {
+    final client = HttpClient()..connectionTimeout = _connectTimeout;
+    // 自动适配系统 HTTP 代理（HTTP_PROXY / HTTPS_PROXY / 系统代理）
+    client.findProxy = HttpClient.findProxyFromEnvironment;
+    client.userAgent = _userAgent;
+    return client;
+  }
+
+  /// 请求 GitHub 最新 Release。网络失败返回 null（不打扰玩家）。
+  Future<UpdateCheckResult?> checkForUpdate() async {
+    final client = _newClient();
+    try {
+      final uri = Uri.parse(AppConfig.latestReleaseApi);
+      final req = await client.getUrl(uri).timeout(_connectTimeout);
+      req.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
+      final resp = await req.close().timeout(_connectTimeout);
+      if (resp.statusCode != 200) return null;
+      final text = await resp.transform(utf8.decoder).join().timeout(_connectTimeout);
+      final json = jsonDecode(text);
+      if (json is! Map<String, dynamic>) return null;
+      final release = ReleaseInfo.fromJson(json);
+      if (release == null) return null;
+      final level = evaluate(release);
+      if (level == UpdateLevel.none) {
+        return UpdateCheckResult(release: release, level: UpdateLevel.none);
+      }
+      return UpdateCheckResult(release: release, level: level);
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// 判断更新强度：主/次版本变化或说明含 [FORCE] → 强制；仅修订号 → 推荐
+  UpdateLevel evaluate(ReleaseInfo release) {
+    if (!VersionUtils.isNewer(release.tagName, AppConfig.version)) {
+      return UpdateLevel.none;
+    }
+    final forceMarked = release.body.contains('[FORCE]') ||
+        release.body.toUpperCase().contains('[FORCE]');
+    if (forceMarked ||
+        VersionUtils.majorOrMinorChanged(release.tagName, AppConfig.version)) {
+      return UpdateLevel.forced;
+    }
+    return UpdateLevel.recommended;
+  }
+
+  /// 下载安装包到临时目录，返回本地文件路径。
+  Future<File> downloadInstaller(
+    ReleaseInfo release, {
+    void Function(int received, int total)? onProgress,
+  }) async {
+    final url = release.assetUrl;
+    if (url == null) {
+      throw StateError('该 Release 没有上传 .exe 安装包附件');
+    }
+    final dir = Directory('${Directory.systemTemp.path}/ThreeKingdomUpdate');
+    if (!dir.existsSync()) dir.createSync(recursive: true);
+    final fileName = release.assetName ?? 'ThreeKingdom_Setup.exe';
+    final target = File('${dir.path}/$fileName');
+    if (target.existsSync()) target.deleteSync();
+
+    final client = _newClient();
+    try {
+      final req = await client.getUrl(Uri.parse(url)).timeout(_connectTimeout);
+      final resp = await req.close().timeout(_connectTimeout);
+      if (resp.statusCode != 200) {
+        throw HttpException('下载安装包失败：HTTP ${resp.statusCode}', uri: Uri.parse(url));
+      }
+      final total = resp.contentLength > 0 ? resp.contentLength : release.assetSize;
+      final sink = target.openWrite();
+      var received = 0;
+      try {
+        await for (final chunk in resp) {
+          sink.add(chunk);
+          received += chunk.length;
+          onProgress?.call(received, total);
+        }
+      } finally {
+        await sink.flush();
+        await sink.close();
+      }
+      return target;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  /// 静默安装（/VERYSILENT /SUPPRESSMSGBOXES）并退出当前进程。
+  /// Inno Setup 会在安装结束后自己启动新版本，旧进程必须让位。
+  Future<void> installAndExit(File installer) async {
+    if (!installer.existsSync()) {
+      throw StateError('安装包不存在：${installer.path}');
+    }
+    await Process.start(
+      installer.path,
+      const ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NOCANCEL'],
+      mode: ProcessStartMode.detached,
+    );
+    // 给安装器一点启动时间，避免文件占用
+    await Future<void>.delayed(const Duration(milliseconds: 600));
+    exit(0);
+  }
+}

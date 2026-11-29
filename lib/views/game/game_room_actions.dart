@@ -1283,54 +1283,6 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     ));
   }
 
-  /// 测试模式：选择附身的座位（选自己 = 回到自己的座位）。
-  void _showPossessDialog() {
-    final me = _heroName.isEmpty ? '我' : _heroName;
-    final options = <MapEntry<String, String>>[
-      MapEntry(widget.playerId, '自己（$me）'),
-      for (final o in _opponents)
-        if (o.alive) MapEntry(o.id, o.hero.isNotEmpty ? o.hero : o.name),
-    ];
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF2B2118),
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: const BorderSide(color: Color(0x88FFD9A0))),
-        title: const Text('🧪 附身座位', style: TextStyle(color: Color(0xFFFFD9A0))),
-        content: SizedBox(
-          width: 320,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('附身后你将替这个座位出牌、响应，出牌没有时间限制。',
-                style: TextStyle(fontSize: 12, color: Color(0xFFBCAAA4))),
-            const SizedBox(height: 10),
-            for (final e in options)
-              SizedBox(
-                width: double.infinity,
-                child: TextButton(
-                  onPressed: () {
-                    Navigator.of(ctx).pop();
-                    _socket.sendPacket(Packet(
-                        command: Command.TEST_POSSESS,
-                        senderId: widget.playerId,
-                        data: e.key));
-                  },
-                  child: Text(e.value,
-                      style: const TextStyle(color: Color(0xFFFFE0B2), fontSize: 13)),
-                ),
-              ),
-          ]),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('取消', style: TextStyle(color: Color(0xFF9E9E9E)))),
-        ],
-      ),
-    );
-  }
-
   void _sendResponse(String text) {
     _stopCountdown();
     _socket.sendPacket(Packet(command: Command.RESPOND_CARD, senderId: widget.playerId, data: text));

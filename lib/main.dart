@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'network/packet.dart';
 import 'network/socket_service.dart';
 import 'network/command.dart';
+import 'config/app_config.dart';
 import 'services/audio_service.dart';
 import 'services/file_dialog.dart';
 import 'services/user_service.dart';
@@ -17,6 +18,9 @@ import 'views/dialogs/settings_dialog.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 正式版运行日志：启动横幅（玩家反馈问题时可直接附上控制台输出）
+  stdout.writeln('[启动] ${AppConfig.appName} ${AppConfig.displayVersion} '
+      '(build ${AppConfig.buildNumber})');
   // 预热音频：提前解压 wav 到临时目录，避免第一声牌音卡顿
   unawaited(AudioService.instance.init());
   // 读取本地设置（音量 / 动画速度 / 缩放 / 记住的账号）

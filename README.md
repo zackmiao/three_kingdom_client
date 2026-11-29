@@ -428,3 +428,17 @@ lib/
 | 无懈操作 | 点手牌【无懈可击】→ 底部【确定】= 打出（RESPOND_WUXIE:askId:cardUid），【放弃】= PASS；保留服务端 askId 并发槽位防抢锁 |
 | 转化牌展示 | 服务端下发的 sourceLabel/cardLabel 直接渲染在中央：牌下方标注"丈八蛇矛 · 谋黄忠"，牌名显示"虚拟【杀】（红杀）" |
 | 测试 | 新增 test/center_stage_lifetime_test.dart（createdAt 记录、被移除的响应牌淡出后彻底消失）；全套 105 passed |
+
+## 阶段 C：自动更新与 v1.0.0 安装包
+
+| 项目 | 说明 |
+| --- | --- |
+| 版本常量 | `lib/config/app_config.dart`：`version='1.0.0'`、`buildNumber=1`、`githubOwner`/`githubRepo`（改成你自己的仓库即启用自动更新）、`latestReleaseApi`、`displayVersion` |
+| 更新服务 | `lib/services/update_service.dart`：`HttpClient.findProxyFromEnvironment` 自动走系统代理；解析 `releases/latest` 的第一个 `.exe` 附件；`VersionUtils` 三段式比较；`downloadInstaller` 实时进度回调；`installAndExit` 用 `/VERYSILENT /SUPPRESSMSGBOXES /NOCANCEL` 静默安装后退出进程 |
+| 兼容策略 | 主/次版本变化或 Release 说明含 `[FORCE]` → **强制更新**（弹窗不可关闭、无「稍后再说」）；仅修订号升级 → **推荐更新**（可稍后再说，向下兼容联机） |
+| 更新弹窗 | `lib/views/dialogs/update_dialog.dart`：新版本号、更新日志、下载进度条与已下载体积、失败提示与「重新下载」 |
+| 入口接入 | 大厅 AppBar 显示 `v1.0.0` +【检查更新】按钮；进入大厅静默检查一次（只有发现新版本才弹窗，网络失败不打扰玩家） |
+| 作弊按钮清理 | 删除 TEST 模式的「摸一张」「附身」按钮与 `_showPossessDialog`（正式版不暴露调试入口） |
+| 安装包 | `installer/setup.iss`：AppId 固定便于同目录覆盖升级，默认装到 `{localappdata}\ThreeKingdom`，桌面快捷方式，安装完自动启动游戏；`game\` 为客户端、`server\` 为 JAR + `start_server.bat` |
+| 一键打包 | 根目录 `build_release.bat`：服务端 `mvn clean package` → `dist\server\three-kingdom-server.jar` → `flutter analyze/test/build windows --release` → Inno Setup（自动探测 `Inno Setup 7/6` 与环境变量 `iscc`）→ `dist\ThreeKingdom_Setup_v<版本>.exe` |
+| 发布流程 | 把 `dist\ThreeKingdom_Setup_vX.Y.Z.exe` 作为 GitHub Release 附件上传，`tag_name` 写成 `vX.Y.Z`；客户端据此自动提示更新 |
