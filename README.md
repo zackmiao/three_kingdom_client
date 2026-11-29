@@ -375,3 +375,17 @@ lib/
 | 武将插件目录 | `lib/heroes/<武将>/` | 每个武将独立目录，内含 `HeroPlugin`（立绘/技能文本/专属标记/专属按钮），已建司马昭、周处、谋张飞、谋曹操、谋于禁、谋曹丕 |
 | 插件注册表 | `lib/heroes/hero_plugins.dart` | `HeroPlugins.of / all / noteOf / markSpec`，技能总览弹窗会展示插件里的专属提示 |
 | 解析层拆分 | `lib/views/game/game_log_parser.dart` | 牌属性/配色/花色/判定播报解析全部迁出主视图（`GameLogParser` + `JudgeReport` + `SeatHint`），并有单测覆盖 |
+## 本轮追加：主视图拆分（game_room_screen → 7 个 part 文件）
+
+| 文件 | 行数 | 职责 |
+| --- | --- | --- |
+| `lib/views/game_room_screen.dart` | ~350 | 状态字段、生命周期、`build` 布局骨架（+ `_refresh` 包装 setState） |
+| `lib/views/game/game_room_packets.dart` | ~520 | 网络包分发与 CARD_PLAYED / 位移 / 判定提示 |
+| `lib/views/game/game_room_actions.dart` | ~1370 | 出牌确认、响应、弃牌、选择弹窗、五谷选牌、技能/AI 交互 |
+| `lib/views/game/game_room_state.dart` | ~730 | SYNC_STATE 解析、播报日志解析、倒计时、结算弹窗 |
+| `lib/views/game/game_room_view.dart` | ~830 | 身份面板、状态胶囊、牌桌（U 型席位） |
+| `lib/views/game/game_room_panels.dart` | ~800 | 底部操作栏、左工具栏、右区（技能网格/装备/主视角）、日志抽屉 |
+| `lib/views/game/game_room_effects.dart` | ~215 | 飞牌/迸发/席位飘字等视觉特效 |
+| `lib/views/game/game_room_widgets.dart` | ~185 | 席位飘字、准星画笔、响应牌背等独立小部件 |
+
+拆分方式：`part` / `part of` + `extension ... on _GameRoomScreenState`，仍是同一库（共享全部私有成员），因此无需改动任何业务逻辑；扩展方法内统一调用 `_refresh(...)` 代替 `setState(...)`，避免 protected 成员告警。

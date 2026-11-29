@@ -1,0 +1,802 @@
+// ignore_for_file: prefer_const_constructors, prefer_const_literals_to_create_immutables, prefer_const_declarations, unnecessary_brace_in_string_interps
+part of '../game_room_screen.dart';
+
+extension _GameRoomPanelsExt on _GameRoomScreenState {
+  Widget _buildBottomBar(bool hasZhangBa, bool hasRenDe, bool hasZhiHeng, bool hasChuHai) {
+    final overLimit = _maxHandCards > 0 && _handCards.length > _maxHandCards;
+
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [const Color(0xCC150E09), const Color(0xFF0A0705)],
+        ),
+        border: const Border(top: BorderSide(color: Color(0x55FFC94D), width: 1.2)),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (_askPrompt != null)
+            ActionPromptBar(
+              prompt: _displayPrompt,
+              exactCount: _isDiscardPhase ? _discardRequired : null,
+              isResponding: _isResponding,
+              selectedCount: _selectedIndices.length,
+              isZhangBaMode: _isZhangBaMode,
+              isRenDeMode: _isRenDeMode,
+              isZhiHengMode: _isZhiHengMode,
+              isChuHaiMode: _isChuHaiMode,
+              hasZhangBaWeapon: false, // 丈八蛇矛已改为技能栏主动技，底部不再提供切换按钮
+              hasRenDeSkill: hasRenDe,
+              hasZhiHengSkill: hasZhiHeng,
+              hasChuHaiSkill: hasChuHai,
+              hasTieSuoSelected: _selectedIndices.any((i) => _handCards
+                  .any((c) => c.index == i && c.typeKey == 'TIE_SUO_LIAN_HUAN')),
+              onRecastTieSuo: () {
+                // 铁索连环没选目标时点这里 = 重铸（弃置此牌摸一张）
+                final c = _handCards.firstWhere(
+                  (x) =>
+                      x.typeKey == 'TIE_SUO_LIAN_HUAN' &&
+                      _selectedIndices.contains(x.index),
+                  orElse: () => _handCards.firstWhere(
+                      (x) => x.typeKey == 'TIE_SUO_LIAN_HUAN',
+                      orElse: () => _handCards.first),
+                );
+                _sendResponse('TIESUO_RECAST:${c.index}');
+              },
+              secondsLeft: _secondsLeft,
+              totalSeconds: _countdownTotal,
+              isTargetOnly: _isTargetOnlyPrompt,
+              hasTarget: _selectedTargetIds.isNotEmpty,
+              isConfirmAsk: _isConfirmAsk,
+              onConfirm: _isConfirmAsk
+                  ? () => _sendResponse('1')
+                  : _onConfirmAction,
+              onCancelSelection: () {
+                _refresh(() {
+                  _selectedIndices.clear();
+                  _selectedTargetIds.clear();
+                  _isZhangBaMode = false;
+                  _isRenDeMode = false;
+                  _isZhiHengMode = false;
+                  _isChuHaiMode = false;
+                });
+              },
+              onToggleZhangBa: () {
+                _refresh(() {
+                  _isZhangBaMode = !_isZhangBaMode;
+                  _isRenDeMode = false;
+                  _isZhiHengMode = false;
+                  _isChuHaiMode = false;
+                  _activeSkill = null;
+                  _selectedIndices.clear();
+                  _selectedTargetIds.clear();
+                });
+              },
+              onToggleRenDe: () {
+                _refresh(() {
+                  _isRenDeMode = !_isRenDeMode;
+                  _isZhangBaMode = false;
+                  _isZhiHengMode = false;
+                  _isChuHaiMode = false;
+                  _activeSkill = null;
+                  _selectedIndices.clear();
+                  _selectedTargetIds.clear();
+                });
+              },
+              onToggleZhiHeng: () {
+                _refresh(() {
+                  _isZhiHengMode = !_isZhiHengMode;
+                  _isZhangBaMode = false;
+                  _isRenDeMode = false;
+                  _isChuHaiMode = false;
+                  _activeSkill = null;
+                  _selectedIndices.clear();
+                  _selectedTargetIds.clear();
+                });
+              },
+              onToggleChuHai: () {
+                _refresh(() {
+                  _isChuHaiMode = !_isChuHaiMode;
+                  _isZhangBaMode = false;
+                  _isRenDeMode = false;
+                  _isZhiHengMode = false;
+                  _activeSkill = null;
+                  _selectedIndices.clear();
+                  _selectedTargetIds.clear();
+                });
+              },
+              onPass: () => _sendResponse(_isConfirmAsk ? '0' : 'PASS'),
+            ),
+          SizedBox(
+            height: 330,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildLeftTools(),
+                // 手牌
+                Expanded(
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: HandCardArea(
+                          key: _handKey,
+                          handCards: _handCards,
+                          selectedIndices: _selectedIndices,
+                          maxHandCards: _maxHandCards,
+                          enabled: _askPrompt != null,
+                          isPlayable: _isCardPlayableNow,
+                          shaBonus: _myMarks.any((m) => m.contains('酒')),
+                          // 弃牌阶段：按住横向滑动即可连续勾选，不必一张张点
+                          onSlideSelect: _isDiscardPhase
+                              ? (idx) {
+                                  if (!_selectedIndices.contains(idx)) {
+                                    _refresh(() => _selectedIndices.add(idx));
+                                  }
+                                }
+                              : null,
+                          onCardTap: (card) {
+                            if (_askPrompt == null) return;
+                            // 【火攻】两步（展示 / 弃同花色）都是「只选一张」，点新牌即替换
+                            if (_huoGongExposeMine || _huoGongDiscardSuit != null) {
+                              _refresh(() {
+                                if (_selectedIndices.length == 1 &&
+                                    _selectedIndices.contains(card.index)) {
+                                  _selectedIndices.clear();
+                                } else {
+                                  _selectedIndices
+                                    ..clear()
+                                    ..add(card.index);
+                                }
+                              });
+                              return;
+                            }
+                            _refresh(() {
+                              final canMultiSelect = _isDiscardPhase ||
+                                  _isRenDeMode ||
+                                  _isZhiHengMode ||
+                                  _activeSkill == '乱击' ||
+                                  _activeSkill == '突袭' ||
+                                  (_askPrompt != null && _askPrompt!.contains("贯石斧"));
+                              if (canMultiSelect) {
+                                if (_selectedIndices.contains(card.index)) {
+                                  _selectedIndices.remove(card.index);
+                                } else {
+                                  _selectedIndices.add(card.index);
+                                }
+                              } else if (_isZhangBaMode) {
+                                if (_selectedIndices.contains(card.index)) {
+                                  _selectedIndices.remove(card.index);
+                                } else if (_selectedIndices.length < 2) {
+                                  _selectedIndices.add(card.index);
+                                }
+                              } else {
+                                if (_selectedIndices.contains(card.index)) {
+                                  _selectedIndices.clear();
+                                  _selectedTargetIds.clear();
+                                } else {
+                                  _selectedIndices.clear();
+                                  _selectedIndices.add(card.index);
+                                  _selectedTargetIds.clear();
+                                }
+                              }
+                            });
+                          },
+                        ),
+                      ),
+                      // 手牌上限指示
+                      Positioned(
+                        left: 8,
+                        bottom: 4,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.6),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                                color: overLimit
+                                    ? const Color(0xFFFF6B6B)
+                                    : const Color(0x55FFD9A0)),
+                          ),
+                          child: Text(
+                            '手牌 ${_handCards.length}/${_maxHandCards}',
+                            style: TextStyle(
+                                fontSize: 10,
+                                color: overLimit
+                                    ? const Color(0xFFFF6B6B)
+                                    : const Color(0xCCFFE0B2),
+                                fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                _buildRightZone(),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLeftTools() {
+    Widget tool(IconData icon, String label, VoidCallback onTap, {bool active = false}) {
+      return InkWell(
+        onTap: onTap,
+        child: Container(
+          width: 52,
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          decoration: BoxDecoration(
+            color: active
+                ? const Color(0x66B8860B)
+                : Colors.black.withValues(alpha: 0.45),
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(
+                color: active ? const Color(0xFFFFD54F) : const Color(0x33FFD9A0)),
+          ),
+          child: Column(children: [
+            Icon(icon, size: 15, color: const Color(0xFFFFE082)),
+            const SizedBox(height: 2),
+            Text(label,
+                style: const TextStyle(fontSize: 9, color: Color(0xCCFFE0B2))),
+          ]),
+        ),
+      );
+    }
+
+    return Container(
+      width: 58,
+      padding: const EdgeInsets.symmetric(horizontal: 3),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          tool(Icons.sort, '按类型', () {
+            _refresh(() => _handCards.sort((a, b) => a.typePriority.compareTo(b.typePriority)));
+          }),
+          tool(Icons.sort_by_alpha, '按点数', () {
+            _refresh(() => _handCards.sort((a, b) => a.pointValue.compareTo(b.pointValue)));
+          }),
+          if (AppSettings.instance.showBattleLog)
+            tool(Icons.receipt_long, '战况', () => _scaffoldKey.currentState?.openEndDrawer()),
+          if (_gameMode == 'TEST')
+            tool(Icons.auto_awesome, '摸一张', () {
+              _socket.sendPacket(Packet(
+                  command: Command.TEST_GRANT_CARD, senderId: widget.playerId, data: ''));
+              _flash('🧪【测试】已请求发一张牌', Colors.lightGreenAccent);
+            }),
+          if (_gameMode == 'TEST')
+            tool(Icons.switch_account, '附身', _showPossessDialog),
+          tool(Icons.settings, '设置', () => SettingsDialog.show(context)),
+        ],
+      ),
+    );
+  }
+
+  /// 主视角席位作为目标时的拦截原因（null = 可以指定，例如【火攻】对自己 /【铁索】连环自己）
+  String? _selfTargetBlockReason(String selType) {
+    return targetBlockReason(
+      selType,
+      TargetContext(
+        id: widget.playerId,
+        name: widget.playerName,
+        isMe: true,
+        alive: !_isDead,
+        distance: 0,
+        handCount: _handCards.length,
+        equipCount: [_weapon, _armor, _defHorse, _offHorse]
+            .where((e) => e != '无' && e.isNotEmpty)
+            .length,
+        judgeCount: _judgeAreaCards.length,
+        judgeNames: _judgeAreaCards,
+      ),
+      attackRange: _attackRange,
+    );
+  }
+
+  /// 是否处于「正在给手牌指定目标」的状态（全卡牌目标校验 / 跳动宝剑用）
+  bool get _targetSelecting =>
+      _isChuHaiMode ||
+      _isZhangBaMode ||
+      _isRenDeMode ||
+      _activeSkill != null ||
+      (_askPrompt != null && _askPrompt!.contains('【选择目标】')) ||
+      (_selectedIndices.isNotEmpty &&
+          !_isResponding &&
+          !_isDiscardPhase &&
+          _handCards.any((c) =>
+              _selectedIndices.contains(c.index) &&
+              (_isCardRequiringTarget(c) || c.typeKey == 'TIE_SUO_LIAN_HUAN')));
+
+  Widget _buildRightZone() {
+    final bool isTargetSelecting = _targetSelecting;
+    // 展示全部技能（含锁定/被动技），被动技点击只能查看描述
+    final manualSkills = _skills;
+    // 技能多的武将（如司马昭 13 技）改用更紧凑的按钮，避免横向挤爆右栏
+    final bool compactSkills = manualSkills.length > 6;
+
+    return SizedBox(
+      width: 400,
+      child: Column(
+        children: [
+          // 技能按钮：每行 3 个（主动技可发动；不可发动时置暗；长按看描述）
+          if (manualSkills.isNotEmpty || _weapon.contains('丈八蛇矛'))
+            Container(
+              constraints: const BoxConstraints(maxHeight: 168),
+              padding: const EdgeInsets.fromLTRB(6, 6, 6, 2),
+              child: LayoutBuilder(builder: (context, box) {
+                const double gap = 6;
+                final double itemW = (box.maxWidth - gap * 2) / 3;
+                final chips = <Widget>[
+                  if (_weapon.contains('丈八蛇矛')) _zhangBaChip(compactSkills),
+                  for (final sk in manualSkills) _skillChip(sk, compactSkills),
+                  if (manualSkills.any((s) => s.name == '国色')) _guoSeChip(),
+                ];
+                return SingleChildScrollView(
+                  child: Wrap(
+                    spacing: gap,
+                    runSpacing: gap,
+                    children: [
+                      for (final c in chips) SizedBox(width: itemW, child: c),
+                    ],
+                  ),
+                );
+              }),
+            ),
+          // 装备栏（卡片左侧竖排 4 格）+ 主视角武将卡
+          Expanded(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Container(
+                  key: _equipKey,
+                  width: 104,
+                  padding: const EdgeInsets.only(right: 8, bottom: 10),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      _buildEquipSlot('⚔', '武器', _weapon),
+                      _buildEquipSlot('🛡', '防具', _armor),
+                      _buildEquipSlot('🐎', '-1 马', _offHorse),
+                      _buildEquipSlot('🐴', '+1 马', _defHorse),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: KeyedSubtree(
+                      key: _seatKeyOf(widget.playerId),
+                      child: TableSeatCard(
+                        id: widget.playerId,
+                        isHitFlash: _hitSeats.contains(widget.playerId),
+                        isDying: _hp <= 0,
+                        isWaitingResponse: _waitingSeatId == widget.playerId,
+                        wuxieBadge:
+                            _wuxieTargetId == widget.playerId ? _wuxieBadgeState : '',
+                        wuxieTrick: _wuxieTrickName,
+                        lordTags: _gameMode == 'LANDLORD' && _myRole == 'LORD'
+                            ? const ['飞扬', '跋扈']
+                            : const [],
+                        name: widget.playerName,
+                        hero: _heroName,
+                        hp: _hp,
+                        maxHp: _maxHp,
+                        handCount: _handCards.length,
+                        equips: [_weapon, _armor, _defHorse, _offHorse].join(','),
+                        judges: _judgeAreaCards,
+                        marks: _myMarks,
+                        isMe: true,
+                        role: _myRole,
+                        roleLabel: _myRoleCn,
+                        alive: !_isDead,
+                        armor: _myArmor,
+                        flipped: _myFlipped,
+                        wineBonus: _wineBonus,
+                        faction: _myFaction,
+                        exileCount: _myExileCount,
+                        onLongPress: () => _showSkillListDialog(
+                            title: _heroName.isEmpty ? '我的技能' : _heroName,
+                            skills: _skills,
+                            subtitle: '我的技能'),
+                        seatNo: 1,
+                        compact: true,
+                        isCurrentTurn: _turnPlayerId == widget.playerId,
+                        currentPhaseName:
+                            _turnPlayerId == widget.playerId ? _currentPhaseName : null,
+                        isSelectedAsTarget:
+                            _selectedTargetIds.contains(widget.playerId),
+                        // 合法可选目标（如【火攻】对自己、【铁索连环】含自己）显示跳动宝剑
+                        showTargetSword: isTargetSelecting &&
+                            _selectedSingleTypeKey() != null &&
+                            _selfTargetBlockReason(_selectedSingleTypeKey()!) == null,
+                        isOutOfRange: isTargetSelecting &&
+                            _selectedSingleTypeKey() != null &&
+                            _selfTargetBlockReason(_selectedSingleTypeKey()!) != null,
+                        // 【铁索连环】可以选自己（1~2 名，可含使用者）；【火攻】也可以对自己使用
+                        onTap: () {
+                          final String? selType = _selectedSingleTypeKey();
+                          if (!isTargetSelecting || selType == null) return;
+                          final String? reason = _selfTargetBlockReason(selType);
+                          if (reason != null) {
+                            _flash('${widget.playerName}：$reason', Colors.orangeAccent);
+                            return;
+                          }
+                          _refresh(() {
+                            if (_selectedTargetIds.contains(widget.playerId)) {
+                              _selectedTargetIds.remove(widget.playerId);
+                            } else if (selType == 'HUO_GONG' ||
+                                _selectedTargetIds.length < 2) {
+                              if (selType == 'HUO_GONG') {
+                                _selectedTargetIds.clear();
+                              }
+                              _selectedTargetIds.add(widget.playerId);
+                            } else {
+                              _flash('【铁索连环】最多选择 2 名角色', Colors.orangeAccent);
+                            }
+                          });
+                        },
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ===== 技能按钮（每行 3 个）=====
+
+  Widget _skillChipBase({
+    required String name,
+    required String badge,
+    required List<Color> gradient,
+    required Color borderColor,
+    required bool dim,
+    required bool active,
+    required VoidCallback onTap,
+    required VoidCallback onLongPress,
+    required bool compact,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Container(
+        height: compact ? 44 : 50,
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(colors: gradient),
+          borderRadius: BorderRadius.circular(7),
+          border: Border.all(color: borderColor, width: active ? 2 : 1),
+          boxShadow: (dim || !active)
+              ? null
+              : const [BoxShadow(color: Color(0x66FFB300), blurRadius: 8)],
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(badge,
+                maxLines: 1,
+                overflow: TextOverflow.clip,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    fontSize: compact ? 7.5 : 8.5,
+                    color: dim ? Colors.white38 : Colors.amber[100])),
+            const SizedBox(height: 1),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(name,
+                  style: TextStyle(
+                      fontSize: compact ? 12.5 : 14,
+                      fontWeight: FontWeight.w900,
+                      color: dim ? Colors.white38 : Colors.white)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _zhangBaChip(bool compact) {
+    final bool on = _isZhangBaMode;
+    return _skillChipBase(
+      name: '丈八蛇矛',
+      badge: on ? '请选两张手牌' : '两牌当杀',
+      gradient: on
+          ? const [Color(0xFFFFD54F), Color(0xFFC9A227)]
+          : const [Color(0xFF4A3B2A), Color(0xFF2E2418)],
+      borderColor: on ? const Color(0xFFFFF59D) : const Color(0xFF8A6D3B),
+      dim: false,
+      active: on,
+      compact: compact,
+      onLongPress: () {},
+      onTap: () {
+        _refresh(() {
+          _isZhangBaMode = !_isZhangBaMode;
+          _isRenDeMode = false;
+          _isZhiHengMode = false;
+          _isChuHaiMode = false;
+          _activeSkill = null;
+          _selectedIndices.clear();
+          _selectedTargetIds.clear();
+        });
+      },
+    );
+  }
+
+  Widget _skillChip(SkillModel sk, bool compact) {
+    final bool dim = !sk.isManual || !sk.usable;
+    final bool active = _activeSkill == sk.name;
+    final String badge = !sk.isManual
+        ? (sk.hasCounter ? '${sk.remain}/${sk.cap}' : '被动')
+        : (!sk.usable
+            ? (sk.hasCounter ? '${sk.remain}/${sk.cap}' : '已用')
+            : (sk.hasCounter
+                ? '${sk.remain}/${sk.cap}'
+                : (_isResponding ? '可用' : '发动')));
+    return _skillChipBase(
+      name: sk.name,
+      badge: badge,
+      gradient: !sk.isManual
+          ? const [Color(0xFF3A3A3A), Color(0xFF232323)]
+          : (!sk.usable
+              ? const [Color(0xFF3E3E3E), Color(0xFF1F1F1F)]
+              : active
+                  ? const [Color(0xFFFFB300), Color(0xFFE65100)]
+                  : const [Color(0xFFB8860B), Color(0xFF6D4C00)]),
+      borderColor: dim
+          ? Colors.white24
+          : (active ? Colors.yellowAccent : const Color(0xFFFFD54F)),
+      dim: dim,
+      active: active,
+      compact: compact,
+      onLongPress: () => _showSkillDesc(sk),
+      onTap: () {
+        // 被动/锁定技不可发动，点一下只看完整描述
+        if (!sk.isManual) {
+          _showSkillDesc(sk);
+          return;
+        }
+        // 次数用完的技能按钮已经置暗，点了不做任何事
+        if (!sk.usable) return;
+        _onSkillTap(sk.name);
+      },
+    );
+  }
+
+  Widget _guoSeChip() {
+    return GestureDetector(
+      onTap: () => _sendResponse('GUOSECLEAR'),
+      child: Container(
+        height: 44,
+        decoration: BoxDecoration(
+          color: const Color(0xFF5D4037),
+          borderRadius: BorderRadius.circular(7),
+          border: Border.all(color: const Color(0xFFFFD54F)),
+        ),
+        child: const Center(
+          child: Text('弃乐',
+              style: TextStyle(fontSize: 13, color: Colors.white)),
+        ),
+      ),
+    );
+  }
+
+  /// 主视角装备栏的一格（图标 + 槽位名 + 装备名）
+  Widget _buildEquipSlot(String icon, String label, String name) {
+    final bool has = name != '无' && name.isNotEmpty;
+    return Tooltip(
+      message: has ? '$label：$name' : '$label：未装备',
+      child: Container(
+        height: 40,
+        margin: const EdgeInsets.only(bottom: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: has
+                ? [const Color(0x66B8860B), const Color(0x33150E09)]
+                : [Colors.black.withValues(alpha: 0.4), Colors.black.withValues(alpha: 0.25)],
+          ),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+              color: has ? const Color(0xFFFFD54F) : const Color(0x33FFD9A0),
+              width: has ? 1.1 : 0.8),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 22,
+              child: Center(
+                child: () {
+                  final String? key =
+                      has ? CardCatalog.typeKeyOfName(name) : null;
+                  if (key != null) {
+                    // 已装备：直接显示该装备的真实牌面缩略图
+                    return CardFace(
+                      typeKey: key,
+                      name: name,
+                      index: 0,
+                      isRed: false,
+                      suitSymbol: '',
+                      points: '',
+                      width: 17,
+                      showIndex: false,
+                    );
+                  }
+                  return Text(icon,
+                      style: TextStyle(
+                          fontSize: 14,
+                          color: has ? Colors.white : Colors.white24));
+                }(),
+              ),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(label,
+                      style: const TextStyle(fontSize: 8, color: Color(0x99FFE0B2))),
+                  Text(has ? name : '未装备',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 10.5,
+                          color: has ? const Color(0xFFFFF3C4) : Colors.white24,
+                          fontWeight: FontWeight.bold)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------- 特效与日志 ----------
+
+  List<Widget> _buildEffects() {
+    final aimCard = _aimShaCard();
+    return [
+      // 拖动/选中【杀】时的动态准星线：从主武将卡拉向鼠标
+      if (aimCard != null && _aimPos != null)
+        Positioned.fill(
+          child: IgnorePointer(
+            child: CustomPaint(
+              painter: _AimLinePainter(
+                from: _stageCenterOf(_seatKeyOf(widget.playerId)) ??
+                    const Offset(1180, 720),
+                to: _aimPos!,
+                color: _natureColor(_natureOf(aimCard.typeKey)),
+              ),
+            ),
+          ),
+        ),
+      if (_bannerVisible)
+        Positioned(
+          top: 52,
+          left: 0,
+          right: 0,
+          child: IgnorePointer(
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 10),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                      colors: [Color(0xFFB87400), Color(0xFF7A3E00)]),
+                  borderRadius: BorderRadius.circular(30),
+                  border: Border.all(color: Colors.amberAccent, width: 2),
+                  boxShadow: const [
+                    BoxShadow(color: Color(0x88FFB300), blurRadius: 24)
+                  ],
+                ),
+                child: Text(_bannerText,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 4)),
+              ),
+            ),
+          ),
+        ),
+      if (_flashText != null)
+        Positioned.fill(
+          child: IgnorePointer(
+            child: Center(
+              child: TweenAnimationBuilder<double>(
+                key: ValueKey(_flashSeq),
+                tween: Tween(begin: 0.7, end: 1.7),
+                duration: const Duration(milliseconds: 900),
+                builder: (_, v, child) => Opacity(
+                  opacity: (2.0 - v).clamp(0.0, 1.0),
+                  child: Transform.scale(scale: v, child: child),
+                ),
+                child: Text(
+                  _flashText!,
+                  style: TextStyle(
+                    fontSize: 56,
+                    fontWeight: FontWeight.w900,
+                    color: _flashColor,
+                    shadows: const [Shadow(color: Colors.black87, blurRadius: 12)],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      // 五谷丰登共享选牌台（盖住整桌中央，所有玩家同步看到同一份牌池）
+      _buildWuGuStageLayer(),
+      // 牌滑动层（摸牌 / 出牌 / 弃牌 / 装备）
+      for (final f in _flying) _buildFlight(f),
+      // 席位飘字层（掉血 -1 / 回复 +1 / 护甲 🛡，落在对应武将头上）
+      for (final f in _seatFloats) _buildSeatFloat(f),
+      // 爆点层（火攻命中 / 属性传导）
+      for (final b in _bursts) _buildBurst(b),
+    ];
+  }
+
+  Widget _buildSeatFloat(_SeatFloat f) {
+    return Positioned(
+      left: f.pos.dx - 40,
+      top: f.pos.dy - 52,
+      child: IgnorePointer(
+        child: TweenAnimationBuilder<double>(
+          key: ValueKey(f.seq),
+          tween: Tween(begin: 0.0, end: 1.0),
+          duration: const Duration(milliseconds: 1100),
+          builder: (_, v, child) => Opacity(
+            opacity: v < 0.75 ? 1.0 : (1.0 - (v - 0.75) / 0.25).clamp(0.0, 1.0),
+            child: Transform.translate(
+              offset: Offset(0, -26 * v),
+              child: Transform.scale(scale: 0.9 + 0.5 * v.clamp(0.0, 0.6), child: child),
+            ),
+          ),
+          child: SizedBox(
+            width: 80,
+            child: Text(
+              f.text,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 26,
+                fontWeight: FontWeight.w900,
+                color: f.color,
+                shadows: const [Shadow(color: Colors.black87, blurRadius: 10)],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLogDrawer() {
+    return Drawer(
+      backgroundColor: const Color(0xFF14100C),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 40, 16, 12),
+            color: const Color(0xFF231A12),
+            child: const Row(
+              children: [
+                Icon(Icons.history_edu, color: Colors.amberAccent),
+                SizedBox(width: 8),
+                Text('战况记录',
+                    style: TextStyle(
+                        color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+              ],
+            ),
+          ),
+          Expanded(child: BattleLogView(logs: _logs, scrollController: _scrollController)),
+        ],
+      ),
+    );
+  }
+}
