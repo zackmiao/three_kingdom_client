@@ -30,6 +30,9 @@ class HandCardArea extends StatefulWidget {
   /// 参数是该牌的 `CardModel.index`。
   final ValueChanged<int>? onSlideSelect;
 
+  /// 技能转化时（如武圣）被选中手牌中央的铭牌文案（「殺 / 雷殺 / 火殺」）。
+  final String? conversionLabel;
+
   const HandCardArea({
     super.key,
     required this.handCards,
@@ -42,6 +45,7 @@ class HandCardArea extends StatefulWidget {
     this.isPlayable,
     this.shaBonus = false,
     this.onSlideSelect,
+    this.conversionLabel,
   });
 
   /// 单张手牌标准外框（全项目共用，禁止在特殊状态分支里改尺寸）
@@ -151,6 +155,18 @@ class _HandCardAreaState extends State<HandCardArea> {
             text: '潜龙+${card.qianLongLevel}',
             unit: unit,
             colors: const [Color(0xFFBA68C8), Color(0xFF6A1B9A)],
+          ),
+        ),
+      // 技能转化铭牌：贴在选中手牌卡面正中央（阶段二收起中央选项后的唯一指示）
+      if (isSelected && widget.conversionLabel != null)
+        Positioned.fill(
+          child: IgnorePointer(
+            child: Center(
+              child: _ConversionNamePlate(
+                text: widget.conversionLabel!,
+                unit: unit,
+              ),
+            ),
           ),
         ),
     ];
@@ -346,6 +362,46 @@ class _FanCard extends StatelessWidget {
 }
 
 /// 两仪 / 潜龙 等状态角标（金/紫渐变，白字加粗 + 光晕）
+/// 技能转化铭牌：横向古风牌名（殺 / 雷殺 / 火殺），贴在选中的手牌卡面中央。
+class _ConversionNamePlate extends StatelessWidget {
+  final String text;
+  final double unit;
+
+  const _ConversionNamePlate({required this.text, required this.unit});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 10 * unit, vertical: 3 * unit),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xF2FBEFD0), Color(0xF2D9BE86)],
+        ),
+        borderRadius: BorderRadius.circular(4 * unit),
+        border: Border.all(color: const Color(0xFFFFC107), width: 1.6),
+        boxShadow: const [
+          BoxShadow(color: Color(0xAAFFC107), blurRadius: 12, spreadRadius: 1),
+          BoxShadow(color: Color(0x88000000), blurRadius: 6, offset: Offset(0, 2)),
+        ],
+      ),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 21 * unit,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 2,
+          height: 1.0,
+          color: const Color(0xFF5A1114),
+          shadows: const [Shadow(color: Colors.white70, blurRadius: 6)],
+        ),
+      ),
+    );
+  }
+}
+
 class _SpecialTag extends StatelessWidget {
   final String text;
   final double unit;

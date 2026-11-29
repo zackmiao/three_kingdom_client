@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../models/card_model.dart';
 import '../../models/hero_model.dart';
+import '../../models/player_mark.dart';
 import 'hero_portrait.dart';
+import 'player_mark_badge.dart';
 
 /// 经典《三国杀》风格的武将卡：
 /// 左侧竖排状态条（势力 / 竖排武将名 / 竖向勾玉）+ 立绘 + 身份角标 + 手牌菱形角标 + 底部装备/座次条。
@@ -18,6 +20,9 @@ class TableSeatCard extends StatelessWidget {
   final String equips; // 逗号分隔的装备名（可为空项）
   final List<String> judges;
   final List<String> marks;
+
+  /// 结构化标记（名称 + 数量/进度 + 说明 + 关联角色），渲染为古风长条徽章。
+  final List<PlayerMark> markList;
   final bool isMe;
   final bool isCurrentTurn;
   final String? currentPhaseName;
@@ -81,6 +86,7 @@ class TableSeatCard extends StatelessWidget {
     required this.equips,
     required this.judges,
     required this.marks,
+    this.markList = const <PlayerMark>[],
     required this.isMe,
     this.isCurrentTurn = false,
     this.currentPhaseName,
@@ -548,7 +554,9 @@ class TableSeatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isChained = marks.contains("铁索连环※");
+    final isChained = marks.contains("铁索连环※") ||
+        markList.any((m) => m.name.contains('铁索连环'));
+    // 旧版字符串标记：仅在没有结构化标记时作为兜底展示
     final displayMarks = marks
         .where((m) => m != "铁索连环※")
         .map((m) => m.startsWith('烈弓-') ? '烈弓${_suitGlyph(m.substring(3))}' : m)
@@ -904,7 +912,7 @@ class TableSeatCard extends StatelessWidget {
                                   color: Colors.white70,
                                   fontWeight: FontWeight.w700)),
                         ),
-                      if (displayMarks.isNotEmpty)
+                      if (markList.isEmpty && displayMarks.isNotEmpty)
                         Wrap(
                           spacing: 2.5 * k,
                           runSpacing: 2 * k,
@@ -913,7 +921,10 @@ class TableSeatCard extends StatelessWidget {
                         ),
                       if (judges.isNotEmpty)
                         Padding(
-                          padding: EdgeInsets.only(top: displayMarks.isEmpty ? 0 : 2 * k),
+                          padding: EdgeInsets.only(
+                              top: (markList.isEmpty && displayMarks.isEmpty)
+                                  ? 0
+                                  : 2 * k),
                           child: Wrap(
                             spacing: 3 * k,
                             runSpacing: 2 * k,
@@ -924,6 +935,26 @@ class TableSeatCard extends StatelessWidget {
                     ],
                   ),
                 ),
+                // 状态标记：立绘中下部的古风长条徽章（只显示名称+数量，点击弹出详情）
+                if (markList.isNotEmpty)
+                  Positioned(
+                    left: stripW + 4 * k,
+                    right: 4 * k,
+                    bottom: cardHeight * 0.34,
+                    child: Wrap(
+                      spacing: 3 * k,
+                      runSpacing: 2.5 * k,
+                      children: [
+                        for (final m in markList)
+                          PlayerMarkBadge(
+                            key: ValueKey('mark-badge-$id-${m.name}'),
+                            mark: m,
+                            scale: k,
+                            onTap: () => showMarkDetail(context, m),
+                          ),
+                      ],
+                    ),
+                  ),
                 // 底部条：装备 + 座次
                 Positioned(
                   left: stripW,

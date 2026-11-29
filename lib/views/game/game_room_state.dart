@@ -518,7 +518,7 @@ extension _GameRoomStateExt on _GameRoomScreenState {
       }
       if (part.startsWith('MARKS:')) {
         final mStr = part.substring(6);
-        _myMarks = mStr.isEmpty ? [] : mStr.split(',').toList();
+        _myMarks = PlayerMark.parseList(mStr);
       }
       if (part.startsWith('OPPONENTS:')) {
         final oppContent = part.substring(10).trim();

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../models/card_catalog.dart';
 import '../models/card_model.dart';
+import '../models/player_mark.dart';
 import '../models/opponent_model.dart';
 import '../models/prompt_rules.dart';
 import '../models/skill_model.dart';
@@ -97,7 +98,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   String _defHorse = "无";
   String _offHorse = "无";
   List<String> _judgeAreaCards = [];
-  List<String> _myMarks = [];
+  List<PlayerMark> _myMarks = [];
 
   /// 【火攻】第二步：需要弃置的同花色（suitKey）。为 null 表示当前不是火攻弃牌步骤。
   String? _huoGongDiscardSuit;
@@ -209,6 +210,13 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   bool _isZhiHengMode = false;
   bool _isChuHaiMode = false;
   String? _activeSkill; // 谋攻篇主动技：武圣 / 乱击 / 突袭 / 国色 / 明策 / 反间 / 据守 ...
+
+  /// 技能转化浮层当前声明的牌名下标（0=殺 1=雷殺 2=火殺）。
+  int _conversionOption = 0;
+
+  /// 当前声明的转化牌名（手牌铭牌与底部提示共用）。
+  String get _conversionLabel =>
+      const <String>['殺', '雷殺', '火殺'][_conversionOption.clamp(0, 2)];
   String? _skillParam;  // 技能额外参数（清正的花色、颂的标记数）
   /// 【成务】指定消耗武将牌上的哪一张扣置牌（cardId，为空则由服务端取第一张）
   int? _chengWuCardId;
@@ -319,7 +327,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     final hasRenDe = _skills.any((s) => s.name == '仁德');
     final hasZhiHeng = _skills.any((s) => s.name == '制衡');
     final hasChuHai = _skills.any((s) => s.name == '除害');
-    final isDrunk = _myMarks.any((m) => m.contains('酒'));
+    final isDrunk = _myMarks.any((m) => m.name.contains('酒'));
 
     final isTargetSelecting = _isChuHaiMode ||
         _isZhangBaMode ||
@@ -363,19 +371,19 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
             Positioned(right: 12, top: 8, child: _buildStatusCapsule(isDrunk)),
             // 特效层
             ..._buildEffects(),
-            // 技能转化浮层（通用组件 SkillConversionOverlay）：只在中央区域叠加，不遮挡手牌/顶部/右侧
+            // 技能转化浮层（通用组件 SkillConversionOverlay）：无极淡上下暗角 + 悬浮排版
+            if (_activeSkill == '武圣' && _selectedIndices.isEmpty)
+              const Positioned.fill(child: ConversionVignette()),
             if (_activeSkill == '武圣')
               Positioned.fill(
                 child: Align(
-                  alignment: const Alignment(0, -0.15),
+                  alignment: const Alignment(0, -0.12),
                   child: SkillConversionOverlay(
                     title: _activeSkill!,
-                    options: const <String>['殺'],
-                    selectedIndex: 0,
-                    responding: _isResponding,
-                    hint: _isResponding
-                        ? '你可发动武圣，将 1 张手牌当【杀】打出（点手牌 → 点确定）'
-                        : '你可发动武圣，将 1 张手牌当【杀】使用（点手牌 → 点目标席位）',
+                    options: const <String>['殺', '雷殺', '火殺'],
+                    selectedIndex: _conversionOption,
+                    collapsed: _selectedIndices.isNotEmpty,
+                    onSelect: (i) => _refresh(() => _conversionOption = i),
                     onCancel: () => _refresh(() {
                       _activeSkill = null;
                       _selectedIndices.clear();

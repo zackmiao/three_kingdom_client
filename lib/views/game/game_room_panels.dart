@@ -17,7 +17,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (_askPrompt != null)
+          if (_askPrompt != null || _activeSkill == '武圣')
             ActionPromptBar(
               prompt: _displayPrompt,
               exactCount: _isDiscardPhase ? _discardRequired : null,
@@ -50,6 +50,12 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
               isTargetOnly: _isTargetOnlyPrompt,
               hasTarget: _selectedTargetIds.isNotEmpty,
               isConfirmAsk: _isConfirmAsk,
+              isSkillConvert: _activeSkill == '武圣',
+              onCancelSkill: () => _refresh(() {
+                _activeSkill = null;
+                _selectedIndices.clear();
+                _selectedTargetIds.clear();
+              }),
               onConfirm: _isConfirmAsk
                   ? () => _sendResponse('1')
                   : _onConfirmAction,
@@ -134,7 +140,11 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                           maxHandCards: _maxHandCards,
                           enabled: _askPrompt != null,
                           isPlayable: _isCardPlayableNow,
-                          shaBonus: _myMarks.any((m) => m.contains('酒')),
+                          shaBonus: _myMarks.any((m) => m.name.contains('酒')),
+                          // 技能转化：被选中的手牌中央贴「殺/雷殺/火殺」铭牌
+                          conversionLabel: _activeSkill == '武圣'
+                              ? _conversionLabel
+                              : null,
                           // 弃牌阶段：按住横向滑动即可连续勾选，不必一张张点
                           onSlideSelect: _isDiscardPhase
                               ? (idx) {
@@ -387,7 +397,8 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                         handCount: _handCards.length,
                         equips: [_weapon, _armor, _defHorse, _offHorse].join(','),
                         judges: _judgeAreaCards,
-                        marks: _myMarks,
+                        marks: const <String>[],
+                        markList: _myMarks,
                         isMe: true,
                         role: _myRole,
                         roleLabel: _myRoleCn,

@@ -451,3 +451,12 @@ lib/
 | 武圣交互 | 点技能按钮进入武圣转化模式（再点或点【取消】退出），手牌**全部亮起**可选（不再限制红牌）；选牌 → 合法目标浮现跳动宝剑（锁定目标无视距离且未满 3 张）→ 点目标发出 `USE_SKILL_CONVERT: WUSHENG\|手牌UID\|SHA\|目标ID`；响应阶段则回 `CONVERT:WUSHENG:UID:SHA:` |
 | 中央结算 | 服务端下发虚拟【杀】（继承原手牌花色点数），底部标注「武圣 · 谋关羽」，与其它转化牌统一走中央结算台 |
 | 测试 | 新增 `test/skill_conversion_overlay_test.dart`（标题/横幅/提示/取消回调、多选项切换） |
+## 本轮：武圣三杀转化浮层 / 通用状态标记徽章
+
+| 项 | 说明 |
+| --- | --- |
+| 两阶段转化浮层 | `SkillConversionOverlay` 去掉实心黑框，改无边框悬浮（仅 `ConversionVignette` 极淡上下暗角）：阶段一显示金色标题「武圣 ▾」+ 纵向 殺/雷殺/火殺；阶段二（已选牌）`collapsed` 自动收起。 |
+| 手牌内嵌铭牌 | `HandCardArea.conversionLabel` 把当前声明的牌名贴在选中手牌中央（横向古风铭牌）。 |
+| 底部统一提示 | 转化引导文案与【取消转化】移入 `ActionPromptBar`（`isSkillConvert` / `onCancelSkill`），不再与中央浮层重复。 |
+| 通用标记徽章 | 新增 `models/player_mark.dart` 与 `components/player_mark_badge.dart`：武将卡中下部横排暗褐金边长条，只显示「名 + 数量」（如 `义绝 1`、`武圣 2/3`），点击弹出详情卡（效果说明 + 已记录角色）。 |
+| 协议 | `command.dart` 新增 `USE_SKILL_CONVERT`；旧 `marks` 字符串保留为兜底渲染。 |

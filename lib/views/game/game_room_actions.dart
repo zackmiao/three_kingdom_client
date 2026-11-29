@@ -9,6 +9,15 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     if (_isDiscardPhase && _discardRequired != null) {
       return '【弃牌阶段】你的手牌超过上限，请弃置 $_discardRequired 张手牌（已选 ${_selectedIndices.length} / $_discardRequired 张）';
     }
+    // 技能转化（武圣）：引导文案与【取消转化】统一放这里，中央浮层不再重复
+    if (_activeSkill == '武圣') {
+      if (_selectedIndices.isEmpty) {
+        return _isResponding
+            ? '你可发动武圣，将 1 张手牌当【$_conversionLabel】打出（点手牌后点【确定】）'
+            : '你可发动武圣，将 1 张手牌当【$_conversionLabel】使用（点手牌后选择目标）';
+      }
+      return '选择 1 名角色，作为【$_conversionLabel】的目标';
+    }
     return _askPrompt ?? '';
   }
 
@@ -65,9 +74,15 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
             (c) => c.index == list.first,
             orElse: () => _handCards.first,
           );
+          // 声明的杀类型：0=殺 1=雷殺 2=火殺（虚拟牌在服务端统一为无色）
+          final declaredSha = switch (_conversionOption) {
+            1 => 'THUNDER_SHA',
+            2 => 'FIRE_SHA',
+            _ => 'SHA',
+          };
           if (_isResponding) {
             // 响应需要【杀】的询问（南蛮/决斗等）：直接回传转化指令
-            _sendResponse('CONVERT:WUSHENG:${wuShengCard.cardId}:SHA:');
+            _sendResponse('CONVERT:WUSHENG:${wuShengCard.cardId}:$declaredSha:');
             return;
           }
           if (target == null) {
@@ -78,7 +93,7 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
           _socket.sendPacket(Packet(
             command: Command.USE_SKILL_CONVERT,
             senderId: widget.playerId,
-            data: 'WUSHENG|${wuShengCard.cardId}|SHA|$target',
+            data: 'WUSHENG|${wuShengCard.cardId}|$declaredSha|$target',
           ));
           return;
         case '国色':

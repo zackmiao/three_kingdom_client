@@ -29,6 +29,12 @@ class ActionPromptBar extends StatelessWidget {
   /// 必须精确选中的张数（弃牌阶段「需弃 X 张」）：选多选少都不允许提交。
   final int? exactCount;
 
+  /// 技能转化模式（如【武圣】）：底部栏提供【取消转化】并把引导文案放在这里，
+  /// 中央转化浮层只保留标题与牌名选项，避免上下两套提示重影。
+  final bool isSkillConvert;
+
+  final VoidCallback? onCancelSkill;
+
   final VoidCallback onConfirm;
   final VoidCallback onCancelSelection;
   final VoidCallback onToggleZhangBa;
@@ -66,6 +72,8 @@ class ActionPromptBar extends StatelessWidget {
     this.hasTarget = false,
     this.isConfirmAsk = false,
     this.exactCount,
+    this.isSkillConvert = false,
+    this.onCancelSkill,
   });
 
   static void _noop() {}
@@ -216,6 +224,13 @@ class ActionPromptBar extends StatelessWidget {
             spacing: 8,
             runSpacing: 6,
             children: [
+              if (isSkillConvert)
+                TextButton(
+                  key: const ValueKey('skill-convert-cancel'),
+                  onPressed: onCancelSkill,
+                  child: const Text('取消转化',
+                      style: TextStyle(fontSize: 11, color: Colors.white70)),
+                ),
               if (selectedCount > 0)
                 TextButton(
                   onPressed: onCancelSelection,
