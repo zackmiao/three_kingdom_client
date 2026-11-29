@@ -170,6 +170,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   String _bidLeader = '';
   /// 本地身份标记：HIDDEN 的玩家由玩家自己点击角标猜测 忠/反/内
   final Map<String, String> _roleMarks = <String, String>{};
+  /// 斗地主：先发的候选将框（看将面后再叫分，非模态预览条）
+  List<HeroModel> _previewHeroes = const <HeroModel>[];
 
   /// 刚刚受击的玩家（武将卡闪红）
   final Set<String> _hitSeats = <String>{};
@@ -358,13 +360,21 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
             Positioned(left: 12, top: 8, child: _buildIdentityPanel()),
             // 右上：牌堆 / 轮次 / 倒计时
             Positioned(right: 12, top: 8, child: _buildStatusCapsule(isDrunk)),
-            // 顶部：选将 / 抢地主阶段条
-            if (_draftPhase.isNotEmpty)
+            // 顶部：选将 / 抢地主阶段条 + 斗地主「先发将框」预览
+            if (_draftPhase.isNotEmpty || _previewHeroes.isNotEmpty)
               Positioned(
                 top: 4,
                 left: 0,
                 right: 0,
-                child: Center(child: _buildDraftBar()),
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_draftPhase.isNotEmpty) _buildDraftBar(),
+                      if (_previewHeroes.isNotEmpty) _buildHeroPreviewStrip(),
+                    ],
+                  ),
+                ),
               ),
             // 特效层
             ..._buildEffects(),

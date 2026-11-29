@@ -13,6 +13,9 @@ class HeroDrawDialog extends StatefulWidget {
   final String currentHero;
   final void Function(HeroModel hero) onPick;
   final VoidCallback? onReroll;
+
+  /// 单张候选武将的「换」按钮回调（每位武将只能换一次，由服务端裁定）。
+  final void Function(HeroModel hero)? onRerollHero;
   final String title;
   final bool dismissible;
 
@@ -22,6 +25,7 @@ class HeroDrawDialog extends StatefulWidget {
     required this.currentHero,
     required this.onPick,
     this.onReroll,
+    this.onRerollHero,
     this.title = '抽取武将',
     this.dismissible = true,
   });
@@ -32,6 +36,7 @@ class HeroDrawDialog extends StatefulWidget {
     required String currentHero,
     required void Function(HeroModel hero) onPick,
     VoidCallback? onReroll,
+    void Function(HeroModel hero)? onRerollHero,
     String title = '抽取武将',
     bool dismissible = true,
   }) {
@@ -43,6 +48,7 @@ class HeroDrawDialog extends StatefulWidget {
         currentHero: currentHero,
         onPick: onPick,
         onReroll: onReroll,
+        onRerollHero: onRerollHero,
         title: title,
         dismissible: dismissible,
       ),
@@ -106,6 +112,12 @@ class _HeroDrawDialogState extends State<HeroDrawDialog> {
                             widget.onPick(list[i]);
                             Navigator.of(context).pop();
                           },
+                          onReroll: widget.onRerollHero == null
+                              ? null
+                              : () {
+                                  widget.onRerollHero!(list[i]);
+                                  Navigator.of(context).pop();
+                                },
                         ),
                     ],
                   ),
@@ -140,11 +152,12 @@ class _HeroDrawDialogState extends State<HeroDrawDialog> {
   }
 }
 
-class _DrawCard extends StatelessWidget {
+class _DrawCard extends StatefulWidget {
   final HeroModel hero;
   final bool selected;
   final int delayMs;
   final VoidCallback onTap;
+  final VoidCallback? onReroll;
   final double width;
 
   const _DrawCard({
@@ -152,22 +165,34 @@ class _DrawCard extends StatelessWidget {
     required this.selected,
     required this.delayMs,
     required this.onTap,
+    this.onReroll,
     this.width = 178,
   });
 
   @override
+  State<_DrawCard> createState() => _DrawCardState();
+}
+
+class _DrawCardState extends State<_DrawCard> {
+  /// 每位武将只能换一次：点过之后就锁住，避免连点换将。
+  bool _rerolled = false;
+
+  @override
   Widget build(BuildContext context) {
+    final hero = widget.hero;
     final color = hero.color;
+    final selected = widget.selected;
+    final width = widget.width;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
-      duration: Duration(milliseconds: 320 + delayMs),
+      duration: Duration(milliseconds: 320 + widget.delayMs),
       curve: Curves.easeOutBack,
       builder: (context, t, child) => Opacity(
         opacity: t.clamp(0.0, 1.0),
         child: Transform.scale(scale: 0.82 + 0.18 * t.clamp(0.0, 1.2), child: child),
       ),
       child: InkWell(
-        onTap: onTap,
+        onTap: widget.onTap,
         borderRadius: BorderRadius.circular(12),
         child: Container(
           width: width,
@@ -192,7 +217,28 @@ class _DrawCard extends StatelessWidget {
             children: [
               ClipRRect(
                 borderRadius: const BorderRadius.vertical(top: Radius.circular(11)),
-                child: SizedBox(height: 200, child: HeroPortrait(hero: hero.name)),
+                child: SizedBox(
+                  height: 200,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      HeroPortrait(hero: hero.name),
+                      if (widget.onReroll != null)
+                        Positioned(
+                          right: 5,
+                          top: 5,
+                          child: _RerollButton(
+                            used: _rerolled,
+                            onTap: () {
+                              if (_rerolled) return;
+                              setState(() => _rerolled = true);
+                              widget.onReroll!();
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(8, 7, 8, 8),
@@ -225,6 +271,44 @@ class _DrawCard extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 候选卡右上角的「换」按钮：每位武将只能用一次。
+class _RerollButton extends StatelessWidget {
+  final bool used;
+  final VoidCallback onTap;
+
+  const _RerollButton({required this.used, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = used ? const Color(0xAA2A2A2A) : const Color(0xE6402C10);
+    final fg = used ? Colors.white38 : const Color(0xFFFFD54F);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: used ? Colors.white12 : const Color(0xFFC9A227), width: 1.2),
+          boxShadow: used
+              ? null
+              : const [BoxShadow(color: Color(0x66FFC107), blurRadius: 8, spreadRadius: 0.5)],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(used ? Icons.lock_outline : Icons.swap_horiz, size: 12, color: fg),
+            const SizedBox(width: 2),
+            Text(used ? '已换' : '换',
+                style: TextStyle(color: fg, fontSize: 10.5, fontWeight: FontWeight.bold)),
+          ],
         ),
       ),
     );

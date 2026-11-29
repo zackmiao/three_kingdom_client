@@ -49,6 +49,9 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
         // 只有对局内的「选将阶段」才带 DRAW| 前缀；房间级候选（ROOM_SYNC 下发）不弹窗
         if (packet.data.startsWith('DRAW|')) {
           _handleHeroCandidates(packet.data.substring(5));
+        } else if (packet.data.startsWith('PREVIEW|')) {
+          // 斗地主：先发 3 将框看将面，随后才叫分（非模态预览条，不挡叫分弹窗）
+          _handleHeroPreview(packet.data.substring(8));
         }
         break;
       case Command.SHOW_JUDGE_RESULT:
@@ -239,6 +242,8 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
       title: '选择出战武将',
       dismissible: false,
       onPick: (h) => chosen = h.name,
+      // 每位候选武将只能用一次「换」：服务端会重新下发一份候选列表
+      onRerollHero: (h) => chosen = 'REROLL:${h.name}',
     );
     notifier.dispose();
     if (!mounted) return;

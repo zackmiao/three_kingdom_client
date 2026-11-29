@@ -41,6 +41,8 @@ extension _GameRoomDraftExt on _GameRoomScreenState {
     if (phase == 'MAIN_PICK' || phase == 'OTHERS_PICK' || phase == 'ALL_PICK') {
       _refresh(() {
         _askPrompt = null;
+        // 进入真正的选将阶段后，预览条让位给 HeroDrawDialog
+        _previewHeroes = const <HeroModel>[];
       });
     }
   }
@@ -124,11 +126,70 @@ extension _GameRoomDraftExt on _GameRoomScreenState {
     });
   }
 
+  /// 斗地主第一阶段：先发 3 名候选武将让玩家先看将面，随后才叫分。
+  /// payload 为 `;` 连接的候选序列化串（无 DRAW| 前缀）。
+  void _handleHeroPreview(String data) {
+    final heroes = HeroModel.parseAll(data);
+    if (heroes.isEmpty) return;
+    _refresh(() => _previewHeroes = heroes);
+    _flash('📜 已发放 ${heroes.length} 名候选武将（先看将面，稍后叫分）', const Color(0xFF9FD3FF));
+  }
+
+  /// 顶部非模态预览条：斗地主叫分前展示自己的候选将框
+  Widget _buildHeroPreviewStrip() {
+    return Container(
+      key: const ValueKey('hero-preview-strip'),
+      margin: const EdgeInsets.only(top: 6),
+      constraints: const BoxConstraints(maxWidth: 720),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xCC141821),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0x669FD3FF), width: 1.1),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.visibility, size: 14, color: Color(0xFF9FD3FF)),
+          const SizedBox(width: 6),
+          const Text('候选将框',
+              style: TextStyle(fontSize: 11.5, color: Color(0xFF9FD3FF), fontWeight: FontWeight.w700)),
+          const SizedBox(width: 10),
+          for (final h in _previewHeroes)
+            Container(
+              margin: const EdgeInsets.only(right: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: const Color(0x22FFFFFF),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: h.color.withValues(alpha: 0.7)),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(h.name,
+                      style: const TextStyle(
+                          fontSize: 11.5, color: Colors.white, fontWeight: FontWeight.w700)),
+                  const SizedBox(width: 4),
+                  Text('${h.force}·${h.hp}',
+                      style: TextStyle(fontSize: 10, color: h.color.withValues(alpha: 0.9))),
+                  const SizedBox(width: 4),
+                  Text(h.skills.map((s) => s.name).join('/'),
+                      style: const TextStyle(fontSize: 9.5, color: Colors.white54)),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   /// 顶部阶段条（选将 / 抢地主）
   Widget _buildDraftBar() {
     final bool isBid = _draftPhase == 'BID';
     final Color accent = isBid ? const Color(0xFFE0A93B) : const Color(0xFF4FC3F7);
     final String phaseLabel = switch (_draftPhase) {
+      'PREVIEW' => '先看将面',
       'MAIN_PICK' => '主公选将',
       'OTHERS_PICK' => '其余玩家选将',
       'ALL_PICK' => '同步选将',
