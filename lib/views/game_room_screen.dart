@@ -9,6 +9,7 @@ import '../models/opponent_model.dart';
 import '../models/prompt_rules.dart';
 import '../models/skill_model.dart';
 import '../models/target_rules.dart';
+import '../heroes/hero_plugins.dart';
 import '../network/command.dart';
 import '../network/packet.dart';
 import '../network/socket_service.dart';
@@ -32,6 +33,7 @@ import 'dialogs/pindian_dialog.dart';
 import 'dialogs/settings_dialog.dart';
 import 'dialogs/target_zone_dialog.dart';
 import 'dialogs/wugu_dialog.dart';
+import 'game/game_log_parser.dart';
 import 'lobby_screen.dart';
 import 'room_screen.dart';
 import 'ui_scale.dart';
@@ -685,28 +687,10 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   // ==================== 牌滑动动画 ====================
 
   /// 由牌的类型键推导属性（决定攻击光束的颜色：赤红 / 炽橙 / 紫蓝）
-  String _natureOf(String typeKey) {
-    switch (typeKey) {
-      case 'FIRE_SHA':
-        return 'FIRE';
-      case 'THUNDER_SHA':
-        return 'THUNDER';
-      case 'SHA':
-        return 'SHA';
-      case 'GUO_HE_CHAI_QIAO':
-        return 'DISMANTLE';
-      case 'SHUN_SHOU_QIAN_YANG':
-        return 'SNATCH';
-      case 'DUEL':
-        return 'DUEL';
-      default:
-        return 'OTHER';
-    }
-  }
+  String _natureOf(String typeKey) => GameLogParser.natureOf(typeKey);
 
   /// 是否是【杀】类（普通杀 / 火杀 / 雷杀）
-  bool _isShaNature(String nature) =>
-      nature == 'SHA' || nature == 'FIRE' || nature == 'THUNDER';
+  bool _isShaNature(String nature) => GameLogParser.isShaNature(nature);
 
   /// 从「杀【黑桃5】」这类播报文本里还原牌的类型键（用于飞行卡面）
   String _typeKeyOfLabel(String label) {
@@ -715,19 +699,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     return key ?? 'SHA';
   }
 
-  /// 属性对应的主色（用于光束、飘字与提示）
-  static Color _natureColor(String nature) {
-    switch (nature) {
-      case 'SHA':
-        return const Color(0xFFFF5252);
-      case 'FIRE':
-        return const Color(0xFFFF9100);
-      case 'THUNDER':
-        return const Color(0xFF8E9BFF);
-      default:
-        return const Color(0xFFFFC107);
-    }
-  }
+  /// 属性对应的主色（解析逻辑见 game/game_log_parser.dart）
+  static Color _natureColor(String nature) => GameLogParser.natureColor(nature);
 
   /// 取某个控件在战局舞台坐标系里的中心点（ScaledStage 内部空间）
   Offset? _stageCenterOf(GlobalKey key) {
@@ -783,19 +756,12 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   /// 【乐不思蜀】生效 → 红色「跳过出牌」；【兵粮寸断】生效 → 红色「跳过摸牌」；
   /// 【八卦阵】红色 → 青色「八卦抵消」。
   void _handleJudgeSeatHint(String data) {
-    final seg = data.split('|');
-    if (seg.length < 7) return;
-    final who = seg[0].trim();
-    final trick = seg[1].trim();
-    final effect = seg[6];
-    if (who.isEmpty || _findPlayerIdByName(who) == null) return;
-    if (trick == '乐不思蜀' && effect.contains('跳过出牌阶段')) {
-      _spawnSeatFloat(who, '❌ 跳过出牌', const Color(0xFFFF5252));
-    } else if (trick == '兵粮寸断' && effect.contains('跳过摸牌阶段')) {
-      _spawnSeatFloat(who, '❌ 跳过摸牌', const Color(0xFFFF5252));
-    } else if (trick == '八卦阵' && effect.contains('视为打出一张【闪】')) {
-      _spawnSeatFloat(who, '🔮 八卦抵消', const Color(0xFF4DD0E1));
-    }
+    final report = GameLogParser.judgeReport(data);
+    if (report == null) return;
+    if (report.who.isEmpty || _findPlayerIdByName(report.who) == null) return;
+    final hint = GameLogParser.judgeSeatHint(report);
+    if (hint == null) return;
+    _spawnSeatFloat(report.who, hint.text, hint.color);
   }
 
   /// 牌在席位之间移动（【闪电】判定未命中移交下家）：图标从原席位飞向下家席位
@@ -1759,21 +1725,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
 
   // ==================== 交互 ====================
 
-  /// 花色中文名（【火攻】提示用）
-  String _suitCn(String suitKey) {
-    switch (suitKey.toUpperCase()) {
-      case 'HEART':
-        return '红桃';
-      case 'DIAMOND':
-        return '方块';
-      case 'CLUB':
-        return '梅花';
-      case 'SPADE':
-        return '黑桃';
-      default:
-        return '同花色';
-    }
-  }
+  /// 花色中文名（解析逻辑见 game/game_log_parser.dart）
+  String _suitCn(String suitKey) => GameLogParser.suitCn(suitKey);
 
   /// 底部提示栏要显示的文案：弃牌阶段动态显示「已选 Y / X 张」。
   String get _displayPrompt {
@@ -2983,6 +2936,32 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                               Text(sk.desc.isEmpty ? '（暂无描述）' : sk.desc,
                                   style: const TextStyle(
                                       color: Colors.white70, fontSize: 12.5, height: 1.5)),
+                            ],
+                          ),
+                        ),
+                      // 武将插件提供的专属提示（lib/heroes/<武将>/）
+                      if (HeroPlugins.noteOf(title) != null)
+                        Container(
+                          margin: const EdgeInsets.only(top: 2),
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0x1A4DD0E1),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0x444DD0E1)),
+                          ),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Icon(Icons.info_outline,
+                                  size: 14, color: Color(0xFF80DEEA)),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(HeroPlugins.noteOf(title)!,
+                                    style: const TextStyle(
+                                        color: Color(0xFFB2EBF2),
+                                        fontSize: 12,
+                                        height: 1.45)),
+                              ),
                             ],
                           ),
                         ),
@@ -4309,189 +4288,34 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     final manualSkills = _skills;
     // 技能多的武将（如司马昭 13 技）改用更紧凑的按钮，避免横向挤爆右栏
     final bool compactSkills = manualSkills.length > 6;
-    final double chipPadH = compactSkills ? 9 : 13;
-    final double chipPadV = compactSkills ? 3 : 5;
-    final double skillNameSize = compactSkills ? 12.5 : 15;
-    final double skillBadgeSize = compactSkills ? 7.5 : 8.5;
 
     return SizedBox(
       width: 400,
       child: Column(
         children: [
-          // 技能按钮（主动技可发动；不可发动时置暗；长按/点击被动技查看描述）
+          // 技能按钮：每行 3 个（主动技可发动；不可发动时置暗；长按看描述）
           if (manualSkills.isNotEmpty || _weapon.contains('丈八蛇矛'))
             Container(
-              height: compactSkills ? 50 : 58,
-              padding: EdgeInsets.fromLTRB(6, compactSkills ? 4 : 6, 6, 4),
-              child: ListView(
-                scrollDirection: Axis.horizontal,
-                children: [
-                  // 装备主动技：装备【丈八蛇矛】后出现在技能栏（两牌当杀）
-                  if (_weapon.contains('丈八蛇矛'))
-                    Padding(
-                      padding: EdgeInsets.only(right: compactSkills ? 5 : 8),
-                      child: GestureDetector(
-                        onTap: () {
-                          setState(() {
-                            _isZhangBaMode = !_isZhangBaMode;
-                            _isRenDeMode = false;
-                            _isZhiHengMode = false;
-                            _isChuHaiMode = false;
-                            _activeSkill = null;
-                            _selectedIndices.clear();
-                            _selectedTargetIds.clear();
-                          });
-                        },
-                        child: Container(
-                          padding: EdgeInsets.symmetric(
-                              horizontal: chipPadH, vertical: chipPadV),
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(colors: _isZhangBaMode
-                                ? const [Color(0xFFFFD54F), Color(0xFFC9A227)]
-                                : const [Color(0xFF4A3B2A), Color(0xFF2E2418)]),
-                            borderRadius: BorderRadius.circular(7),
-                            border: Border.all(
-                              color: _isZhangBaMode
-                                  ? const Color(0xFFFFF59D)
-                                  : const Color(0xFF8A6D3B),
-                              width: _isZhangBaMode ? 1.6 : 1,
-                            ),
-                            boxShadow: _isZhangBaMode
-                                ? [
-                                    BoxShadow(
-                                      color: const Color(0xAAFFC107),
-                                      blurRadius: 12,
-                                      spreadRadius: 1,
-                                    ),
-                                  ]
-                                : null,
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                '丈八蛇矛',
-                                style: TextStyle(
-                                  fontSize: skillNameSize,
-                                  fontWeight: FontWeight.w900,
-                                  color: _isZhangBaMode
-                                      ? const Color(0xFF3E2600)
-                                      : Colors.white,
-                                ),
-                              ),
-                              Text(
-                                _isZhangBaMode ? '请选两张手牌' : '两牌当杀',
-                                style: TextStyle(
-                                  fontSize: skillBadgeSize,
-                                  color: _isZhangBaMode
-                                      ? const Color(0xFF5B4000)
-                                      : const Color(0xFFBDBDBD),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  for (final sk in manualSkills)
-                    Padding(
-                      padding: EdgeInsets.only(right: compactSkills ? 5 : 8),
-                      child: GestureDetector(
-                        onTap: () {
-                          // 被动/锁定技不可发动，点一下只看完整描述
-                          if (!sk.isManual) {
-                            _showSkillDesc(sk);
-                            return;
-                          }
-                          // 次数用完的技能按钮已经置暗，点了不做任何事（不再弹「已发动」提示）
-                          if (!sk.usable) return;
-                          _onSkillTap(sk.name);
-                        },
-                        onLongPress: () => _showSkillDesc(sk),
-                        child: Container(
-                          padding: EdgeInsets.symmetric(
-                              horizontal: chipPadH, vertical: chipPadV),
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(colors: !sk.isManual
-                                ? [const Color(0xFF3A3A3A), const Color(0xFF232323)]
-                                : (!sk.usable
-                                    ? [const Color(0xFF3E3E3E), const Color(0xFF1F1F1F)]
-                                    : _activeSkill == sk.name
-                                        ? [const Color(0xFFFFB300), const Color(0xFFE65100)]
-                                        : [const Color(0xFFB8860B), const Color(0xFF6D4C00)])),
-                            borderRadius: BorderRadius.circular(7),
-                            border: Border.all(
-                                color: !sk.isManual
-                                    ? Colors.white24
-                                    : (!sk.usable
-                                        ? Colors.white24
-                                        : _activeSkill == sk.name
-                                            ? Colors.yellowAccent
-                                            : const Color(0xFFFFD54F)),
-                                width: _activeSkill == sk.name ? 2 : 1),
-                            boxShadow: (!sk.isManual || !sk.usable)
-                                ? null
-                                : (_isResponding
-                                    ? const [
-                                        BoxShadow(
-                                            color: Color(0x99FFC107), blurRadius: 14)
-                                      ]
-                                    : const [
-                                        BoxShadow(
-                                            color: Color(0x66FFB300), blurRadius: 8)
-                                      ]),
-                          ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Text(
-                                  !sk.isManual
-                                      ? (sk.hasCounter
-                                          ? '${sk.remain}/${sk.cap}'
-                                          : '被动')
-                                      : (!sk.usable
-                                          ? (sk.hasCounter
-                                              ? '${sk.remain}/${sk.cap}'
-                                              : '已用')
-                                          : (sk.hasCounter
-                                              ? '${sk.remain}/${sk.cap}'
-                                              : (_isResponding ? '可用' : '发动'))),
-                                  style: TextStyle(
-                                      fontSize: skillBadgeSize,
-                                      color: (!sk.isManual || !sk.usable)
-                                          ? Colors.white38
-                                          : Colors.amber[100])),
-                              Text(sk.name,
-                                  style: TextStyle(
-                                      fontSize: skillNameSize,
-                                      color: (!sk.isManual || !sk.usable)
-                                          ? Colors.white38
-                                          : Colors.white,
-                                      fontWeight: FontWeight.w900)),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  if (manualSkills.any((s) => s.name == '国色'))
-                    GestureDetector(
-                      onTap: () => _sendResponse('GUOSECLEAR'),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF5D4037),
-                          borderRadius: BorderRadius.circular(7),
-                          border: Border.all(color: const Color(0xFFFFD54F), width: 1),
-                        ),
-                        child: const Center(
-                          child: Text('弃乐',
-                              style: TextStyle(fontSize: 13, color: Colors.white)),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+              constraints: const BoxConstraints(maxHeight: 168),
+              padding: const EdgeInsets.fromLTRB(6, 6, 6, 2),
+              child: LayoutBuilder(builder: (context, box) {
+                const double gap = 6;
+                final double itemW = (box.maxWidth - gap * 2) / 3;
+                final chips = <Widget>[
+                  if (_weapon.contains('丈八蛇矛')) _zhangBaChip(compactSkills),
+                  for (final sk in manualSkills) _skillChip(sk, compactSkills),
+                  if (manualSkills.any((s) => s.name == '国色')) _guoSeChip(),
+                ];
+                return SingleChildScrollView(
+                  child: Wrap(
+                    spacing: gap,
+                    runSpacing: gap,
+                    children: [
+                      for (final c in chips) SizedBox(width: itemW, child: c),
+                    ],
+                  ),
+                );
+              }),
             ),
           // 装备栏（卡片左侧竖排 4 格）+ 主视角武将卡
           Expanded(
@@ -4500,7 +4324,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
               children: [
                 Container(
                   key: _equipKey,
-                  width: 136,
+                  width: 104,
                   padding: const EdgeInsets.only(right: 8, bottom: 10),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.end,
@@ -4598,15 +4422,152 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     );
   }
 
+  // ===== 技能按钮（每行 3 个）=====
+
+  Widget _skillChipBase({
+    required String name,
+    required String badge,
+    required List<Color> gradient,
+    required Color borderColor,
+    required bool dim,
+    required bool active,
+    required VoidCallback onTap,
+    required VoidCallback onLongPress,
+    required bool compact,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Container(
+        height: compact ? 44 : 50,
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(colors: gradient),
+          borderRadius: BorderRadius.circular(7),
+          border: Border.all(color: borderColor, width: active ? 2 : 1),
+          boxShadow: (dim || !active)
+              ? null
+              : const [BoxShadow(color: Color(0x66FFB300), blurRadius: 8)],
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(badge,
+                maxLines: 1,
+                overflow: TextOverflow.clip,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    fontSize: compact ? 7.5 : 8.5,
+                    color: dim ? Colors.white38 : Colors.amber[100])),
+            const SizedBox(height: 1),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(name,
+                  style: TextStyle(
+                      fontSize: compact ? 12.5 : 14,
+                      fontWeight: FontWeight.w900,
+                      color: dim ? Colors.white38 : Colors.white)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _zhangBaChip(bool compact) {
+    final bool on = _isZhangBaMode;
+    return _skillChipBase(
+      name: '丈八蛇矛',
+      badge: on ? '请选两张手牌' : '两牌当杀',
+      gradient: on
+          ? const [Color(0xFFFFD54F), Color(0xFFC9A227)]
+          : const [Color(0xFF4A3B2A), Color(0xFF2E2418)],
+      borderColor: on ? const Color(0xFFFFF59D) : const Color(0xFF8A6D3B),
+      dim: false,
+      active: on,
+      compact: compact,
+      onLongPress: () {},
+      onTap: () {
+        setState(() {
+          _isZhangBaMode = !_isZhangBaMode;
+          _isRenDeMode = false;
+          _isZhiHengMode = false;
+          _isChuHaiMode = false;
+          _activeSkill = null;
+          _selectedIndices.clear();
+          _selectedTargetIds.clear();
+        });
+      },
+    );
+  }
+
+  Widget _skillChip(SkillModel sk, bool compact) {
+    final bool dim = !sk.isManual || !sk.usable;
+    final bool active = _activeSkill == sk.name;
+    final String badge = !sk.isManual
+        ? (sk.hasCounter ? '${sk.remain}/${sk.cap}' : '被动')
+        : (!sk.usable
+            ? (sk.hasCounter ? '${sk.remain}/${sk.cap}' : '已用')
+            : (sk.hasCounter
+                ? '${sk.remain}/${sk.cap}'
+                : (_isResponding ? '可用' : '发动')));
+    return _skillChipBase(
+      name: sk.name,
+      badge: badge,
+      gradient: !sk.isManual
+          ? const [Color(0xFF3A3A3A), Color(0xFF232323)]
+          : (!sk.usable
+              ? const [Color(0xFF3E3E3E), Color(0xFF1F1F1F)]
+              : active
+                  ? const [Color(0xFFFFB300), Color(0xFFE65100)]
+                  : const [Color(0xFFB8860B), Color(0xFF6D4C00)]),
+      borderColor: dim
+          ? Colors.white24
+          : (active ? Colors.yellowAccent : const Color(0xFFFFD54F)),
+      dim: dim,
+      active: active,
+      compact: compact,
+      onLongPress: () => _showSkillDesc(sk),
+      onTap: () {
+        // 被动/锁定技不可发动，点一下只看完整描述
+        if (!sk.isManual) {
+          _showSkillDesc(sk);
+          return;
+        }
+        // 次数用完的技能按钮已经置暗，点了不做任何事
+        if (!sk.usable) return;
+        _onSkillTap(sk.name);
+      },
+    );
+  }
+
+  Widget _guoSeChip() {
+    return GestureDetector(
+      onTap: () => _sendResponse('GUOSECLEAR'),
+      child: Container(
+        height: 44,
+        decoration: BoxDecoration(
+          color: const Color(0xFF5D4037),
+          borderRadius: BorderRadius.circular(7),
+          border: Border.all(color: const Color(0xFFFFD54F)),
+        ),
+        child: const Center(
+          child: Text('弃乐',
+              style: TextStyle(fontSize: 13, color: Colors.white)),
+        ),
+      ),
+    );
+  }
+
   /// 主视角装备栏的一格（图标 + 槽位名 + 装备名）
   Widget _buildEquipSlot(String icon, String label, String name) {
     final bool has = name != '无' && name.isNotEmpty;
     return Tooltip(
       message: has ? '$label：$name' : '$label：未装备',
       child: Container(
-        height: 56,
-        margin: const EdgeInsets.only(bottom: 7),
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        height: 40,
+        margin: const EdgeInsets.only(bottom: 5),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: has
@@ -4621,7 +4582,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
         child: Row(
           children: [
             SizedBox(
-              width: 32,
+              width: 22,
               child: Center(
                 child: () {
                   final String? key =
@@ -4635,13 +4596,13 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                       isRed: false,
                       suitSymbol: '',
                       points: '',
-                      width: 24,
+                      width: 17,
                       showIndex: false,
                     );
                   }
                   return Text(icon,
                       style: TextStyle(
-                          fontSize: 19,
+                          fontSize: 14,
                           color: has ? Colors.white : Colors.white24));
                 }(),
               ),
@@ -4652,12 +4613,12 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Text(label,
-                      style: const TextStyle(fontSize: 9, color: Color(0x99FFE0B2))),
+                      style: const TextStyle(fontSize: 8, color: Color(0x99FFE0B2))),
                   Text(has ? name : '未装备',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 10.5,
                           color: has ? const Color(0xFFFFF3C4) : Colors.white24,
                           fontWeight: FontWeight.bold)),
                 ],

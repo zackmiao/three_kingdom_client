@@ -366,3 +366,12 @@ lib/
 | 目标校验 | `lib/models/target_rules.dart` 覆盖全部 30 张牌的目标合法性；合法目标在席位卡上方显示跳动宝剑，不可选目标压暗并拦截点击 |
 | 飞扬/跋扈标签 | 地主技能小标签移到武将卡右边缘、身份角标「地」的下方，不再压住角色名 |
 | 防御性牌面映射 | `CardCatalog.of` 增加坐骑别名（赤兔/大宛/紫骍→`OFFENSIVE_HORSE`，的卢/绝影/爪黄飞电→`DEFENSIVE_HORSE`），即使服务端只给中文名也能命中牌面 |
+## 本轮：技能网格 / 装备栏瘦身 / 武将插件化 / 视图拆分
+
+| 改动 | 位置 | 说明 |
+| --- | --- | --- |
+| 技能每行 3 个 | `lib/views/game_room_screen.dart` | 横向滚动条改为 `Wrap` 三列网格（`itemW = (maxWidth - gap*2)/3`），技能再多也不会挤爆右栏 |
+| 装备栏缩小 | 同上 | 装备列 136→104，格子 56→40 高，缩略牌面 24→17，间距与字号同步收紧 |
+| 武将插件目录 | `lib/heroes/<武将>/` | 每个武将独立目录，内含 `HeroPlugin`（立绘/技能文本/专属标记/专属按钮），已建司马昭、周处、谋张飞、谋曹操、谋于禁、谋曹丕 |
+| 插件注册表 | `lib/heroes/hero_plugins.dart` | `HeroPlugins.of / all / noteOf / markSpec`，技能总览弹窗会展示插件里的专属提示 |
+| 解析层拆分 | `lib/views/game/game_log_parser.dart` | 牌属性/配色/花色/判定播报解析全部迁出主视图（`GameLogParser` + `JudgeReport` + `SeatHint`），并有单测覆盖 |
