@@ -526,6 +526,8 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     }
     _refresh(() {
       _activeSkill = _activeSkill == name ? null : name;
+      // 进入转化模式时回到默认声明（殺）
+      _conversionOption = 0;
       _selectedIndices.clear();
       _selectedTargetIds.clear();
       _isZhangBaMode = false;
