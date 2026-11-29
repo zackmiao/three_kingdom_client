@@ -377,7 +377,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
             if (_activeSkill == '武圣')
               Positioned.fill(
                 child: Align(
-                  alignment: const Alignment(0, -0.12),
+                  alignment: const Alignment(0, -0.34),
                   child: SkillConversionOverlay(
                     title: _activeSkill!,
                     options: const <String>['殺', '雷殺', '火殺'],

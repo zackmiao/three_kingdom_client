@@ -46,28 +46,37 @@ class SkillConversionOverlay extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // 阶段一：金色艺术标题（无底板，纯文字 + 光晕，悬浮在牌桌上）
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 30,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 10,
-                  color: Color(0xFFFFD54F),
-                  shadows: [
-                    Shadow(color: Color(0xCC3A1F00), blurRadius: 16, offset: Offset(0, 3)),
-                    Shadow(color: Color(0x66FFC107), blurRadius: 26),
-                  ],
+          // 阶段一：金色艺术标题（通透底 + 黑色描边框，悬浮在牌桌上）
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 6),
+            decoration: BoxDecoration(
+              color: const Color(0x33120B03),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xE6000000), width: 2.2),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 30,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 10,
+                    color: Color(0xFFFFD54F),
+                    shadows: [
+                      Shadow(color: Color(0xFF000000), blurRadius: 4),
+                      Shadow(color: Color(0xCC3A1F00), blurRadius: 16, offset: Offset(0, 3)),
+                      Shadow(color: Color(0x66FFC107), blurRadius: 26),
+                    ],
+                  ),
                 ),
-              ),
-              if (options.length > 1) ...[
-                const SizedBox(width: 2),
-                const Icon(Icons.expand_more, color: Color(0xFFFFD54F), size: 26),
+                if (options.length > 1) ...[
+                  const SizedBox(width: 2),
+                  const Icon(Icons.expand_more, color: Color(0xFFFFD54F), size: 26),
+                ],
               ],
-            ],
+            ),
           ),
           const SizedBox(height: 12),
           // 纵向古风横幅选项
@@ -92,6 +101,16 @@ class _BannerOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: const Color(0xF2000000), width: 2.4),
+      ),
+      child: _inner(),
+    );
+  }
+
+  Widget _inner() {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 160),
       width: 206,

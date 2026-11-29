@@ -853,7 +853,7 @@ class TableSeatCard extends StatelessWidget {
                                     spreadRadius: 2),
                               ],
                             ),
-                            child: Text('濒死求桃',
+                            child: Text('濒死',
                                 style: TextStyle(
                                     color: Colors.white,
                                     fontSize: 11 * k,
@@ -982,7 +982,8 @@ class TableSeatCard extends StatelessWidget {
                   ),
                 ),
                 // 阵亡
-                if (!alive)
+                // 阵亡（濒死阶段不算阵亡，卡面由 isDying 单独写「濒死」）
+                if (!alive && !isDying)
                   Container(
                     color: Colors.black.withValues(alpha: 0.66),
                     child: const Center(

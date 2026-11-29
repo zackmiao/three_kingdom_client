@@ -21,6 +21,9 @@ class OpponentModel {
   /// 武将牌上扣置的牌数量（【弑龙】【成务】）。
   final int exileCount;
 
+  /// 濒死中（体力为 0 但尚未判定阵亡），客户端在卡面写「濒死」而不是「阵亡」。
+  final bool dying;
+
   OpponentModel({
     required this.id,
     required this.name,
@@ -40,6 +43,7 @@ class OpponentModel {
     this.faction = "",
     this.shield = 0,
     this.exileCount = 0,
+    this.dying = false,
   });
 
   static OpponentModel? parse(String token) {
@@ -65,6 +69,7 @@ class OpponentModel {
       faction: p.length > 15 ? p[15].trim() : "",
       shield: p.length > 16 ? (int.tryParse(p[16]) ?? 0) : 0,
       exileCount: p.length > 17 ? (int.tryParse(p[17]) ?? 0) : 0,
+      dying: p.length > 18 && p[18].trim() == '1',
     );
   }
 

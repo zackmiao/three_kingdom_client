@@ -83,6 +83,11 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
           if (_isResponding) {
             // 响应需要【杀】的询问（南蛮/决斗等）：直接回传转化指令
             _sendResponse('CONVERT:WUSHENG:${wuShengCard.cardId}:$declaredSha:');
+            _refresh(() {
+              _activeSkill = null;
+              _selectedIndices.clear();
+              _selectedTargetIds.clear();
+            });
             return;
           }
           if (target == null) {
@@ -95,6 +100,13 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
             senderId: widget.playerId,
             data: 'WUSHENG|${wuShengCard.cardId}|$declaredSha|$target',
           ));
+          // 结算后立刻退出转化模式，避免再次弹出武圣浮层
+          _refresh(() {
+            _activeSkill = null;
+            _selectedIndices.clear();
+            _selectedTargetIds.clear();
+            _conversionOption = 0;
+          });
           return;
         case '国色':
           if (list.isEmpty || target == null) {
@@ -1009,21 +1021,33 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
 
   Widget _buildWuGuStageLayer() {
     if (!_wuguVisible) return const SizedBox.shrink();
+    // 展台上移到牌桌中上部，底部约 330px 全部让给手牌区与操作栏，
+    // 这样五谷期间弹【无懈可击】询问时，玩家仍能点手牌并按【确定】。
     return Positioned.fill(
-      child: Container(
-        color: const Color(0x33000000),
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
-            child: WuGuStage(
-              slots: _wuguSlots,
-              statusText: _wuguStatusText,
-              canPick: _wuguCanPick,
-              slotKeys: _wuguSlotKeys,
-              onPick: _onWuGuPick,
+      child: Stack(
+        children: [
+          const Positioned.fill(
+            child: IgnorePointer(child: ColoredBox(color: Color(0x2A000000))),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 44,
+            bottom: 330,
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 8),
+                child: WuGuStage(
+                  slots: _wuguSlots,
+                  statusText: _wuguStatusText,
+                  canPick: _wuguCanPick,
+                  slotKeys: _wuguSlotKeys,
+                  onPick: _onWuGuPick,
+                ),
+              ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }

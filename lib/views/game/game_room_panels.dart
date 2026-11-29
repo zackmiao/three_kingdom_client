@@ -154,6 +154,15 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                                 }
                               : null,
                           onCardTap: (card) {
+                            // 无懈并发询问：点【无懈可击】直接应答，无需再按【确定】
+                            if (_wuxieAskId != null) {
+                              if (card.typeKey.toUpperCase() == 'WU_XIE_KE_JI') {
+                                _answerWuXie(true);
+                              } else {
+                                _showToast('现在只能打出【无懈可击】，或点【放弃】跳过');
+                              }
+                              return;
+                            }
                             if (_askPrompt == null) return;
                             // 【火攻】两步（展示 / 弃同花色）都是「只选一张」，点新牌即替换
                             if (_huoGongExposeMine || _huoGongDiscardSuit != null) {

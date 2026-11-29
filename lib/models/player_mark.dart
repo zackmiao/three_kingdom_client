@@ -1,7 +1,8 @@
 /// 武将卡上的状态标记（结构化）。
 ///
-/// 服务端 `MARKS:` 段的新格式为 `标记名|数量|效果说明|关联角色名(用 / 分隔)`，
-/// 多个标记用 `,` 连接；旧格式 `名字` 或 `名字*N` 仍兼容解析。
+/// 服务端 `MARKS:` 段的新格式为 `标记名^数量^效果说明^关联角色名(用 / 分隔)`，
+/// 多个标记用 `,` 连接（字段分隔符**不能**用 `|`，那是 SYNC_STATE 的字段分隔符）；
+/// 旧格式 `名字` 或 `名字*N` 仍兼容解析。
 class PlayerMark {
   final String name;
 
@@ -30,8 +31,10 @@ class PlayerMark {
     for (final token in raw.split(',')) {
       final t = token.trim();
       if (t.isEmpty) continue;
-      if (t.contains('|')) {
-        final p = t.split('|');
+      // 新格式：名^数量^说明^名单（`|` 仅作旧包兼容）
+      final sep = t.contains('^') ? '^' : (t.contains('|') ? '|' : null);
+      if (sep != null) {
+        final p = t.split(sep);
         final name = p.isNotEmpty ? p[0].trim() : '';
         if (name.isEmpty) continue;
         final count = p.length > 1 ? p[1].trim() : '';

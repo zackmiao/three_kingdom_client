@@ -284,7 +284,7 @@ extension _GameRoomViewExt on _GameRoomScreenState {
           isOutOfRange: isTargetSelecting && blockReason != null,
           showTargetSword: selectable,
           isHitFlash: _hitSeats.contains(o.id),
-          isDying: o.alive && o.hp <= 0,
+          isDying: o.dying,
           isWaitingResponse: _waitingSeatId == o.id,
           wuxieBadge: _wuxieTargetId == o.id ? _wuxieBadgeState : '',
           wuxieTrick: _wuxieTrickName,
