@@ -29,6 +29,7 @@ import 'dialogs/hero_draw_dialog.dart';
 import 'dialogs/hero_select_dialog.dart';
 import 'dialogs/judge_result_dialog.dart';
 import 'dialogs/lucky_card_dialog.dart';
+import 'dialogs/landlord_bid_dialog.dart';
 import 'dialogs/pindian_dialog.dart';
 import 'dialogs/settings_dialog.dart';
 import 'dialogs/target_zone_dialog.dart';
@@ -44,6 +45,7 @@ part 'game/game_room_actions.dart';
 part 'game/game_room_view.dart';
 part 'game/game_room_panels.dart';
 part 'game/game_room_widgets.dart';
+part 'game/game_room_draft.dart';
 
 class GameRoomScreen extends StatefulWidget {
   final String playerId;
@@ -153,6 +155,21 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
 
   /// 正在等待目标响应【闪】
   bool _waitingForDodge = false;
+
+  /// ===== 选将 / 抢地主阶段 =====
+  /// 阶段 key：MAIN_PICK / OTHERS_PICK / ALL_PICK / BID，空串表示无阶段
+  String _draftPhase = '';
+  String _draftHint = '';
+  int _draftTotal = 0;
+  int _draftSecondsLeft = 0;
+  Timer? _draftTimer;
+  /// 已亮将 / 队友预选：`玩家id → 玩家名|武将名|阵营`
+  final Map<String, String> _draftPicks = <String, String>{};
+  /// 斗地主：当前最高叫分与叫分者
+  int _bidHighest = 0;
+  String _bidLeader = '';
+  /// 本地身份标记：HIDDEN 的玩家由玩家自己点击角标猜测 忠/反/内
+  final Map<String, String> _roleMarks = <String, String>{};
 
   /// 刚刚受击的玩家（武将卡闪红）
   final Set<String> _hitSeats = <String>{};
@@ -286,11 +303,11 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     _wuguCloseTimer?.cancel();
     _waitingTimer?.cancel();
     _wuxieAskTimer?.cancel();
+    _draftTimer?.cancel();
     super.dispose();
   }
 
 
-  @override
   // ==================== 布局：沉浸式战局 ====================
 
   @override
@@ -341,6 +358,14 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
             Positioned(left: 12, top: 8, child: _buildIdentityPanel()),
             // 右上：牌堆 / 轮次 / 倒计时
             Positioned(right: 12, top: 8, child: _buildStatusCapsule(isDrunk)),
+            // 顶部：选将 / 抢地主阶段条
+            if (_draftPhase.isNotEmpty)
+              Positioned(
+                top: 4,
+                left: 0,
+                right: 0,
+                child: Center(child: _buildDraftBar()),
+              ),
             // 特效层
             ..._buildEffects(),
           ],

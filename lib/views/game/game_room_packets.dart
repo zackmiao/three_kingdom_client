@@ -63,6 +63,21 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
       case Command.WAITING_RESPONSE:
         _handleWaitingResponse(packet.data);
         break;
+      case Command.DRAFT_PHASE:
+        _handleDraftPhase(packet.data);
+        break;
+      case Command.DRAFT_PICK:
+        _handleDraftPick(packet.data);
+        break;
+      case Command.LANDLORD_BID:
+        _handleLandlordBid(packet.data);
+        break;
+      case Command.BID_STATE:
+        _handleBidState(packet.data);
+        break;
+      case Command.LANDLORD_CHOSEN:
+        _handleLandlordChosen(packet.data);
+        break;
       case Command.WUXIE_STATUS:
         _handleWuxieStatus(packet.data);
         break;

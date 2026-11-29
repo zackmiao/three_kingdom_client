@@ -302,6 +302,8 @@ extension _GameRoomViewExt on _GameRoomScreenState {
           isMe: false,
           role: o.role,
           roleLabel: o.roleLabel,
+          roleMark: _roleMarks[o.id] ?? '',
+          onRoleTap: o.role == 'HIDDEN' ? () => _cycleRoleMark(o.id) : null,
           alive: o.alive,
           distance: o.distance,
           armor: o.armor,

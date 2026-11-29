@@ -91,21 +91,21 @@ class _HeroDrawDialogState extends State<HeroDrawDialog> {
                     ),
                   )
                 else
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 12,
+                    runSpacing: 12,
                     children: [
                       for (int i = 0; i < list.length; i++)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 9),
-                          child: _DrawCard(
-                            hero: list[i],
-                            selected: list[i].name == widget.currentHero,
-                            delayMs: i * 90,
-                            onTap: () {
-                              widget.onPick(list[i]);
-                              Navigator.of(context).pop();
-                            },
-                          ),
+                        _DrawCard(
+                          hero: list[i],
+                          selected: list[i].name == widget.currentHero,
+                          delayMs: i * 90,
+                          width: list.length > 3 ? 152.0 : 178.0,
+                          onTap: () {
+                            widget.onPick(list[i]);
+                            Navigator.of(context).pop();
+                          },
                         ),
                     ],
                   ),
@@ -145,12 +145,14 @@ class _DrawCard extends StatelessWidget {
   final bool selected;
   final int delayMs;
   final VoidCallback onTap;
+  final double width;
 
   const _DrawCard({
     required this.hero,
     required this.selected,
     required this.delayMs,
     required this.onTap,
+    this.width = 178,
   });
 
   @override
@@ -168,7 +170,7 @@ class _DrawCard extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(12),
         child: Container(
-          width: 178,
+          width: width,
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
             border: Border.all(

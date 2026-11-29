@@ -389,3 +389,13 @@ lib/
 | `lib/views/game/game_room_widgets.dart` | ~185 | 席位飘字、准星画笔、响应牌背等独立小部件 |
 
 拆分方式：`part` / `part of` + `extension ... on _GameRoomScreenState`，仍是同一库（共享全部私有成员），因此无需改动任何业务逻辑；扩展方法内统一调用 `_refresh(...)` 代替 `setState(...)`，避免 protected 成员告警。
+## 本轮：三模式开局选将 / 抢地主界面 + 未知身份标记
+
+| 项目 | 说明 |
+| --- | --- |
+| 顶部阶段条 | 新增 `lib/views/game/game_room_draft.dart`：`DRAFT_PHASE` 驱动顶部阶段条（主公选将 / 其余玩家选将 / 同步选将 / 抢地主叫分），带倒计时与已亮将、队友预选列表 |
+| 亮将 / 预选 | `DRAFT_PICK` 到达时在阶段条内列出「玩家 · 武将」，并在席位飘字提示（2v2 队友预选可见） |
+| 抢地主弹窗 | 新增 `lib/views/dialogs/landlord_bid_dialog.dart`：不叫 / 100 / 200 / 300 四档，低于当前最高分自动禁用，回包 `0/100/200/300` |
+| 叫分进度 | `BID_STATE` 更新当前最高分与领先者并写入日志浮条；`LANDLORD_CHOSEN` 弹出「你成为地主 / 地主：X」 |
+| 选将弹窗适配 5 选 1 | `hero_draw_dialog.dart` 改为 `Wrap` 自动换行，候选多于 3 张时卡片宽度自适应（152） |
+| 未知身份 | `TableSeatCard` 新增 `roleMark` / `onRoleTap`：身份场里 `HIDDEN` 显示灰色「？」，点击角标循环标记 未知 → 忠 → 反 → 内（本地猜测，不回传服务器） |

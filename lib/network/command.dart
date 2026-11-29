@@ -45,6 +45,16 @@ enum Command {
     REROLL_HERO,
     // 大厅房间列表：`房间号|房间名|人数|上限|模式key|状态`，`;` 分隔
     ROOM_LIST,
+    // 选将/抢地主阶段：`阶段key|说明|时限秒`（MAIN_PICK / OTHERS_PICK / ALL_PICK / BID）
+    DRAFT_PHASE,
+    // 选将亮将/预选：`玩家id|玩家名|武将名|阵营key`
+    DRAFT_PICK,
+    // 斗地主叫分询问（发给当前叫分者）
+    LANDLORD_BID,
+    // 叫分进度：`座位号|玩家id|玩家名|叫分|当前最高叫分|最高叫分者名`
+    BID_STATE,
+    // 地主确定：`玩家id|玩家名|叫分`
+    LANDLORD_CHOSEN,
 
     // 终局结算
     GAME_OVER,

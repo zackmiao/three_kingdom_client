@@ -38,6 +38,10 @@ class TableSeatCard extends StatelessWidget {
 
   final String role;
   final String roleLabel;
+  /// 身份场里未知身份的本地猜测标记（忠 / 反 / 内），空串表示未标记
+  final String roleMark;
+  /// 点击身份角标（身份未知时可循环标记）
+  final VoidCallback? onRoleTap;
   final bool alive;
   final int distance;
   final int armor;
@@ -88,6 +92,8 @@ class TableSeatCard extends StatelessWidget {
     this.isWaitingResponse = false,
     this.role = "HIDDEN",
     this.roleLabel = "？",
+    this.roleMark = '',
+    this.onRoleTap,
     this.alive = true,
     this.distance = 1,
     this.armor = 0,
@@ -114,6 +120,18 @@ class TableSeatCard extends StatelessWidget {
   static const List<String> _cnNums = ['一', '二', '三', '四', '五', '六', '七', '八'];
 
   Color _roleColor() {
+    if (role == "HIDDEN" && roleMark.isNotEmpty) {
+      switch (roleMark) {
+        case '忠':
+          return const Color(0xFF79C7FF);
+        case '反':
+          return const Color(0xFFFF6B6B);
+        case '内':
+          return const Color(0xFFC08BFF);
+        default:
+          break;
+      }
+    }
     switch (role) {
       case "MAIN":
       case "WARM":
@@ -135,6 +153,8 @@ class TableSeatCard extends StatelessWidget {
   }
 
   String _roleChar() {
+    // 身份场：未知身份优先显示本地猜测，其次显示「？」
+    if (role == "HIDDEN" && roleMark.isNotEmpty) return roleMark;
     switch (role) {
       case "MAIN":
         return '主';
@@ -690,24 +710,28 @@ class TableSeatCard extends StatelessWidget {
                     ),
                   ],
                 ),
-                // 身份角标（右上）
+                // 身份角标（右上）：身份未知时可点击循环标记 忠/反/内
                 Positioned(
                   right: 3 * k,
                   top: 3 * k,
-                  child: Container(
-                    width: 20 * k,
-                    height: 20 * k,
-                    decoration: BoxDecoration(
-                      color: _roleColor().withValues(alpha: 0.92),
-                      borderRadius: BorderRadius.circular(4),
-                      border: Border.all(color: Colors.black45, width: 0.8),
-                    ),
-                    child: Center(
-                      child: Text(_roleChar(),
-                          style: TextStyle(
-                              fontSize: 11 * k,
-                              color: Colors.black87,
-                              fontWeight: FontWeight.w900)),
+                  child: GestureDetector(
+                    onTap: onRoleTap,
+                    behavior: HitTestBehavior.opaque,
+                    child: Container(
+                      width: 20 * k,
+                      height: 20 * k,
+                      decoration: BoxDecoration(
+                        color: _roleColor().withValues(alpha: 0.92),
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: Colors.black45, width: 0.8),
+                      ),
+                      child: Center(
+                        child: Text(_roleChar(),
+                            style: TextStyle(
+                                fontSize: 11 * k,
+                                color: Colors.black87,
+                                fontWeight: FontWeight.w900)),
+                      ),
                     ),
                   ),
                 ),
