@@ -270,12 +270,14 @@ extension _GameRoomViewExt on _GameRoomScreenState {
           judgeNames: (o.judges.isEmpty || o.judges == '-') ? const <String>[] : o.judges.split(','),
         );
         final String? blockReason = (isTargetSelecting && selType != null)
-            ? targetBlockReason(
-                selType,
-                targetCtx,
-                attackRange: _attackRange,
-                wuShengLocked: _activeSkill == '武圣' && _selectedTargetIds.isNotEmpty,
-              )
+            ? (_yiJueCancelled.contains(o.id)
+                ? '受【义绝】影响，本回合不能对其使用牌'
+                : targetBlockReason(
+                    selType,
+                    targetCtx,
+                    attackRange: _attackRange,
+                    wuShengLocked: _activeSkill == '武圣' && _selectedTargetIds.isNotEmpty,
+                  ))
             : null;
         final bool selectable = isTargetSelecting && selType != null && blockReason == null;
         return TableSeatCard(

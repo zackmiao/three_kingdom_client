@@ -589,6 +589,13 @@ extension _GameRoomStateExt on _GameRoomScreenState {
       if (part.startsWith('FLIP:')) _myFlipped = part.substring(5) == '1';
       if (part.startsWith('FACTION:')) _myFaction = part.substring(8).trim();
       if (part.startsWith('EXILE:')) _myExileCount = int.tryParse(part.substring(6)) ?? 0;
+      if (part.startsWith('YIJUECANCEL:')) {
+        // 义绝：本回合被保护的角色，谋关羽不能对其使用任何牌
+        final raw = part.substring(12).trim();
+        _yiJueCancelled = raw.isEmpty
+            ? <String>{}
+            : raw.split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toSet();
+      }
       if (part.startsWith('EXILECARDS:')) {
         final raw = part.substring(11).trim();
         _exiledCards = <_ExiledCardInfo>[];

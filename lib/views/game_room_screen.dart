@@ -156,6 +156,9 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   /// 本地身份标记：HIDDEN 的玩家由玩家自己点击角标猜测 忠/反/内
   final Map<String, String> _roleMarks = <String, String>{};
 
+  /// 本回合被【义绝】保护、谋关羽不能指定的角色 id（服务端 YIJUECANCEL 段）。
+  Set<String> _yiJueCancelled = <String>{};
+
 
   /// 刚刚受击的玩家（武将卡闪红）
   final Set<String> _hitSeats = <String>{};
