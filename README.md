@@ -442,3 +442,12 @@ lib/
 | 安装包 | `installer/setup.iss`：AppId 固定便于同目录覆盖升级，默认装到 `{localappdata}\ThreeKingdom`，桌面快捷方式，安装完自动启动游戏；`game\` 为客户端、`server\` 为 JAR + `start_server.bat` |
 | 一键打包 | 根目录 `build_release.bat`：服务端 `mvn clean package` → `dist\server\three-kingdom-server.jar` → `flutter analyze/test/build windows --release` → Inno Setup（自动探测 `Inno Setup 7/6` 与环境变量 `iscc`）→ `dist\ThreeKingdom_Setup_v<版本>.exe` |
 | 发布流程 | 把 `dist\ThreeKingdom_Setup_vX.Y.Z.exe` 作为 GitHub Release 附件上传，`tag_name` 写成 `vX.Y.Z`；客户端据此自动提示更新 |
+## 谋关羽武将插件 + 通用技能转化浮层
+
+| 项目 | 说明 |
+| --- | --- |
+| 武将插件目录 | `lib/heroes/mouguanyu/mouguanyu_plugin.dart`：立绘 `assets/heroes/mou_guanyu.jpg`、武圣/义绝技能文案、标记「武圣目标」「义绝」、按钮 `wusheng`；在 `HeroPlugins` 注册表登记 |
+| 通用转化浮层 | `lib/views/components/skill_conversion_overlay.dart` 的 `SkillConversionOverlay`：半透明黑金遮罩，中央技能大字标题 + 纵向虚拟牌名横幅（水墨底纹 + 艺术字），底部提示条与【取消】；不遮挡底部手牌、顶部角色卡与右侧面板，后续所有转化系武将可直接复用 |
+| 武圣交互 | 点技能按钮进入武圣转化模式（再点或点【取消】退出），手牌**全部亮起**可选（不再限制红牌）；选牌 → 合法目标浮现跳动宝剑（锁定目标无视距离且未满 3 张）→ 点目标发出 `USE_SKILL_CONVERT: WUSHENG\|手牌UID\|SHA\|目标ID`；响应阶段则回 `CONVERT:WUSHENG:UID:SHA:` |
+| 中央结算 | 服务端下发虚拟【杀】（继承原手牌花色点数），底部标注「武圣 · 谋关羽」，与其它转化牌统一走中央结算台 |
+| 测试 | 新增 `test/skill_conversion_overlay_test.dart`（标题/横幅/提示/取消回调、多选项切换） |

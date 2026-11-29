@@ -20,6 +20,7 @@ import 'components/card_face.dart';
 import 'components/center_stage_view.dart';
 import 'components/game_background.dart';
 import 'components/hand_card_area.dart';
+import 'components/skill_conversion_overlay.dart';
 import 'components/table_seat_card.dart';
 import 'components/target_arrow_painter.dart';
 import 'components/wugu_stage.dart';
@@ -362,6 +363,27 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
             Positioned(right: 12, top: 8, child: _buildStatusCapsule(isDrunk)),
             // 特效层
             ..._buildEffects(),
+            // 技能转化浮层（通用组件 SkillConversionOverlay）：只在中央区域叠加，不遮挡手牌/顶部/右侧
+            if (_activeSkill == '武圣')
+              Positioned.fill(
+                child: Align(
+                  alignment: const Alignment(0, -0.15),
+                  child: SkillConversionOverlay(
+                    title: _activeSkill!,
+                    options: const <String>['殺'],
+                    selectedIndex: 0,
+                    responding: _isResponding,
+                    hint: _isResponding
+                        ? '你可发动武圣，将 1 张手牌当【杀】打出（点手牌 → 点确定）'
+                        : '你可发动武圣，将 1 张手牌当【杀】使用（点手牌 → 点目标席位）',
+                    onCancel: () => _refresh(() {
+                      _activeSkill = null;
+                      _selectedIndices.clear();
+                      _selectedTargetIds.clear();
+                    }),
+                  ),
+                ),
+              ),
           ],
           ),
         ),

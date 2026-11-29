@@ -57,11 +57,29 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       final target = _selectedTargetIds.isEmpty ? null : _selectedTargetIds.first;
       switch (_activeSkill) {
         case '武圣':
-          if (list.isEmpty || target == null) {
-            _showToast("【武圣】请选择一张手牌并指定目标");
+          if (list.isEmpty) {
+            _showToast("【武圣】请选择一张手牌");
             return;
           }
-          _sendResponse('WUSHENG:${list.first}:$target');
+          final wuShengCard = _handCards.firstWhere(
+            (c) => c.index == list.first,
+            orElse: () => _handCards.first,
+          );
+          if (_isResponding) {
+            // 响应需要【杀】的询问（南蛮/决斗等）：直接回传转化指令
+            _sendResponse('CONVERT:WUSHENG:${wuShengCard.cardId}:SHA:');
+            return;
+          }
+          if (target == null) {
+            _showToast("【武圣】请指定一名目标");
+            return;
+          }
+          // 通用技能转化协议：技能|源手牌UID|目标牌名|目标角色
+          _socket.sendPacket(Packet(
+            command: Command.USE_SKILL_CONVERT,
+            senderId: widget.playerId,
+            data: 'WUSHENG|${wuShengCard.cardId}|SHA|$target',
+          ));
           return;
         case '国色':
           if (list.isEmpty || target == null) {
@@ -1015,13 +1033,13 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       if (_isResponding) {
         if (prompt != null && prompt.contains('【闪】') && !prompt.contains('视为【杀】')) {
           // 武圣/龙胆/倾国 之类可以把某些牌当闪用
-          if (_activeSkill == '武圣') return card.isRed;
+          if (_activeSkill == '武圣') return true;
           if (_activeSkill == '龙胆' || _activeSkill == '倾国') return true;
           return card.typeKey == 'SHAN';
         }
         if (prompt != null && _promptAsksSha(prompt)) {
           if (isSha) return true;
-          if (_activeSkill == '武圣') return card.isRed;
+          if (_activeSkill == '武圣') return true;
           if (_activeSkill == '龙胆') return card.typeKey == 'SHAN';
           return false;
         }
