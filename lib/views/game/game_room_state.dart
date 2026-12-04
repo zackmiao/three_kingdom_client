@@ -202,6 +202,10 @@ extension _GameRoomStateExt on _GameRoomScreenState {
       // 官方「自残」音效 + 高伤害时的播报（无双 / 癫狂屠戮）
       audio.playHurt();
       final amount = int.tryParse(dmg.group(1) ?? '0') ?? 0;
+      // 普杀-2 只在「单次掉 2 点血」时播；1 点伤害靠自残音效表达
+      if (amount == 2) {
+        audio.playHandle('卡牌音效/02【音效】普杀-2.mp3', volume: 0.9);
+      }
       if (amount >= 3) audio.playBroadcast(damage: amount);
       final who = _playerMentioned(log);
       final color = log.contains('传导') ? const Color(0xFFB39DDB) : Colors.redAccent;
@@ -509,19 +513,31 @@ extension _GameRoomStateExt on _GameRoomScreenState {
         _skills = skStr.isEmpty
             ? []
             : skStr.split(';').map((sk) {
-                // 新格式：名字#类型#可用性(1/0)#剩余#上限#描述 ；兼容旧格式 名字:类型:描述
+                // 新格式：名字#类型#可用性(1/0)#剩余#上限#描述[#品阶] ；兼容旧格式 名字:类型:描述
                 if (sk.contains('#')) {
                   final sp = sk.split('#');
                   final hasCounter = sp.length > 5;
+                  String rarityKey = '';
+                  String descText = '';
+                  if (hasCounter) {
+                    final tail = sp.sublist(5);
+                    if (tail.isNotEmpty && SkillRarity.isKey(tail.last)) {
+                      rarityKey = tail.last;
+                      descText = tail.sublist(0, tail.length - 1).join('#');
+                    } else {
+                      descText = tail.join('#');
+                    }
+                  } else {
+                    descText = sp.length > 3 ? sp.sublist(3).join('#') : '';
+                  }
                   return SkillModel(
                       name: sp[0],
                       type: sp.length > 1 ? sp[1] : 'PASSIVE',
                       usable: sp.length > 2 ? sp[2] != '0' : true,
                       remain: hasCounter ? (int.tryParse(sp[3]) ?? 0) : 0,
                       cap: hasCounter ? (int.tryParse(sp[4]) ?? 0) : 0,
-                      desc: hasCounter
-                          ? sp.sublist(5).join('#')
-                          : (sp.length > 3 ? sp.sublist(3).join('#') : ''));
+                      rarity: SkillRarity.parse(rarityKey),
+                      desc: descText);
                 }
                 final sp = sk.split(':');
                 return SkillModel(

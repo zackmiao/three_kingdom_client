@@ -23,6 +23,9 @@ class TableSeatCard extends StatelessWidget {
 
   /// 结构化标记（名称 + 数量/进度 + 说明 + 关联角色），渲染为古风长条徽章。
   final List<PlayerMark> markList;
+
+  /// 指定武将卡高度（主视角要跟手牌区等高时用）；为空则按 compact 走默认尺寸。
+  final double? fillHeight;
   final bool isMe;
   final bool isCurrentTurn;
   final String? currentPhaseName;
@@ -87,6 +90,7 @@ class TableSeatCard extends StatelessWidget {
     required this.judges,
     required this.marks,
     this.markList = const <PlayerMark>[],
+    this.fillHeight,
     required this.isMe,
     this.isCurrentTurn = false,
     this.currentPhaseName,
@@ -570,8 +574,9 @@ class TableSeatCard extends StatelessWidget {
     final seatChar =
         seatNo >= 1 && seatNo <= _cnNums.length ? _cnNums[seatNo - 1] : '$seatNo';
     final cardWidth = compact ? 180.0 : w;
-    // 紧凑模式需要给底部“思考中”提示留出空间，避免父级高度不足时溢出
-    final cardHeight = compact ? 240.0 : cardH;
+    // 紧凑模式需要给底部“思考中”提示留出空间，避免父级高度不足时溢出；
+    // fillHeight 用于主视角：跟手牌区等高，让右下区域被武将卡填满。
+    final cardHeight = fillHeight ?? (compact ? 240.0 : cardH);
     // 内部元素缩放系数：主视角（compact）放大，让名字/勾玉/角标清晰可读
     final double k = compact ? 1.16 : 1.0;
     final double stripW = 24 * k;

@@ -233,10 +233,15 @@ extension _GameRoomViewExt on _GameRoomScreenState {
         return p + Offset(sw / 2, TableSeatCard.cardH / 2);
       }
 
-      // 攻击光束
+      // 攻击光束：只有【杀】类牌（含武圣/丈八转化的虚拟【杀】）才画线，
+      // 锦囊、装备、【据守】弃牌等一律不画，避免满屏红线。
+      final String? beamSelType = _selectedSingleTypeKey();
+      final bool beamSelectionIsSha = (_activeSkill == '武圣' && _selectedIndices.isNotEmpty)
+          || _isZhangBaMode
+          || (beamSelType != null && _isShaNature(_natureOf(beamSelType)));
       Offset? beamFrom;
       final List<Offset> beamTo = [];
-      if (_activeCardSourceId != null && _activeCardTargetIds.isNotEmpty) {
+      if (_isShaNature(_activeNature) && _activeCardSourceId != null && _activeCardTargetIds.isNotEmpty) {
         beamFrom = _activeCardSourceId == widget.playerId
             ? Offset(boardW - sw / 2 - 12, boardH - 6)
             : centerOf(_activeCardSourceId!);
@@ -247,7 +252,7 @@ extension _GameRoomViewExt on _GameRoomScreenState {
             beamTo.add(centerOf(id));
           }
         }
-      } else if (isTargetSelecting && _selectedTargetIds.isNotEmpty) {
+      } else if (isTargetSelecting && beamSelectionIsSha && _selectedTargetIds.isNotEmpty) {
         beamFrom = Offset(boardW - sw / 2 - 12, boardH - 6);
         for (final id in _selectedTargetIds) {
           beamTo.add(centerOf(id));

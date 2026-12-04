@@ -492,3 +492,12 @@ lib/
 | 铁索重铸动画 | 手牌飞向中央（虚拟弃牌堆）→ 430ms 后一张牌背飞回手牌区 |
 | 虚拟牌堆锚点 | 新增 `_deckAnchorKey` 居中锚点，摸牌/弃牌/判定/重铸的起终点全部改用屏幕正中 |
 | 音效素材自检 | 新增 `test/audio_assets_test.dart`：四类目录抽样都能从 bundle 读到字节 |
+## 本轮：语音触发修正 / 攻击线仅限杀 / 右下布局 / 技能品阶
+
+| 项 | 说明 | 位置 |
+| --- | --- | --- |
+| 语音只在真正打出时播 | CARD_REVEALED（火攻展示、五谷亮牌与选牌、被拆牌、判定牌）改为只播翻牌轻音 playSfx('draw')，不再播卡牌语音 | iews/game/game_room_actions.dart |
+| 普杀-1 / 普杀-2 拆分 | 出【杀】固定播  1 普杀-1； 2 普杀-2 改为「单次掉 2 点血」专用 | services/audio_service.dart、iews/game/game_room_state.dart |
+| 攻击指示线仅限【杀】 | 只有普通/火/雷杀、【武圣】转化、【丈八蛇矛】合成且已选有效目标时才画线；锦囊、装备、据守弃牌一律不画 | iews/game/game_room_view.dart |
+| 右下区域布局 | 技能按钮改为武将卡**左侧竖排**（96 宽可滚动），主视角武将卡 illHeight: 300 占满右下、与手牌区齐高 | iews/game/game_room_panels.dart、iews/components/table_seat_card.dart |
+| 技能品阶 UI | 新增 SkillRarity（7 阶，含七彩流光边框与微光）与 SkillRarityTable（图鉴静态品阶表）；技能按钮按品阶描边/发光/右上角角标，技能总览弹窗与武将图鉴在技能名旁显示 [传说] 等标签 | models/skill_rarity.dart、heroes/skill_rarity_table.dart、iews/game/game_room_panels.dart、iews/hero_book_screen.dart |

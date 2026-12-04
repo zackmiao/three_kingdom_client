@@ -346,33 +346,35 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
     // 技能多的武将（如司马昭 13 技）改用更紧凑的按钮，避免横向挤爆右栏
     final bool compactSkills = manualSkills.length > 6;
 
+    final chips = <Widget>[
+      if (_weapon.contains('丈八蛇矛')) _zhangBaChip(compactSkills),
+      for (final sk in manualSkills) _skillChip(sk, compactSkills),
+      if (manualSkills.any((s) => s.name == '国色')) _guoSeChip(),
+    ];
+
     return SizedBox(
       width: 400,
-      child: Column(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          // 技能按钮：每行 3 个（主动技可发动；不可发动时置暗；长按看描述）
-          if (manualSkills.isNotEmpty || _weapon.contains('丈八蛇矛'))
+          // 技能按钮：竖排在主视角武将卡左侧（不压卡片、互不遮挡）
+          if (chips.isNotEmpty)
             Container(
-              constraints: const BoxConstraints(maxHeight: 168),
-              padding: const EdgeInsets.fromLTRB(6, 6, 6, 2),
-              child: LayoutBuilder(builder: (context, box) {
-                const double gap = 6;
-                final double itemW = (box.maxWidth - gap * 2) / 3;
-                final chips = <Widget>[
-                  if (_weapon.contains('丈八蛇矛')) _zhangBaChip(compactSkills),
-                  for (final sk in manualSkills) _skillChip(sk, compactSkills),
-                  if (manualSkills.any((s) => s.name == '国色')) _guoSeChip(),
-                ];
-                return SingleChildScrollView(
-                  child: Wrap(
-                    spacing: gap,
-                    runSpacing: gap,
-                    children: [
-                      for (final c in chips) SizedBox(width: itemW, child: c),
-                    ],
-                  ),
-                );
-              }),
+              width: 96,
+              padding: const EdgeInsets.only(right: 8, bottom: 10),
+              child: SingleChildScrollView(
+                reverse: true,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final c in chips)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: c,
+                      ),
+                  ],
+                ),
+              ),
             ),
           // 装备栏（卡片左侧竖排 4 格）+ 主视角武将卡
           Expanded(
@@ -433,6 +435,8 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                             subtitle: '我的技能'),
                         seatNo: 1,
                         compact: true,
+                        // 与手牌区等高：把右下区域用武将卡填满
+                        fillHeight: 300,
                         isCurrentTurn: _turnPlayerId == widget.playerId,
                         currentPhaseName:
                             _turnPlayerId == widget.playerId ? _currentPhaseName : null,
@@ -492,7 +496,23 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
     required VoidCallback onTap,
     required VoidCallback onLongPress,
     required bool compact,
+    SkillRarity rarity = SkillRarity.common,
   }) {
+    // 品阶：非普通技能用品阶色描边、高阶带微光，右上角挂品阶角标。
+    final bool useRarity = rarity != SkillRarity.common && !dim;
+    final Color effBorder = useRarity
+        ? (active ? rarity.highlight : rarity.color)
+        : borderColor;
+    final List<BoxShadow>? glow = (dim || !active)
+        ? (useRarity && rarity.glowing
+            ? [BoxShadow(color: rarity.color.withValues(alpha: 0.45), blurRadius: 11)]
+            : null)
+        : (useRarity
+            ? [
+                BoxShadow(color: rarity.color.withValues(alpha: 0.62), blurRadius: 12),
+                const BoxShadow(color: Color(0x66FFB300), blurRadius: 8),
+              ]
+            : const [BoxShadow(color: Color(0x66FFB300), blurRadius: 8)]);
     return GestureDetector(
       onTap: () {
         // 技能按钮点击音（主动技切换转化模式 / 被动技看描述都会响）
@@ -500,38 +520,61 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
         onTap();
       },
       onLongPress: onLongPress,
-      child: Container(
-        height: compact ? 44 : 50,
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(colors: gradient),
-          borderRadius: BorderRadius.circular(7),
-          border: Border.all(color: borderColor, width: active ? 2 : 1),
-          boxShadow: (dim || !active)
-              ? null
-              : const [BoxShadow(color: Color(0x66FFB300), blurRadius: 8)],
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(badge,
-                maxLines: 1,
-                overflow: TextOverflow.clip,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                    fontSize: compact ? 7.5 : 8.5,
-                    color: dim ? Colors.white38 : Colors.amber[100])),
-            const SizedBox(height: 1),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(name,
-                  style: TextStyle(
-                      fontSize: compact ? 12.5 : 14,
-                      fontWeight: FontWeight.w900,
-                      color: dim ? Colors.white38 : Colors.white)),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            height: compact ? 44 : 50,
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(colors: gradient),
+              borderRadius: BorderRadius.circular(7),
+              border: Border.all(color: effBorder, width: active ? 2 : (useRarity ? 1.4 : 1)),
+              boxShadow: glow,
             ),
-          ],
-        ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(badge,
+                    maxLines: 1,
+                    overflow: TextOverflow.clip,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                        fontSize: compact ? 7.5 : 8.5,
+                        color: dim ? Colors.white38 : Colors.amber[100])),
+                const SizedBox(height: 1),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(name,
+                      style: TextStyle(
+                          fontSize: compact ? 12.5 : 14,
+                          fontWeight: FontWeight.w900,
+                          color: dim ? Colors.white38 : Colors.white)),
+                ),
+              ],
+            ),
+          ),
+          if (useRarity)
+            Positioned(
+              top: -6,
+              right: -3,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 3.5, vertical: 0.5),
+                decoration: BoxDecoration(
+                  color: rarity.deep,
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: rarity.color, width: 0.8),
+                ),
+                child: Text(rarity.label,
+                    style: TextStyle(
+                        fontSize: 6.5,
+                        fontWeight: FontWeight.w900,
+                        color: rarity.highlight,
+                        height: 1.15)),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -576,6 +619,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
     return _skillChipBase(
       name: sk.name,
       badge: badge,
+      rarity: sk.rarity,
       gradient: !sk.isManual
           ? const [Color(0xFF3A3A3A), Color(0xFF232323)]
           : (!sk.usable

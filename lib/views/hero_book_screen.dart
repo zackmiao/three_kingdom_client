@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../models/hero_model.dart';
 import '../models/hero_tier.dart';
+import '../models/skill_rarity.dart';
+import '../heroes/skill_rarity_table.dart';
 import 'components/hero_portrait.dart';
 
 /// 武将图鉴：按强度分级展示（BOSS / 强 / 中 / 弱 / 废物），而不是按扩展包。
@@ -283,16 +285,40 @@ class _HeroCard extends StatelessWidget {
                           spacing: 6,
                           children: [
                             for (final s in hero.skills)
-                              Chip(
-                                label: Text(s.name,
-                                    style: const TextStyle(
-                                        fontSize: 11, color: Colors.white)),
-                                backgroundColor: s.isActive
-                                    ? Colors.amber.shade800
-                                    : const Color(0xFF2F3140),
-                                padding: EdgeInsets.zero,
-                                visualDensity: VisualDensity.compact,
-                              ),
+                              Builder(builder: (_) {
+                                final rar = SkillRarityTable.of(hero.name, s.name);
+                                return Chip(
+                                  label: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(s.name,
+                                          style: const TextStyle(
+                                              fontSize: 11, color: Colors.white)),
+                                      if (rar != SkillRarity.common) ...[
+                                        const SizedBox(width: 3),
+                                        Text('[${rar.label}]',
+                                            style: TextStyle(
+                                                fontSize: 9,
+                                                fontWeight: FontWeight.w900,
+                                                color: rar.highlight)),
+                                      ],
+                                    ],
+                                  ),
+                                  backgroundColor: s.isActive
+                                      ? Colors.amber.shade800
+                                      : const Color(0xFF2F3140),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(16),
+                                    side: BorderSide(
+                                        color: rar == SkillRarity.common
+                                            ? Colors.transparent
+                                            : rar.color,
+                                        width: rar == SkillRarity.common ? 0 : 1.2),
+                                  ),
+                                  padding: EdgeInsets.zero,
+                                  visualDensity: VisualDensity.compact,
+                                );
+                              }),
                           ],
                         ),
                       ],
@@ -310,25 +336,36 @@ class _HeroCard extends StatelessWidget {
                       for (final s in hero.skills)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 10),
-                          child: RichText(
-                            text: TextSpan(
-                              style:
-                                  const TextStyle(fontSize: 12.5, height: 1.45),
-                              children: [
-                                TextSpan(
-                                  text:
-                                      '【${s.name}】${s.isActive ? '主动技' : '锁定/触发技'}  ',
-                                  style: const TextStyle(
-                                      color: Colors.amberAccent,
-                                      fontWeight: FontWeight.bold),
-                                ),
-                                TextSpan(
-                                    text: s.desc,
-                                    style:
-                                        const TextStyle(color: Colors.white70)),
-                              ],
-                            ),
-                          ),
+                          child: Builder(builder: (_) {
+                            final rar = SkillRarityTable.of(hero.name, s.name);
+                            return RichText(
+                              text: TextSpan(
+                                style: const TextStyle(
+                                    fontSize: 12.5, height: 1.45),
+                                children: [
+                                  TextSpan(
+                                    text:
+                                        '【${s.name}】${s.isActive ? '主动技' : '锁定/触发技'}  ',
+                                    style: const TextStyle(
+                                        color: Colors.amberAccent,
+                                        fontWeight: FontWeight.bold),
+                                  ),
+                                  if (rar != SkillRarity.common)
+                                    TextSpan(
+                                      text: '[${rar.label}] ',
+                                      style: TextStyle(
+                                          color: rar.highlight,
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w900),
+                                    ),
+                                  TextSpan(
+                                      text: s.desc,
+                                      style: const TextStyle(
+                                          color: Colors.white70)),
+                                ],
+                              ),
+                            );
+                          }),
                         ),
                     ],
                   ),

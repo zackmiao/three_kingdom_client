@@ -514,8 +514,9 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
         action == 'SHOW' ||
         action == 'GAIN';
     if (faceUp) {
-      AudioService.instance.playCard(cardName);
-      AudioService.instance.playTypeSound(typeKey);
+      // 亮牌/展示/被拆牌只播「翻牌」轻音，不再播卡牌语音与出牌音效：
+      // 语音只属于「真正打出这张牌」（由 _handleCardPlayed 负责）。
+      AudioService.instance.playSfx('draw', volume: 0.5);
       final revealed = PlayedCard(
         name: cardName,
         typeKey: typeKey,
@@ -1081,8 +1082,8 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
           arc: 42,
         );
       }
-      AudioService.instance.playCard(slot.desc);
-      AudioService.instance.playTypeSound(slot.typeKey);
+      // 五谷丰登是「亮牌 + 选牌」，不是出牌：只播轻音，不播卡牌语音
+      AudioService.instance.playSfx('draw', volume: 0.5);
       if (ownerName.isNotEmpty) {
         _spawnSeatFloat(ownerName, '获得【${slot.desc}】', const Color(0xFFFFD54F));
       }
@@ -1341,6 +1342,33 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
                                       style: const TextStyle(
                                           fontSize: 10.5, color: Color(0xFFFFE082))),
                                 ),
+                                // 技能品阶标签（普通不显示，避免噪音）
+                                if (sk.rarity != SkillRarity.common) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 6, vertical: 1),
+                                    decoration: BoxDecoration(
+                                      color: sk.rarity.deep.withValues(alpha: 0.55),
+                                      borderRadius: BorderRadius.circular(4),
+                                      border: Border.all(
+                                          color: sk.rarity.color, width: 1),
+                                      boxShadow: sk.rarity.glowing
+                                          ? [
+                                              BoxShadow(
+                                                  color: sk.rarity.color
+                                                      .withValues(alpha: 0.5),
+                                                  blurRadius: 8)
+                                            ]
+                                          : null,
+                                    ),
+                                    child: Text(sk.rarity.label,
+                                        style: TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w900,
+                                            color: sk.rarity.highlight)),
+                                  ),
+                                ],
                                 const Spacer(),
                                 if (sk.hasCounter)
                                   Text('${sk.remain}/${sk.cap}',

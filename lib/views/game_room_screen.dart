@@ -8,6 +8,7 @@ import '../models/player_mark.dart';
 import '../models/opponent_model.dart';
 import '../models/prompt_rules.dart';
 import '../models/skill_model.dart';
+import '../models/skill_rarity.dart';
 import '../models/target_rules.dart';
 import '../heroes/hero_plugins.dart';
 import '../network/command.dart';

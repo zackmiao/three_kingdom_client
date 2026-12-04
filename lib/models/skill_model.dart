@@ -1,3 +1,5 @@
+import 'skill_rarity.dart';
+
 class SkillModel {
   final String name;
   final String type; // PASSIVE / ACTIVE / TRIGGER / LIMITED
@@ -8,6 +10,8 @@ class SkillModel {
   final int remain;
   /// 次数上限（0 表示该技能没有次数概念）。
   final int cap;
+  /// 技能品阶（7 阶），决定按钮描边/微光/角标。
+  final SkillRarity rarity;
 
   SkillModel({
     required this.name,
@@ -16,6 +20,7 @@ class SkillModel {
     this.usable = true,
     this.remain = 0,
     this.cap = 0,
+    this.rarity = SkillRarity.common,
   });
 
   bool get isActive => type == 'ACTIVE';
