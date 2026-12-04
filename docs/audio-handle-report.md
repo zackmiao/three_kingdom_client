@@ -1,6 +1,6 @@
 # assets/audio/handle 音效触发时机报告
 
-> 目录：`G:\desk\Three_Kingdom_Client\assets\audio\handle`（共 174 个 mp3）
+> 目录：`G:\desk\Three_Kingdom_Client\assets\audio\handle`（共 **153** 个 mp3：卡牌语音 118、卡牌音效 16、文字播报 12、背景音乐 7）
 > 播放通道：`AudioService`（`lib/services/audio_service.dart`）
 > - wav 提示音：`winmm!PlaySoundW`，素材 `assets/audio/sfx/*.wav`
 > - **官方 mp3：`winmm!mciSendStringW`（mpegvideo 设备）**，素材即本目录；首次播放解包到
@@ -21,7 +21,7 @@
 
 `桃` 没有语音素材，改用 `卡牌音效/07【音效】加血.mp3`（见下一节）。
 
-**扩展素材（已接入 API，当前卡池未使用）**：`卡牌语音/国战/21~29`、`卡牌语音/特殊/27 个`、
+**扩展素材（已接入 API，当前卡池未使用）**：`卡牌语音/国战/21~29`、`卡牌语音/特殊/52 个（男女各 26）`、
 `卡牌语音/其他/card_11215_1~4 / card_11223_3_1~2 / card_20054_1~2` —— 均登记在
 `_extraCardVoice`，只要未来出现的牌名与文件同名（如「知己知彼」「水淹七军」）就会自动播报。
 
