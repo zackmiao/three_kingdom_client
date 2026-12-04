@@ -1,26 +1,28 @@
-import 'dart:async';
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/services.dart';
 
 import 'user_service.dart';
 
-/// 游戏音效（角色语音已按需求移除，只保留音效）。
+/// 游戏音频服务。
 ///
-/// Windows 上用 `winmm.dll!PlaySound` 直接播 wav（无第三方音频插件依赖）。
-/// 素材全部本地生成：
-/// - `assets/audio/voice/*.wav`：中文语音合成（SAPI Huihui）生成的出牌/技能/胜负语音
-/// - `assets/audio/sfx/*.wav`：程序合成的音效
+/// 两条播放通道，都不依赖第三方音频插件：
+/// - **wav 音效**：`winmm.dll!PlaySoundW`，素材在 `assets/audio/sfx/*.wav`（程序合成，节奏提示用）
+/// - **mp3 官方素材**：`winmm.dll!mciSendStringW`（MCI 的 mpegvideo 设备），素材在
+///   `assets/audio/handle/**`（卡牌语音 / 卡牌音效 / 文字播报 / 背景音乐）
 ///
-/// 首次播放时把资源解包到临时目录，之后复用同一路径缓存。
+/// 首次播放时把资源解包到临时目录（文件名统一改成 ASCII，避免 MCI 在非 ASCII 路径上打不开），
+/// 之后复用同一路径缓存。所有失败都静默处理：宁可没有声音也不打断对局。
 class AudioService {
   AudioService._();
 
   static final AudioService instance = AudioService._();
 
   static const String _sfxDir = 'assets/audio/sfx';
+  static const String _handleDir = 'assets/audio/handle';
 
   static const int _sndAsync = 0x0001;
   static const int _sndNoDefault = 0x0002;
@@ -31,12 +33,127 @@ class AudioService {
     'win', 'lose', 'skill',
   };
 
+  /// 牌名 → 卡牌语音编号（文件名形如 `01【男】杀.mp3` / `01【女】杀.mp3`）
+  static const Map<String, String> _cardVoiceNum = {
+    '杀': '01',
+    '火杀': '02',
+    '雷杀': '03',
+    '闪': '04',
+    '决斗': '05',
+    '酒': '06',
+    '火攻': '07',
+    '闪电': '08',
+    '无懈可击': '09',
+    '顺手牵羊': '10',
+    '过河拆桥': '11',
+    '乐不思蜀': '12',
+    '兵粮寸断': '13',
+    '南蛮入侵': '14',
+    '万箭齐发': '15',
+    '桃园结义': '16',
+    '借刀杀人': '17',
+    '铁索连环': '18',
+    '无中生有': '19',
+    '五谷丰登': '20',
+  };
+
+  /// 国战 / 特殊 / 其他 牌名 → 语音文件相对 `卡牌语音/` 的路径（扩展用）
+  static const Map<String, String> _extraCardVoice = {
+    '知己知彼': '国战/21【国战】【男】知己知彼.mp3',
+    '调虎离山': '国战/22【国战】【男】调虎离山.mp3',
+    '固国安邦': '国战/23【国战】【男】固国安邦.mp3',
+    '以逸待劳': '国战/24【国战】【男】以逸待劳.mp3',
+    '远交近攻': '国战/25【国战】【男】远交近攻.mp3',
+    '文和乱武': '国战/26【国战】【男】文和乱武.mp3',
+    '戮力同心': '国战/27【国战】【男】戮力同心.mp3',
+    '号令天下': '国战/28【国战】【男】号令天下.mp3',
+    '克复中原': '国战/29【国战】【男】克复中原.mp3',
+    '爆竹': '特殊/【特殊】【男】爆竹.mp3',
+    '兵临城下': '特殊/【特殊】【男】兵临城下.mp3',
+    '趁火打劫': '特殊/【特殊】【男】趁火打劫.mp3',
+    '吃粽': '特殊/【特殊】【男】吃粽.mp3',
+    '刺杀': '特殊/【特殊】【男】刺杀.mp3',
+    '调度粮草': '特殊/【特殊】【男】调度粮草.mp3',
+    '调剂盐梅': '特殊/【特殊】【男】调剂盐梅.mp3',
+    '斗转星移': '特殊/【特殊】【男】斗转星移.mp3',
+    '毒': '特殊/【特殊】【男】毒.mp3',
+    '分兵搦战': '特殊/【特殊】【男】分兵搦战.mp3',
+    '釜底抽薪': '特殊/【特殊】【男】釜底抽薪.mp3',
+    '刮骨疗毒': '特殊/【特殊】【男】刮骨疗毒.mp3',
+    '箭如雨发': '特殊/【特殊】【男】箭如雨发.mp3',
+    '看招': '特殊/【特殊】【男】看招.mp3',
+    '联军盛宴': '特殊/【特殊】【男】联军盛宴.mp3',
+    '普天同庆': '特殊/【特殊】【男】普天同庆.mp3',
+    '奇正相生': '特殊/【特殊】【男】奇正相生.mp3',
+    '瑞雪丰年': '特殊/【特殊】【男】瑞雪丰年.mp3',
+    '树上开花': '特殊/【特殊】【男】树上开花.mp3',
+    '水淹七军': '特殊/【特殊】【男】水淹七军.mp3',
+    '速战速决': '特殊/【特殊】【男】速战速决.mp3',
+    '同舟共济': '特殊/【特殊】【男】同舟共济.mp3',
+    '偷梁换柱': '特殊/【特殊】【男】偷梁换柱.mp3',
+    '推心置腹': '特殊/【特殊】【男】推心置腹.mp3',
+    '勇争上游': '特殊/【特殊】【男】勇争上游.mp3',
+    '月桂酒': '特殊/【特殊】【男】月桂酒.mp3',
+    'card_11215_1': '其他/card_11215_1.mp3',
+    'card_11215_2': '其他/card_11215_2.mp3',
+    'card_11215_3': '其他/card_11215_3.mp3',
+    'card_11215_4': '其他/card_11215_4.mp3',
+    'card_11223_3_1': '其他/card_11223_3_1.mp3',
+    'card_11223_3_2': '其他/card_11223_3_2.mp3',
+    'card_20054_1': '其他/card_20054_1.mp3',
+    'card_20054_2': '其他/card_20054_2.mp3',
+  };
+
+  /// 牌种 typeKey → 卡牌音效（相对 `卡牌音效/`，列表表示随机选一条）
+  static const Map<String, List<String>> _typeSfx = {
+    'SHA': <String>['01【音效】普杀-1', '02【音效】普杀-2'],
+    'THUNDER_SHA': <String>['03【音效】雷杀-1', '04【音效】雷杀-2'],
+    'FIRE_SHA': <String>['05【音效】火杀-1', '06【音效】火杀-2'],
+    'TAO': <String>['07【音效】加血'],
+    'JIU': <String>['07【音效】加血'],
+    'SHAN_DIAN': <String>['09【音效】闪电'],
+  };
+
+  /// 装备牌 typeKey（用 10【音效】装备）
+  static const Set<String> _equipTypes = {
+    'ZHU_GE_LIAN_NU', 'ZHANG_BA_SHE_MAO', 'QING_GANG_JIAN', 'GUAN_SHI_FU',
+    'BA_GUA_ZHEN', 'REN_WANG_DUN', 'BAI_YIN_SHI_ZI', 'TENG_JIA',
+    'OFFENSIVE_HORSE', 'DEFENSIVE_HORSE',
+  };
+
+  static const List<String> _shieldBreak = <String>[
+    '其他/11【音效】盾破-1', '其他/12【音效】盾破-2',
+  ];
+  static const List<String> _thunderShield = <String>[
+    '其他/13【音效】雷盾-1', '其他/14【音效】雷盾-2',
+  ];
+  static const List<String> _fireShield = <String>[
+    '其他/15【音效】火盾-1', '其他/16【音效】火盾-2',
+  ];
+
+  /// 背景音乐：key → 文件（相对 `背景音乐/`）
+  static const Map<String, String> bgmTracks = {
+    'lobby': '02【背景】大厅',
+    'classic': '01【背景】经典',
+    'fierce': '03【背景】鏖战',
+    'qixi': '04【背景】七夕',
+    'yoka': '05【背景】游卡桌游',
+    'unknown1': '06【Unknow01】',
+    'unknown2': '07【Unknow02】',
+  };
+
   bool _enabled = Platform.isWindows;
   bool _ready = false;
   DynamicLibrary? _winmm;
   Future<void>? _initFuture;
 
+  int Function(Pointer<Utf16>, Pointer<Utf16>, int, int)? _mci;
+
   final Map<String, String> _paths = {};
+  final Map<String, String> _handleFileNames = {};
+  final Random _random = Random();
+  int _aliasSeq = 0;
+  String? _bgmAlias;
 
   bool get enabled => _enabled;
 
@@ -52,11 +169,17 @@ class AudioService {
   Future<void> _doInit() async {
     try {
       _winmm = DynamicLibrary.open('winmm.dll');
+      _mci = _winmm!.lookupFunction<
+          Int32 Function(Pointer<Utf16>, Pointer<Utf16>, Uint32, IntPtr),
+          int Function(Pointer<Utf16>, Pointer<Utf16>, int, int)>(
+          'mciSendStringW');
       _ready = true;
     } catch (_) {
       _enabled = false;
     }
   }
+
+  // ---------------------------------------------------------------- wav 通道
 
   void _playWinmm(String path) {
     final lib = _winmm;
@@ -67,9 +190,11 @@ class AudioService {
           int Function(Pointer<Utf16>, int, int)>('PlaySoundW');
       final ptr = path.toNativeUtf16();
       play(ptr, 0, _sndFilename | _sndAsync | _sndNoDefault);
-      // PlaySoundW 会复制/持有缓冲区吗？SND_ASYNC + 文件名模式下系统只读文件名，
+      // PlaySoundW 在 SND_ASYNC + 文件名模式下由系统自己读文件，
       // 这里延后释放以避免个别驱动的竞态。
-      Timer(const Duration(milliseconds: 800), () => calloc.free(ptr));
+      Future<void>.delayed(const Duration(milliseconds: 800), () {
+        calloc.free(ptr);
+      });
     } catch (_) {
       // 静默失败：宁可没有声音也不要打断对局
     }
@@ -80,8 +205,9 @@ class AudioService {
     if (cached != null && File(cached).existsSync()) return cached;
     try {
       final data = await rootBundle.load(relPath);
-      final dir = Directory('${Directory.systemTemp.path}${Platform.pathSeparator}tk_audio')
-        ..createSync(recursive: true);
+      final dir = Directory(
+              '${Directory.systemTemp.path}${Platform.pathSeparator}tk_audio')
+          ..createSync(recursive: true);
       final file = File('${dir.path}${Platform.pathSeparator}$fileName');
       await file.writeAsBytes(data.buffer.asUint8List(), flush: true);
       _paths[relPath] = file.path;
@@ -103,35 +229,198 @@ class AudioService {
     _playWinmm(path);
   }
 
+  // ---------------------------------------------------------------- mp3 通道
+
+  int _mciSend(String command) {
+    final mci = _mci;
+    if (mci == null) return -1;
+    final cmd = command.toNativeUtf16();
+    try {
+      return mci(cmd, nullptr, 0, 0);
+    } finally {
+      calloc.free(cmd);
+    }
+  }
+
+  String _mciQuery(String command) {
+    final mci = _mci;
+    if (mci == null) return '';
+    const int cap = 128;
+    final cmd = command.toNativeUtf16();
+    final buf = calloc<Uint16>(cap);
+    try {
+      final rc = mci(cmd, buf.cast<Utf16>(), cap, 0);
+      return rc == 0 ? buf.cast<Utf16>().toDartString() : '';
+    } finally {
+      calloc.free(cmd);
+      calloc.free(buf);
+    }
+  }
+
+  /// 播放 `assets/audio/handle` 下的 mp3。
+  /// [relPath] 形如 `卡牌音效/01【音效】普杀-1.mp3`。
+  Future<void> playHandle(String relPath,
+      {double volume = 1.0, bool loop = false}) async {
+    if (!_enabled) return;
+    await init();
+    if (!_ready || _mci == null) return;
+    final settings = AppSettings.instance;
+    if (!settings.sfxEnabled || settings.sfxVolume <= 0) return;
+    final effective = volume * settings.sfxVolume;
+    if (effective < 0.06) return;
+
+    final fileName = _handleFileNames.putIfAbsent(
+        relPath, () => 'h${_handleFileNames.length}.mp3');
+    final path = await _ensureAsset('$_handleDir/$relPath', fileName);
+    if (path == null) return;
+
+    final alias = 'tk${_aliasSeq++}';
+    if (_mciSend('open "$path" type mpegvideo alias $alias') != 0) return;
+    _mciSend('setaudio $alias volume to ${(effective.clamp(0.0, 1.0) * 1000).round()}');
+    if (_mciSend('play $alias${loop ? ' repeat' : ''}') != 0) {
+      _mciSend('close $alias');
+      return;
+    }
+    if (loop) return; // 由 stopBgm / 页面切走时关闭
+    final lengthMs = int.tryParse(_mciQuery('status $alias length')) ?? 0;
+    final waitMs = lengthMs > 200 ? lengthMs + 200 : 4000;
+    Future<void>.delayed(Duration(milliseconds: waitMs), () {
+      _mciSend('close $alias');
+    });
+  }
+
+  String _pick(List<String> list) => list[_random.nextInt(list.length)];
+
+  /// 卡牌语音：按牌名播报「杀 / 闪 / 桃…」的中文喊话（无桃的语音，改用加血音效）
+  Future<void> playCardVoice(String cardName, {bool female = false}) async {
+    final settings = AppSettings.instance;
+    if (!settings.voiceEnabled || settings.voiceVolume <= 0) return;
+    final name = cardName.trim();
+    final num = _cardVoiceNum[name];
+    final String rel;
+    if (num != null) {
+      rel = '卡牌语音/$num【${female ? '女' : '男'}】$name.mp3';
+    } else {
+      final extra = _extraCardVoice[name];
+      if (extra == null) return;
+      rel = '卡牌语音/$extra';
+    }
+    await playHandle(rel, volume: settings.voiceVolume);
+  }
+
+  /// 卡牌音效：按 typeKey 播普杀/雷杀/火杀/加血/闪电/装备
+  Future<void> playTypeSound(String typeKey) async {
+    final key = typeKey.toUpperCase();
+    final list = _typeSfx[key];
+    if (list != null) {
+      await playHandle('卡牌音效/${_pick(list)}.mp3', volume: 0.9);
+      return;
+    }
+    if (_equipTypes.contains(key)) {
+      await playHandle('卡牌音效/10【音效】装备.mp3', volume: 0.85);
+    }
+  }
+
+  /// 受到伤害（自残音效）
+  Future<void> playHurt() =>
+      playHandle('卡牌音效/08【音效】自残.mp3', volume: 0.8);
+
+  /// 护甲 / 防具吸收伤害：按属性区分雷盾 / 火盾 / 普通盾破
+  Future<void> playShieldAbsorb({String nature = 'NORMAL', bool broken = false}) async {
+    final n = nature.toUpperCase();
+    final List<String> pool;
+    if (n == 'THUNDER') {
+      pool = _thunderShield;
+    } else if (n == 'FIRE') {
+      pool = _fireShield;
+    } else {
+      pool = _shieldBreak;
+    }
+    await playHandle('卡牌音效/${_pick(pool)}.mp3',
+        volume: broken ? 0.95 : 0.7);
+  }
+
+  /// 连杀播报 / 特殊播报。
+  /// [kills] 本次击杀后的连续击杀数；[damage] 单次伤害；[heal] 单次回复。
+  Future<void> playBroadcast({int kills = 0, int damage = 0, int heal = 0}) async {
+    String? file;
+    if (heal >= 3) {
+      file = '12【播报】医术高超';
+    } else if (heal >= 2) {
+      file = '11【播报】妙手回春';
+    } else if (kills >= 7) {
+      file = '07【播报】七连 诛天灭地';
+    } else if (kills == 6) {
+      file = '06【播报】六连 诛天灭地';
+    } else if (kills == 5) {
+      file = '05【播报】五连 诛天灭地';
+    } else if (kills == 4) {
+      file = '04【播报】四连 天下无敌';
+    } else if (kills == 3) {
+      file = '03【播报】三连 举世皆惊';
+    } else if (kills == 2) {
+      file = '02【播报】双连 一战成名';
+    } else if (kills == 1) {
+      file = '01【播报】一破 卧龙出山';
+    } else if (damage >= 4) {
+      file = '09【播报】癫狂屠戮';
+    } else if (damage >= 3) {
+      file = '08【播报】无双 万军取首';
+    } else if (kills < 0) {
+      file = '10【播报】疯狂杀戮';
+    }
+    if (file == null) return;
+    await playHandle('文字播报/$file.mp3', volume: 1.0);
+  }
+
+  /// 背景音乐（循环）。[key] 见 [bgmTracks]，传 null 停止。
+  Future<void> playBgm(String? key) async {
+    final settings = AppSettings.instance;
+    final track = key == null ? null : bgmTracks[key];
+    if (track == null || !settings.bgmEnabled || settings.bgmVolume <= 0) {
+      stopBgm();
+      return;
+    }
+    await init();
+    if (!_ready || _mci == null) return;
+    if (_bgmAlias != null && _currentBgmKey == key) return;
+    stopBgm();
+    final fileName = _handleFileNames.putIfAbsent(
+        'bgm:$key', () => 'bgm${_handleFileNames.length}.mp3');
+    final path = await _ensureAsset('$_handleDir/背景音乐/$track.mp3', fileName);
+    if (path == null) return;
+    final alias = 'tkbgm${_aliasSeq++}';
+    if (_mciSend('open "$path" type mpegvideo alias $alias') != 0) return;
+    _mciSend(
+        'setaudio $alias volume to ${(settings.bgmVolume.clamp(0.0, 1.0) * 1000).round()}');
+    if (_mciSend('play $alias repeat') != 0) {
+      _mciSend('close $alias');
+      return;
+    }
+    _bgmAlias = alias;
+    _currentBgmKey = key;
+  }
+
+  String? _currentBgmKey;
+
+  void stopBgm() {
+    final alias = _bgmAlias;
+    if (alias != null) {
+      _mciSend('stop $alias');
+      _mciSend('close $alias');
+    }
+    _bgmAlias = null;
+    _currentBgmKey = null;
+  }
+
+  // ---------------------------------------------------------------- 兼容接口
+
   /// 语音已按需求整体关闭（只保留音效）；保留方法签名，避免调用点大改。
   Future<void> playVoice(String name) async {}
 
-  /// 出牌音效：按牌名播放对应的短促音效（不再播放人物语音）
+  /// 出牌语音（只播人声）：卡牌音效由 [playTypeSound] 负责，避免两套声音叠加。
   Future<void> playCard(String cardName) async {
-    // 按牌种分档，不再让 30 张牌共用同一个声音（D11）
-    const Set<String> shaNames = {'杀', '火杀', '雷杀'};
-    const Set<String> equipNames = {
-      '诸葛连弩', '丈八蛇矛', '青釭剑', '贯石斧', '八卦阵',
-      '仁王盾', '白银狮子', '藤甲', '+1马', '-1马',
-    };
-    const Set<String> trickNames = {
-      '过河拆桥', '顺手牵羊', '无中生有', '决斗', '无懈可击', '南蛮入侵', '万箭齐发',
-      '桃园结义', '五谷丰登', '火攻', '铁索连环', '兵粮寸断', '乐不思蜀', '闪电',
-    };
-    final String name = cardName.trim();
-    if (shaNames.contains(name)) {
-      await playSfx('play', volume: 0.95);
-    } else if (equipNames.contains(name)) {
-      await playSfx('shield', volume: 0.8);
-    } else if (trickNames.contains(name)) {
-      await playSfx('judge', volume: 0.7);
-    } else if (name == '桃' || name == '酒') {
-      await playSfx('heal', volume: 0.75);
-    } else if (name == '闪') {
-      await playSfx('shield', volume: 0.85);
-    } else {
-      await playSfx('play', volume: 0.85);
-    }
+    await playCardVoice(cardName);
   }
 
   /// 武将出场：语音关闭后不再发声（保留空实现供调用点复用）

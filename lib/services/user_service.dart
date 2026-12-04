@@ -16,6 +16,9 @@ class AppSettings {
   /// 语音总开关与音量（0~1）
   bool voiceEnabled = true;
   double voiceVolume = 1.0;
+  /// 背景音乐（assets/audio/handle/背景音乐）
+  bool bgmEnabled = true;
+  double bgmVolume = 0.55;
 
   /// 动画速度倍率：0.5 = 慢一倍，2.0 = 快一倍（飞行时长 = 基准 / 倍率）
   double animSpeed = 1.0;
@@ -109,6 +112,8 @@ class AppSettings {
       sfxVolume = (map['sfxVolume'] as num?)?.toDouble() ?? sfxVolume;
       voiceEnabled = map['voiceEnabled'] as bool? ?? voiceEnabled;
       voiceVolume = (map['voiceVolume'] as num?)?.toDouble() ?? voiceVolume;
+      bgmEnabled = map['bgmEnabled'] as bool? ?? bgmEnabled;
+      bgmVolume = (map['bgmVolume'] as num?)?.toDouble() ?? bgmVolume;
       animSpeed = (map['animSpeed'] as num?)?.toDouble() ?? animSpeed;
       autoSortHand = map['autoSortHand'] as bool? ?? autoSortHand;
       showBattleLog = map['showBattleLog'] as bool? ?? showBattleLog;
@@ -134,6 +139,8 @@ class AppSettings {
         'sfxVolume': sfxVolume,
         'voiceEnabled': voiceEnabled,
         'voiceVolume': voiceVolume,
+        'bgmEnabled': bgmEnabled,
+        'bgmVolume': bgmVolume,
         'animSpeed': animSpeed,
         'autoSortHand': autoSortHand,
         'showBattleLog': showBattleLog,
@@ -156,6 +163,8 @@ class AppSettings {
     sfxVolume = 0.8;
     voiceEnabled = true;
     voiceVolume = 1.0;
+    bgmEnabled = true;
+    bgmVolume = 0.55;
     animSpeed = 1.0;
     autoSortHand = true;
     showBattleLog = true;

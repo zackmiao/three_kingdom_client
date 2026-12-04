@@ -20,12 +20,61 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     }
     if (_activeSkill == '据守') {
       final n = _selectedIndices.length + _juShouEquips.length;
-      return '你可发动据守：最多弃置 2 张牌（手牌或点击装备栏选择），然后翻面并获得等量护甲（已选 $n / 2）';
+      return '【据守】请选择 0 ~ 2 张手牌或装备牌弃置并翻面（已选 $n / 2 张）';
     }
     if (_activeSkill == '解围') {
       return '你可发动解围：消耗 1 点护甲，选择一名有手牌的其他角色，观看并获得其一张手牌';
     }
     return _askPrompt ?? '';
+  }
+
+  /// 【铁索连环】重铸：两段连贯飞牌 —— 手中这张牌飞向牌桌中央（虚拟弃牌堆），
+  /// 紧接着从中央飞出一张牌背落进手牌区，然后刷新新摸到的手牌。
+  /// 技能转化出牌（【武圣】等）的攻击指示线：与普通出【杀】完全同一条视觉管线，
+  /// 直接从自己武将卡中心画向目标武将卡中心（颜色按声明的 殺/雷殺/火殺 取属性色）。
+  void _flashConvertBeam(String targetId, String typeKey) {
+    if (targetId.isEmpty) return;
+    final nature = _natureOf(typeKey);
+    final gen = ++_cardGen;
+    _refresh(() {
+      _activeCardSourceId = widget.playerId;
+      _activeNature = nature;
+      _activeCardTargetIds = <String>[targetId];
+      _waitingForDodge = _isShaNature(nature);
+    });
+    Timer(const Duration(milliseconds: 3200), () {
+      if (!mounted || gen != _cardGen) return;
+      _refresh(() {
+        _activeCardSourceId = null;
+        _activeCardTargetIds = <String>[];
+        _waitingForDodge = false;
+      });
+    });
+  }
+
+  void _recastTieSuo(CardModel card) {
+    final isRed = card.suitKey == 'HEART' || card.suitKey == 'DIAMOND';
+    final from = _stageCenterOf(_seatKeyOf(widget.playerId)) ??
+        _stageCenterOf(_handKey);
+    if (from != null) {
+      _spawnFlight(
+        fromPos: from,
+        dest: 'deck',
+        typeKey: card.typeKey,
+        name: card.name,
+        suitSymbol: _suitSymbolOf(card.suitKey),
+        points: card.points,
+        isRed: isRed,
+        width: 84,
+        height: 118,
+        arc: 52,
+      );
+    }
+    _sendResponse('TIESUO_RECAST:${card.index}');
+    Future.delayed(const Duration(milliseconds: 430), () {
+      if (!mounted) return;
+      _spawnFlight(dest: 'hand', width: 78, height: 110, arc: 36);
+    });
   }
 
   bool _isCardRequiringTarget(CardModel card) => cardNeedsTarget(card.typeKey);
@@ -40,6 +89,7 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
   }
 
   void _onConfirmAction() {
+    AudioService.instance.playSfx('click', volume: 0.6);
     // 【无懈可击】并发询问（底部栏统一交互）：点【确定】= 打出无懈
     if (_wuxieAskId != null) {
       _answerWuXie(true);
@@ -107,6 +157,8 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
             senderId: widget.playerId,
             data: 'WUSHENG|${wuShengCard.cardId}|$declaredSha|$target',
           ));
+          // 转化出【杀】与普通出【杀】共用同一条攻击指示线：立刻从自己武将卡指向目标
+          _flashConvertBeam(target, declaredSha);
           // 结算后立刻退出转化模式，避免再次弹出武圣浮层
           _refresh(() {
             _activeSkill = null;
@@ -463,6 +515,7 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
         action == 'GAIN';
     if (faceUp) {
       AudioService.instance.playCard(cardName);
+      AudioService.instance.playTypeSound(typeKey);
       final revealed = PlayedCard(
         name: cardName,
         typeKey: typeKey,
@@ -507,7 +560,7 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       Offset? to;
       if (gained) {
         to = actorId == me ? _stageCenterOf(_handKey) : _stageCenterOf(_seatKeyOf(actorId));
-        to ??= _stageCenterOf(_deckKey);
+        to ??= _deckCenter();
       } else if (shownOnly) {
         to = _stageCenterOf(_centerKey);
       }
@@ -1029,6 +1082,7 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
         );
       }
       AudioService.instance.playCard(slot.desc);
+      AudioService.instance.playTypeSound(slot.typeKey);
       if (ownerName.isNotEmpty) {
         _spawnSeatFloat(ownerName, '获得【${slot.desc}】', const Color(0xFFFFD54F));
       }

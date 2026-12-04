@@ -267,37 +267,42 @@ class TableSeatCard extends StatelessWidget {
     );
   }
 
-  /// 护甲徽章：显示在左侧体力勾玉的**上方**
+  /// 护甲徽章：金色盾牌 + 数字，紧贴在体力勾玉的**上方**并与之居中对齐
   Widget _armorBadge(double k) {
     return Container(
-      width: 20 * k,
-      margin: EdgeInsets.only(bottom: 3 * k),
-      padding: EdgeInsets.symmetric(vertical: 1 * k),
+      width: 16 * k,
+      margin: EdgeInsets.only(bottom: 2 * k),
+      padding: EdgeInsets.symmetric(vertical: 0.8 * k),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF42A5F5), Color(0xFF1565C0)],
+          colors: [Color(0xFFFFE082), Color(0xFFC9A227)],
         ),
-        borderRadius: BorderRadius.circular(4 * k),
-        border: Border.all(color: Colors.lightBlueAccent, width: 0.8),
+        borderRadius: BorderRadius.circular(3.5 * k),
+        border: Border.all(color: const Color(0xFFFFF3C4), width: 0.7),
         boxShadow: [
           BoxShadow(
-              color: Colors.lightBlueAccent.withValues(alpha: 0.55),
+              color: const Color(0xFFFFC107).withValues(alpha: 0.55),
               blurRadius: 5 * k),
         ],
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('🛡', style: TextStyle(fontSize: 7.5 * k, height: 1.1)),
-          Text('$armor',
-              style: TextStyle(
-                  fontSize: 9 * k,
-                  height: 1.0,
-                  color: Colors.white,
-                  fontWeight: FontWeight.bold)),
-        ],
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text('🛡', style: TextStyle(fontSize: 6.5 * k, height: 1.0)),
+            SizedBox(width: 0.5 * k),
+            Text('$armor',
+                style: TextStyle(
+                    fontSize: 8.5 * k,
+                    height: 1.0,
+                    color: const Color(0xFF3E2A00),
+                    fontWeight: FontWeight.w900)),
+          ],
+        ),
       ),
     );
   }
@@ -822,20 +827,34 @@ class TableSeatCard extends StatelessWidget {
                   ),
                 if (flipped)
                   Positioned(
-                    right: 4,
-                    top: 44 * k,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                      decoration: BoxDecoration(
-                        color: const Color(0xCC4A148C),
-                        borderRadius: BorderRadius.circular(3),
-                        border: Border.all(color: const Color(0xFFE1BEE7), width: 0.8),
+                    left: stripW + 6 * k,
+                    right: 6 * k,
+                    top: cardHeight * 0.40,
+                    child: IgnorePointer(
+                      child: Transform.rotate(
+                        angle: -0.30,
+                        child: Center(
+                          child: Container(
+                            padding: EdgeInsets.symmetric(
+                                horizontal: 10 * k, vertical: 2.5 * k),
+                            decoration: BoxDecoration(
+                              color: const Color(0x4D140B22),
+                              borderRadius: BorderRadius.circular(4 * k),
+                              border: Border.all(
+                                  color: const Color(0x99C9A227), width: 1.2),
+                            ),
+                            child: Text(
+                              '已翻面',
+                              style: TextStyle(
+                                fontSize: 12 * k,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 3 * k,
+                                color: const Color(0x99E8D8A8),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
-                      child: Text('已翻面',
-                          style: TextStyle(
-                              fontSize: 8 * k,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.white)),
                     ),
                   ),
                 // 濒死求桃：整张牌压灰 + 红字警示
@@ -948,10 +967,11 @@ class TableSeatCard extends StatelessWidget {
                 // 状态标记：立绘中下部的古风长条徽章（只显示名称+数量，点击弹出详情）
                 if (markList.isNotEmpty)
                   Positioned(
-                    left: stripW + 4 * k,
-                    right: 4 * k,
-                    bottom: cardHeight * 0.34,
+                    left: stripW + 5 * k,
+                    right: 5 * k,
+                    bottom: cardHeight * 0.30,
                     child: Wrap(
+                      alignment: WrapAlignment.start,
                       spacing: 3 * k,
                       runSpacing: 2.5 * k,
                       children: [

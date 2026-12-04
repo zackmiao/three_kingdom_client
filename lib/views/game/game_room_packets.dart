@@ -229,8 +229,11 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
     }
 
     _lastCardPlayedAt = DateTime.now();
-    // 出牌语音：杀 / 闪 / 桃 / 酒 / 各锦囊都有对应语音，装备等退回气流声
+    // 出牌语音：杀 / 闪 / 桃 / 酒 / 各锦囊都有对应语音
     AudioService.instance.playCard(cardName);
+    // 牌种音效（普杀 / 雷杀 / 火杀 / 加血 / 闪电 / 装备），与语音并行播放
+    AudioService.instance.playTypeSound(
+        typeKeyRaw.isEmpty ? (CardCatalog.typeKeyOfName(cardName) ?? '') : typeKeyRaw);
     final played = PlayedCard(
       name: cardName,
       typeKey: typeKeyRaw.isEmpty ? CardCatalog.typeKeyOfName(cardName) : typeKeyRaw,
@@ -383,6 +386,12 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
   }
 
   /// 从 fromPos 飞向 toPos 的一张牌（typeKey 为 null 时画牌背，用于摸牌）
+  /// 虚拟牌堆坐标：优先用牌桌正中央的锚点，取不到再退回结算区 / 旧「剩余牌数」文本。
+  Offset? _deckCenter() =>
+      _stageCenterOf(_deckAnchorKey) ??
+      _stageCenterOf(_centerKey) ??
+      _stageCenterOf(_deckKey);
+
   void _spawnFlight({
     Offset? fromPos,
     Offset? toPos,
@@ -397,13 +406,13 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
     int delayMs = 0,
     double arc = 30,
   }) {
-    final from = fromPos ?? _stageCenterOf(_deckKey);
+    final from = fromPos ?? _deckCenter();
     Offset? to = toPos;
     if (to == null) {
       if (dest == 'hand') to = _stageCenterOf(_handKey);
       if (dest == 'equip') to = _stageCenterOf(_equipKey);
       if (dest == 'center') to = _stageCenterOf(_centerKey);
-      if (dest == 'deck') to = _stageCenterOf(_deckKey);
+      if (dest == 'deck') to = _deckCenter();
       if (dest == 'stage') to = _stageCenterOf(_stageKey);
     }
     if (from == null || to == null) return;

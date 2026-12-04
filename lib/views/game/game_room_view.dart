@@ -374,6 +374,15 @@ extension _GameRoomViewExt on _GameRoomScreenState {
                   child: seatWidget(_opponents.firstWhere((o) => o.id == e.key)),
                 ),
               ),
+          // 虚拟牌堆锚点（不可见）：所有摸牌/弃牌/重铸的飞行起终点都从这里放射，
+          // 之前用的是右上角信息栏里的「剩余牌数」文本坐标，飞牌会斜穿半个屏幕。
+          Positioned.fill(
+            child: IgnorePointer(
+              child: Center(
+                child: SizedBox(key: _deckAnchorKey, width: 2, height: 2),
+              ),
+            ),
+          ),
           // 出牌结算区：放到窗口的视觉正中心略偏下
           // （牌桌可用区在窗口上部 46..~557，居中用 0.5 会偏高，故用 0.70
           //   使卡牌中心落在窗口纵向中心下方约 10px）

@@ -6,6 +6,7 @@ import '../network/socket_service.dart';
 import 'hero_book_screen.dart';
 import 'room_screen.dart';
 import '../services/user_service.dart';
+import '../services/audio_service.dart';
 import '../services/update_service.dart';
 import '../config/app_config.dart';
 import 'dialogs/profile_dialog.dart';
@@ -83,6 +84,8 @@ class _LobbyScreenState extends State<LobbyScreen> {
   @override
   void initState() {
     super.initState();
+    // 大厅背景音乐
+    AudioService.instance.playBgm('lobby');
     _socket.playerId ??= widget.playerId;
     _socket.playerName ??= widget.playerName;
 

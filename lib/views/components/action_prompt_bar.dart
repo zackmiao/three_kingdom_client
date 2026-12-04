@@ -33,6 +33,9 @@ class ActionPromptBar extends StatelessWidget {
   /// 中央转化浮层只保留标题与牌名选项，避免上下两套提示重影。
   final bool isSkillConvert;
 
+  /// 允许「一张都不选」就提交（例如【据守】弃 0~2 张）。
+  final bool allowZeroSelection;
+
   final VoidCallback? onCancelSkill;
 
   final VoidCallback onConfirm;
@@ -73,6 +76,7 @@ class ActionPromptBar extends StatelessWidget {
     this.isConfirmAsk = false,
     this.exactCount,
     this.isSkillConvert = false,
+    this.allowZeroSelection = false,
     this.onCancelSkill,
   });
 
@@ -125,8 +129,11 @@ class ActionPromptBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // 除害 / 选目标 / 是否发动 模式下不需要勾选手牌
-    final bool baseCanConfirm =
-        isChuHaiMode || selectedCount > 0 || (isTargetOnly && hasTarget) || isConfirmAsk;
+    final bool baseCanConfirm = isChuHaiMode ||
+        allowZeroSelection ||
+        selectedCount > 0 ||
+        (isTargetOnly && hasTarget) ||
+        isConfirmAsk;
     // 弃牌阶段等「需精确 N 张」的场景：选多选少都不允许提交
     final bool countOk = exactCount == null || selectedCount == exactCount;
     final bool canConfirm = baseCanConfirm && countOk;

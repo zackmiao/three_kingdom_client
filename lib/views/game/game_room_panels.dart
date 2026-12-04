@@ -20,6 +20,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
           if (_askPrompt != null || _activeSkill == '武圣')
             ActionPromptBar(
               prompt: _displayPrompt,
+              allowZeroSelection: _activeSkill == '据守',
               exactCount: _isDiscardPhase ? _discardRequired : null,
               isResponding: _isResponding,
               selectedCount: _selectedIndices.length,
@@ -34,7 +35,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
               hasTieSuoSelected: _selectedIndices.any((i) => _handCards
                   .any((c) => c.index == i && c.typeKey == 'TIE_SUO_LIAN_HUAN')),
               onRecastTieSuo: () {
-                // 铁索连环没选目标时点这里 = 重铸（弃置此牌摸一张）
+                // 铁索连环没选目标时点这里 = 重铸（弃置此牌摸一张），带两段飞牌动画
                 final c = _handCards.firstWhere(
                   (x) =>
                       x.typeKey == 'TIE_SUO_LIAN_HUAN' &&
@@ -43,7 +44,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                       (x) => x.typeKey == 'TIE_SUO_LIAN_HUAN',
                       orElse: () => _handCards.first),
                 );
-                _sendResponse('TIESUO_RECAST:${c.index}');
+                _recastTieSuo(c);
               },
               secondsLeft: _secondsLeft,
               totalSeconds: _countdownTotal,
@@ -114,6 +115,8 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                 });
               },
               onPass: () {
+                // 取消 / 放弃：统一的 UI 点击音
+                AudioService.instance.playSfx('click', volume: 0.55);
                 // 【无懈可击】并发询问：放弃 = 告知服务端 PASS
                 if (_wuxieAskId != null) {
                   _answerWuXie(false);
@@ -154,6 +157,9 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                                 }
                               : null,
                           onCardTap: (card) {
+                            // 选牌 / 取消选牌：轻点音
+                            AudioService.instance
+                                .playSfx('click', volume: 0.5);
                             // 无懈并发询问：点【无懈可击】直接应答，无需再按【确定】
                             if (_wuxieAskId != null) {
                               if (card.typeKey.toUpperCase() == 'WU_XIE_KE_JI') {
@@ -179,16 +185,20 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                               return;
                             }
                             _refresh(() {
+                              final isJuShou = _activeSkill == '据守';
                               final canMultiSelect = _isDiscardPhase ||
                                   _isRenDeMode ||
                                   _isZhiHengMode ||
+                                  isJuShou ||
                                   _activeSkill == '乱击' ||
                                   _activeSkill == '突袭' ||
                                   (_askPrompt != null && _askPrompt!.contains("贯石斧"));
                               if (canMultiSelect) {
                                 if (_selectedIndices.contains(card.index)) {
                                   _selectedIndices.remove(card.index);
-                                } else {
+                                } else if (!isJuShou ||
+                                    _selectedIndices.length + _juShouEquips.length <
+                                        2) {
                                   _selectedIndices.add(card.index);
                                 }
                               } else if (_isZhangBaMode) {
@@ -484,7 +494,11 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
     required bool compact,
   }) {
     return GestureDetector(
-      onTap: onTap,
+      onTap: () {
+        // 技能按钮点击音（主动技切换转化模式 / 被动技看描述都会响）
+        AudioService.instance.playSfx('skill', volume: 0.7);
+        onTap();
+      },
       onLongPress: onLongPress,
       child: Container(
         height: compact ? 44 : 50,
@@ -617,7 +631,13 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
       child: GestureDetector(
         onTap: picking && has
             ? () => _refresh(() {
-                  if (!_juShouEquips.remove(eqKey)) _juShouEquips.add(eqKey);
+                  if (_juShouEquips.contains(eqKey)) {
+                    _juShouEquips.remove(eqKey);
+                  } else if (_selectedIndices.length + _juShouEquips.length < 2) {
+                    _juShouEquips.add(eqKey);
+                  } else {
+                    _showToast('【据守】最多只能弃置 2 张牌');
+                  }
                 })
             : null,
         child: Container(

@@ -258,6 +258,11 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   // ==== 牌滑动动画 ====
   final GlobalKey _stageKey = GlobalKey();
   final GlobalKey _deckKey = GlobalKey();
+  /// 虚拟牌堆锚点：牌桌正中央（摸牌/弃牌/重铸的飞行起点与终点都从这里放射）
+  final GlobalKey _deckAnchorKey = GlobalKey();
+
+  /// 本局累计阵亡数：决定「一破 / 双连 / 三连…」播报的档位
+  int _deathBroadcastCount = 0;
   final GlobalKey _handKey = GlobalKey();
   final GlobalKey _equipKey = GlobalKey();
   final GlobalKey _centerKey = GlobalKey();
@@ -286,6 +291,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   void initState() {
     super.initState();
     _subscription = _socket.packetStream.listen(_handlePacket);
+    // 对局背景音乐（鏖战/经典由血量自动切换，见 _syncBgm）
+    AudioService.instance.playBgm('classic');
     // 选将界面已销毁、牌桌已挂载：通知服务端可以开始发牌与开局询问
     _socket.sendPacket(Packet(
       command: Command.DRAFT_READY,
@@ -320,6 +327,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     _wuguCloseTimer?.cancel();
     _waitingTimer?.cancel();
     _wuxieAskTimer?.cancel();
+    // 回到大厅时把背景音乐换回大厅曲
+    AudioService.instance.playBgm('lobby');
     super.dispose();
   }
 

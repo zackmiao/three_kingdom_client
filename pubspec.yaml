@@ -25,3 +25,12 @@ flutter:
     - assets/heroes/
     - assets/cards/
     - assets/audio/sfx/
+    # 官方素材（mp3，MCI 播放）：卡牌语音 / 卡牌音效 / 文字播报 / 背景音乐
+    - assets/audio/handle/卡牌语音/
+    - assets/audio/handle/卡牌语音/国战/
+    - assets/audio/handle/卡牌语音/特殊/
+    - assets/audio/handle/卡牌语音/其他/
+    - assets/audio/handle/卡牌音效/
+    - assets/audio/handle/卡牌音效/其他/
+    - assets/audio/handle/文字播报/
+    - assets/audio/handle/背景音乐/

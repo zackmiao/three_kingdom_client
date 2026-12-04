@@ -2,6 +2,12 @@
 part of '../game_room_screen.dart';
 
 extension _GameRoomStateExt on _GameRoomScreenState {
+  /// 背景音乐：自己 1 血时切「鏖战」，其余时候用「经典」
+  void _syncBgm() {
+    if (_isDead) return;
+    AudioService.instance.playBgm(_hp <= 1 ? 'fierce' : 'classic');
+  }
+
   void _startCountdown() {
     // 测试模式：服务端下发 TIMEOUT:0，表示完全不限时。倒计时与自动收起都不启动。
     if (_timeoutSeconds <= 0) {
@@ -193,6 +199,10 @@ extension _GameRoomStateExt on _GameRoomScreenState {
     final dmg = RegExp(r'受到\s*(\d+)\s*点(?:传导)?伤害').firstMatch(log);
     if (dmg != null) {
       audio.playSfx('damage');
+      // 官方「自残」音效 + 高伤害时的播报（无双 / 癫狂屠戮）
+      audio.playHurt();
+      final amount = int.tryParse(dmg.group(1) ?? '0') ?? 0;
+      if (amount >= 3) audio.playBroadcast(damage: amount);
       final who = _playerMentioned(log);
       final color = log.contains('传导') ? const Color(0xFFB39DDB) : Colors.redAccent;
       if (who != null) {
@@ -213,6 +223,10 @@ extension _GameRoomStateExt on _GameRoomScreenState {
     final heal = RegExp(r'回复\s*(\d+)\s*点体力').firstMatch(log);
     if (heal != null) {
       audio.playSfx('heal');
+      // 官方「加血」音效；一次回 2 点以上触发“妙手回春 / 医术高超”播报
+      audio.playHandle('卡牌音效/07【音效】加血.mp3', volume: 0.9);
+      final healAmount = int.tryParse(heal.group(1) ?? '0') ?? 0;
+      if (healAmount >= 2) audio.playBroadcast(heal: healAmount);
       // 濒死救援播报是「❤ A 使用了 桃，为 B 回复 1 点体力」：
       // 飘字与「桃飞回」必须落在被救的 B 身上，而不是施救者 A（D4）
       final rescued = RegExp(r'使用了\s*【?桃】?\s*[，,]?\s*为\s*(\S+?)\s*回复').firstMatch(log);
@@ -250,6 +264,12 @@ extension _GameRoomStateExt on _GameRoomScreenState {
     final shield = RegExp(r'抵消了\s*(\d+)\s*点伤害').firstMatch(log);
     if (shield != null) {
       audio.playSfx('shield');
+      // 按属性播雷盾 / 火盾 / 普通盾破
+      audio.playShieldAbsorb(
+        nature: log.contains('雷')
+            ? 'THUNDER'
+            : (log.contains('火焰') || log.contains('火攻') ? 'FIRE' : 'NORMAL'),
+      );
       final who = _playerMentioned(log);
       if (who != null) {
         _spawnSeatFloat(who, '🛡${shield.group(1)}', Colors.lightBlueAccent);
@@ -270,6 +290,7 @@ extension _GameRoomStateExt on _GameRoomScreenState {
     // 护甲吸满全部伤害时服务端文案不含数字（D3），单独给一次视听反馈
     if (log.contains('护甲吸收了全部伤害')) {
       audio.playSfx('shield');
+      audio.playShieldAbsorb(broken: true);
       final who = _playerMentioned(log);
       if (who != null) {
         _spawnSeatFloat(who, '护甲抵消', const Color(0xFF4DD0E1));
@@ -284,6 +305,11 @@ extension _GameRoomStateExt on _GameRoomScreenState {
         _spawnBurst(who, const Color(0xFFFF6D00));
         _spawnSeatFloat(who, '火焰 +1', const Color(0xFFFF9540));
       }
+    }
+    // 阵亡播报：按本局累计阵亡数递增（一破 → 双连 → …），对应官方「文字播报」素材
+    if (log.contains('【角色阵亡】')) {
+      _deathBroadcastCount++;
+      audio.playBroadcast(kills: _deathBroadcastCount);
     }
     _animateCardFeel(log);
 
@@ -627,6 +653,8 @@ extension _GameRoomStateExt on _GameRoomScreenState {
     }
     _isDead = _hp <= 0;
     _isMyTurn = _turnPlayerId == widget.playerId;
+    // 背景音乐：自己濒死（1 血）切鏖战曲，恢复后回到经典曲
+    _syncBgm();
     // 选好将后念一次出场语音（每位武将一句）
     if (_heroName.isNotEmpty && _heroName != '未选将' && _heroName != _introPlayedHero) {
       _introPlayedHero = _heroName;
