@@ -553,3 +553,16 @@ lib/
 
 - 新增 `test/ancient_choice_overlay_test.dart`（3 条）：两列奇数选项无 0 尺寸且不抛异常、锁住项不可点而可用项回传 key、取消按钮可命中并有非零尺寸。
 - 验证：`flutter analyze` No issues、`flutter test` **124 passed**、`flutter build windows --release` **22.3s**。
+## 本轮：八项实机问题修复（面板布局 / 取消闪退 / 龙胆 / 音效 / 播报）
+
+| 问题 | 修复 |
+| --- | --- |
+| 【行殇】/【放逐】面板按钮叠压、遮挡底部操作栏 | `AncientChoiceOverlay` 的 `maxWidth` 默认 720 → **520**（选项横幅不再超宽）；面板 `Center` → `Align(0, -0.10)` 上移给【确定】/【结束出牌】让位；**面板内的大红【取消】框已删除**（取消统一走点空白 / 底部操作栏） |
+| 点【取消】闪退 | `onPick`/`onCancel` 在 `addPostFrameCallback` 里先判 `ModalRoute.of(ctx)?.isCurrent`，只关闭当前这一层浮层，绝不再 pop 掉游戏房间页 |
+| 点【行殇】卡顿 | 面板完全本地生成：`onPureSkillTargetTap` 里 `_showXingShangCost` 直接按本地「颂」标记弹 2/3/4 颂（不足项本地置灰加锁），只有点选后才发 `XINGSHANG:` 指令；仅 4 颂（追思）才等待服务端 `XINGSHANG_POOL` |
+| 【龙胆】转化失败 | `case '龙胆'` 不再用 `['SHA','SHAN']` 下标（会与过滤后的面板选项错位），改为按源牌类型推导声明：点【杀】→ SHAN、点【闪】→ SHA，强化期按 `['SHA','THUNDER_SHA','FIRE_SHA','SHAN','TAO','JIU']` 取 |
+| 【雷杀】/【火杀】出牌瞬间误响 | `AudioService._typeSfx` 删除 `THUNDER_SHA`/`FIRE_SHA` 条目（只保留 桃/酒 加血、闪电），03/04/05/06 只在 `game_room_state.dart` 判定真实掉血且属性为雷/火时播放 |
+| 无双·万军取首 / 癫狂屠戮 播报错位 | `AudioService.playBroadcast` 规则修正：`damage >= 4` → **08 无双 万军取首**、`damage >= 3` → **09 癫狂屠戮**（原先两者写反） |
+
+- 回归：`test/ancient_choice_overlay_test.dart` 第 3 条改为「面板内不再出现【取消】大按钮，点空白回传取消」。
+- 验证：`flutter analyze --no-pub` No issues、`flutter test --no-pub` **124 passed**、`flutter build windows --release --no-pub` **22.1s**。

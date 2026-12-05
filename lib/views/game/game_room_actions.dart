@@ -184,14 +184,19 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
             (c) => c.index == list.first,
             orElse: () => _handCards.first,
           );
-          // 0=殺 1=閃（常规）；强化后 0=殺 1=雷殺 2=火殺 3=閃 4=桃 5=酒
-          const labels = <String>['SHA', 'SHAN'];
-          const upgradedLabels = <String>[
-            'SHA', 'THUNDER_SHA', 'FIRE_SHA', 'SHAN', 'TAO', 'JIU'
-          ];
-          final pool = _longDanUpgraded ? upgradedLabels : labels;
-          final declared =
-              pool[_conversionOption.clamp(0, pool.length - 1)];
+          // 声明牌名：未强化时由「源牌类型」自动决定（闪→殺、杀→閃），
+          // 强化后用面板选项（0=殺 1=雷殺 2=火殺 3=閃 4=桃 5=酒）
+          final String declared;
+          if (_longDanUpgraded) {
+            const upgradedLabels = <String>[
+              'SHA', 'THUNDER_SHA', 'FIRE_SHA', 'SHAN', 'TAO', 'JIU'
+            ];
+            declared =
+                upgradedLabels[_conversionOption.clamp(0, upgradedLabels.length - 1)];
+          } else {
+            final srcKey = longDanCard.typeKey.toUpperCase();
+            declared = srcKey == 'SHAN' ? 'SHA' : 'SHAN';
+          }
           if (_isResponding) {
             // 响应需要【闪】的场合：杀→闪
             _sendResponse(

@@ -26,7 +26,7 @@ class AncientChoiceOverlay extends StatelessWidget {
     this.onCancel,
     this.hint,
     this.twoColumn = false,
-    this.maxWidth = 720,
+    this.maxWidth = 520,
   });
 
   final String title;
@@ -81,7 +81,9 @@ class AncientChoiceOverlay extends StatelessWidget {
             child: const SizedBox.expand(child: _ChoiceVignette()),
           ),
         ),
-        Center(
+        // 居中略偏上：给底部操作栏（确定 / 结束出牌）让出空间，避免遮挡
+        Align(
+          alignment: const Alignment(0, -0.10),
           child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
             child: ConstrainedBox(
@@ -137,31 +139,8 @@ class AncientChoiceOverlay extends StatelessWidget {
                         ),
                       ),
                     ),
-                  if (onCancel != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      // 用 GestureDetector 取代 TextButton/InkWell：
-                      // InkWell 自带 MouseRegion，悬停期间销毁会与设备更新冲突
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: onCancel,
-                        child: Container(
-                          key: const ValueKey('ancient-choice-cancel'),
-                          constraints: const BoxConstraints(minWidth: 96, minHeight: 36),
-                          alignment: Alignment.center,
-                          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                          decoration: BoxDecoration(
-                            color: const Color(0x33FF5252),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: const Color(0x66FF8A80)),
-                          ),
-                          child: const Text('取消',
-                              style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFFFF8A80))),
-                        ),
-                      ),
-                    ),
+                  // 面板内不再生成【取消】按钮：取消统一复用底部操作栏的
+                  // 【取消选择】，避免中央大红框遮挡底部【确定】/【结束出牌】
                 ],
               ),
             ),
@@ -267,7 +246,11 @@ class AncientChoiceOverlay extends StatelessWidget {
           // 桌面端约束：绝不能在指针事件回调里同步销毁浮层（会命中
           // mouse_tracker 的 !_debugDuringDeviceUpdate 断言），延到本帧结束再 pop
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (ctx.mounted) Navigator.of(ctx).pop();
+            // 只关闭「当前这一层」路由：若已被点空白关掉，绝不 pop 上层页面
+            final route = ModalRoute.of(ctx);
+            if (ctx.mounted && route != null && route.isCurrent) {
+              Navigator.of(ctx).pop();
+            }
             onPick(k);
           });
         },
@@ -275,7 +258,10 @@ class AncientChoiceOverlay extends StatelessWidget {
             ? null
             : () {
                 WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (ctx.mounted) Navigator.of(ctx).pop();
+                  final route = ModalRoute.of(ctx);
+                  if (ctx.mounted && route != null && route.isCurrent) {
+                    Navigator.of(ctx).pop();
+                  }
                   onCancel();
                 });
               },

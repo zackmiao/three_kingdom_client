@@ -106,10 +106,9 @@ class AudioService {
 
   /// 牌种 typeKey → 卡牌音效（相对 `卡牌音效/`，列表表示随机选一条）
   static const Map<String, List<String>> _typeSfx = {
-    // 普杀-1 / 普杀-2 都不在这里播：它们只属于「真实扣血」（见 game_room_state.dart），
-    // 出牌瞬间播放会导致「被【闪】躲开 / 被免疫」时也响。
-    'THUNDER_SHA': <String>['03【音效】雷杀-1', '04【音效】雷杀-2'],
-    'FIRE_SHA': <String>['05【音效】火杀-1', '06【音效】火杀-2'],
+    // 普杀-1/普杀-2、雷杀-1/-2、火杀-1/-2 都不在这里播：
+    // 它们只属于「真实扣血」（见 game_room_state.dart 的伤害分支），
+    // 出牌瞬间播放会导致「被【闪】躲开 / 被免疫 / 护甲吸满」时也响。
     'TAO': <String>['07【音效】加血'],
     'JIU': <String>['07【音效】加血'],
     'SHAN_DIAN': <String>['09【音效】闪电'],
@@ -416,9 +415,11 @@ class AudioService {
     } else if (kills == 1) {
       file = '01【播报】一破 卧龙出山';
     } else if (damage >= 4) {
-      file = '09【播报】癫狂屠戮';
-    } else if (damage >= 3) {
+      // 单次造成 ≥4 点伤害：无双 · 万军取首
       file = '08【播报】无双 万军取首';
+    } else if (damage >= 3) {
+      // 单次造成 ≥3 点伤害：癫狂屠戮
+      file = '09【播报】癫狂屠戮';
     } else if (kills < 0) {
       file = '10【播报】疯狂杀戮';
     }

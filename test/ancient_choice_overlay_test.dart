@@ -63,7 +63,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('取消按钮是可命中且有尺寸的', (tester) async {
+  testWidgets('面板内不再生成【取消】大按钮，点空白处回传取消', (tester) async {
     var cancelled = false;
     await tester.pumpWidget(host(AncientChoiceOverlay(
       title: '行殇 · 追思',
@@ -73,14 +73,15 @@ void main() {
     )));
     await tester.pumpAndSettle();
 
-    final cancel = find.byKey(const ValueKey('ancient-choice-cancel'));
-    expect(cancel, findsOneWidget);
-    final size = tester.getSize(cancel);
-    expect(size.width, greaterThan(0));
-    expect(size.height, greaterThan(0));
-    await tester.tap(cancel);
+    // 取消统一复用底部操作栏，中央面板里不得再出现遮挡的取消框
+    expect(find.text('取消'), findsNothing);
+    expect(find.byKey(const ValueKey('ancient-choice-cancel')), findsNothing);
+
+    // 面板居中，点左上角空白（暗角层）应触发取消
+    await tester.tapAt(const Offset(8, 8));
     await tester.pumpAndSettle();
     expect(cancelled, isTrue);
+    expect(tester.takeException(), isNull);
   });
 }
 
