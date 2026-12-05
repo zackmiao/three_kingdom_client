@@ -566,3 +566,10 @@ lib/
 
 - 回归：`test/ancient_choice_overlay_test.dart` 第 3 条改为「面板内不再出现【取消】大按钮，点空白回传取消」。
 - 验证：`flutter analyze --no-pub` No issues、`flutter test --no-pub` **124 passed**、`flutter build windows --release --no-pub` **22.1s**。
+## 本轮：播报阈值改单次 / 龙胆手牌过滤收紧
+
+| 项 | 修复 |
+| --- | --- |
+| 播报改为单次判定 | 撤销 `_trackTurnDamage`（按回合累计、字段 `_damageTurnId/_lastActorName/_turnDamageByActor/_broadcastDone08/09` 全部删除）；`game_room_state.dart` 改回 `if (amount >= 3) AudioService.instance.playBroadcast(damage: amount);`，配合 `playBroadcast` 既有映射：`== 3` → **09 癫狂屠戮**、`>= 4` → **08 无双 万军取首** |
+| 【龙胆】响应期点亮了不可转化的牌 | `_isCardPlayableNow` 的 `_isResponding` 分支拆细：求【闪】时 无蓄力只亮真【闪】、有蓄力亮 闪+杀类、【积著】强化期亮全部基本牌；求【杀】时 无蓄力只亮真杀、有蓄力亮【闪】、强化期全部基本牌 |
+- 验证：`flutter analyze --no-pub` No issues、`flutter test --no-pub` **124 passed**。

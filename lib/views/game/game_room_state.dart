@@ -217,7 +217,8 @@ extension _GameRoomStateExt on _GameRoomScreenState {
       } else if (amount >= 2) {
         audio.playHandle('卡牌音效/02【音效】普杀-2.mp3', volume: 0.9);
       }
-      _trackTurnDamage(amount);
+      // 播报按「单次伤害」判定：==3 → 09 癫狂屠戮；>=4 → 08 无双 万军取首
+      if (amount >= 3) AudioService.instance.playBroadcast(damage: amount);
       final who = _playerMentioned(log);
       final color = log.contains('传导') ? const Color(0xFFB39DDB) : Colors.redAccent;
       if (who != null) {
@@ -809,27 +810,6 @@ extension _GameRoomStateExt on _GameRoomScreenState {
   }
 
   // ==================== 交互 ====================
-
-  /// 按「当前回合行动者」累计伤害并触发官方播报：
-  /// 单回合累计 ≥4 点 → 08【播报】无双 万军取首；≥3 点 → 09【播报】癫狂屠戮。
-  /// 同回合同一行动者只播最高档一次，避免每张【杀】都重复播报。
-  void _trackTurnDamage(int amount) {
-    if (amount <= 0) return;
-    if (_damageTurnId != _lastTurnId) {
-      _damageTurnId = _lastTurnId;
-      _turnDamageByActor.clear();
-      _broadcastDone08.clear();
-      _broadcastDone09.clear();
-    }
-    final actor = _lastActorName.isEmpty ? '?' : _lastActorName;
-    final total = (_turnDamageByActor[actor] ?? 0) + amount;
-    _turnDamageByActor[actor] = total;
-    if (total >= 4) {
-      if (_broadcastDone08.add(actor)) AudioService.instance.playBroadcast(damage: 4);
-    } else if (total >= 3) {
-      if (_broadcastDone09.add(actor)) AudioService.instance.playBroadcast(damage: 3);
-    }
-  }
 
   /// 花色中文名（解析逻辑见 game/game_log_parser.dart）
 }

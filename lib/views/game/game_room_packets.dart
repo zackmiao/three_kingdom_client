@@ -233,7 +233,6 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
 
     _lastCardPlayedAt = DateTime.now();
     // 最近一次出牌者：伤害播报按「当前回合行动者的战绩」统计时需要它
-    _lastActorName = sourceName;
     // 出牌语音：杀 / 闪 / 桃 / 酒 / 各锦囊都有对应语音
     AudioService.instance.playCard(cardName);
     // 牌种音效（普杀 / 雷杀 / 火杀 / 加血 / 闪电 / 装备），与语音并行播放

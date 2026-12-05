@@ -305,13 +305,6 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   /// 本局累计阵亡数：决定「一破 / 双连 / 三连…」播报的档位
   int _deathBroadcastCount = 0;
 
-  /// 播报统计：按「当前回合行动者」累计本回合造成的伤害。
-  /// 官方规则：单回合累计 ≥4 点 → 08 无双 万军取首；≥3 点 → 09 癫狂屠戮。
-  String _damageTurnId = '';
-  String _lastActorName = '';
-  final Map<String, int> _turnDamageByActor = <String, int>{};
-  final Set<String> _broadcastDone08 = <String>{};
-  final Set<String> _broadcastDone09 = <String>{};
   final GlobalKey _handKey = GlobalKey();
   final GlobalKey _equipKey = GlobalKey();
   final GlobalKey _centerKey = GlobalKey();

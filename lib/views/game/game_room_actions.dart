@@ -1311,13 +1311,30 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
         if (prompt != null && prompt.contains('【闪】') && !prompt.contains('视为【杀】')) {
           // 武圣/龙胆/倾国 之类可以把某些牌当闪用
           if (_activeSkill == '武圣') return true;
-          if (_activeSkill == '龙胆' || _activeSkill == '倾国') return true;
+          if (_activeSkill == '龙胆') {
+            // 龙胆：无蓄力时只能打真【闪】；有蓄力时 闪 或 杀类（杀→闪），积著强化后任意基本牌
+            if (_chargeCount < 1) return card.typeKey == 'SHAN';
+            if (_longDanUpgraded) {
+              const basic = {'SHA', 'FIRE_SHA', 'THUNDER_SHA', 'SHAN', 'TAO', 'JIU'};
+              return basic.contains(card.typeKey);
+            }
+            return card.typeKey == 'SHAN' || isSha;
+          }
+          if (_activeSkill == '倾国') return true;
           return card.typeKey == 'SHAN';
         }
         if (prompt != null && _promptAsksSha(prompt)) {
           if (isSha) return true;
           if (_activeSkill == '武圣') return true;
-          if (_activeSkill == '龙胆') return card.typeKey == 'SHAN';
+          if (_activeSkill == '龙胆') {
+            // 龙胆：无蓄力时只能打真【杀】；有蓄力时 闪→杀，积著强化后任意基本牌
+            if (_chargeCount < 1) return false;
+            if (_longDanUpgraded) {
+              const basic = {'SHA', 'FIRE_SHA', 'THUNDER_SHA', 'SHAN', 'TAO', 'JIU'};
+              return basic.contains(card.typeKey);
+            }
+            return card.typeKey == 'SHAN';
+          }
           return false;
         }
       }
