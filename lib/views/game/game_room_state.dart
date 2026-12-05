@@ -202,8 +202,11 @@ extension _GameRoomStateExt on _GameRoomScreenState {
       // 官方「自残」音效 + 高伤害时的播报（无双 / 癫狂屠戮）
       audio.playHurt();
       final amount = int.tryParse(dmg.group(1) ?? '0') ?? 0;
-      // 普杀-2 只在「单次掉 2 点血」时播；1 点伤害靠自残音效表达
-      if (amount == 2) {
+      // 普杀音效只在「真实扣血」时播：实际掉 1 血 → 普杀-1，掉 2 血 → 普杀-2，
+      // 被【闪】躲开 / 被【仁王盾】【藤甲】免疫 / 被【义绝】防止 / 被护甲吸满（掉 0 血）都不会走到这里。
+      if (amount == 1) {
+        audio.playHandle('卡牌音效/01【音效】普杀-1.mp3', volume: 0.9);
+      } else if (amount >= 2) {
         audio.playHandle('卡牌音效/02【音效】普杀-2.mp3', volume: 0.9);
       }
       if (amount >= 3) audio.playBroadcast(damage: amount);
@@ -639,6 +642,12 @@ extension _GameRoomStateExt on _GameRoomScreenState {
       if (part.startsWith('RANGE:')) _attackRange = int.tryParse(part.substring(6)) ?? 1;
       if (part.startsWith('ARMOR:')) _myArmor = int.tryParse(part.substring(6)) ?? 0;
       if (part.startsWith('FLIP:')) _myFlipped = part.substring(5) == '1';
+      if (part.startsWith('ABOLISHED:')) {
+        final rawAbolished = part.substring(10).trim();
+        _abolishedSlots
+          ..clear()
+          ..addAll(rawAbolished.split(',').where((e) => e.trim().isNotEmpty));
+      }
       if (part.startsWith('FACTION:')) _myFaction = part.substring(8).trim();
       if (part.startsWith('EXILE:')) _myExileCount = int.tryParse(part.substring(6)) ?? 0;
       if (part.startsWith('YIJUECANCEL:')) {

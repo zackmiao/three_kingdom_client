@@ -13,6 +13,7 @@ class SkillRarityTable {
   static const Map<String, Map<String, SkillRarity>> _byHero = {
     '谋关羽': {'武圣': SkillRarity.rare, '义绝': SkillRarity.common},
     '谋曹仁': {'据守': SkillRarity.rare, '解围': SkillRarity.rare},
+    '谋曹丕': {'行殇': SkillRarity.rare, '放逐': SkillRarity.rare, '颂威': SkillRarity.common},
     '司马昭': {
       '镇主': SkillRarity.legendary,
       '昭然': SkillRarity.epic,

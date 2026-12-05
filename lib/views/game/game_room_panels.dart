@@ -497,6 +497,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
     required VoidCallback onLongPress,
     required bool compact,
     SkillRarity rarity = SkillRarity.common,
+    String? lockReason,
   }) {
     // 品阶：非普通技能用品阶色描边、高阶带微光，右上角挂品阶角标。
     final bool useRarity = rarity != SkillRarity.common && !dim;
@@ -574,6 +575,29 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                         height: 1.15)),
               ),
             ),
+          // 不可发动的技能：右下角挂金色/暗铁色小锁
+          if (lockReason != null)
+            Positioned(
+              right: -2,
+              bottom: -2,
+              child: Tooltip(
+                message: '已锁定：$lockReason',
+                child: Container(
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFFFD54F), Color(0xFF8D6E63)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    border: Border.all(color: const Color(0xFF2B1A08), width: 0.9),
+                    boxShadow: const [BoxShadow(color: Color(0x99000000), blurRadius: 4)],
+                  ),
+                  child: const Icon(Icons.lock, size: 10, color: Color(0xFF2B1A08)),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -609,6 +633,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
   Widget _skillChip(SkillModel sk, bool compact) {
     final bool dim = !sk.isManual || !sk.usable;
     final bool active = _activeSkill == sk.name;
+    final String? lockReason = _skillLockReason(sk);
     final String badge = !sk.isManual
         ? (sk.hasCounter ? '${sk.remain}/${sk.cap}' : '被动')
         : (!sk.usable
@@ -620,6 +645,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
       name: sk.name,
       badge: badge,
       rarity: sk.rarity,
+      lockReason: lockReason,
       gradient: !sk.isManual
           ? const [Color(0xFF3A3A3A), Color(0xFF232323)]
           : (!sk.usable
@@ -640,11 +666,49 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
           _showSkillDesc(sk);
           return;
         }
-        // 次数用完的技能按钮已经置暗，点了不做任何事
+        // 条件不满足（次数用完 / 背面朝上 / 护甲不足 / 颂不足…）：按钮带锁，点了只提示原因
+        if (lockReason != null) {
+          _showToast('【${sk.name}】暂不可发动：$lockReason');
+          return;
+        }
         if (!sk.usable) return;
         _onSkillTap(sk.name);
       },
     );
+  }
+
+  /// 技能按钮的「锁」原因：返回 null 表示可发动。
+  String? _skillLockReason(SkillModel sk) {
+    if (!sk.isManual) return null; // 被动/锁定技不挂锁（常驻生效）
+    if (!sk.usable) {
+      return sk.hasCounter ? '本阶段次数已用完' : '当前不可发动';
+    }
+    switch (sk.name) {
+      case '据守':
+        if (_myFlipped) return '武将牌背面朝上';
+        break;
+      case '解围':
+        if (_myArmor < 1) return '护甲不足（需 ≥1）';
+        break;
+      case '行殇':
+        if (_songCount < 2) return '「颂」不足（需 ≥2）';
+        break;
+      case '放逐':
+        if (!_skills.any((s) => s.name == '行殇')) return '已失去【行殇】';
+        if (_songCount < 2) return '「颂」不足（需 ≥2）';
+        break;
+      default:
+        break;
+    }
+    return null;
+  }
+
+  /// 当前「颂」标记数量（谋曹丕）。
+  int get _songCount {
+    for (final m in _myMarks) {
+      if (m.name == '颂') return int.tryParse(m.count) ?? 0;
+    }
+    return 0;
   }
 
   Widget _guoSeChip() {
@@ -670,6 +734,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
     final bool has = name != '无' && name.isNotEmpty;
     final bool picking = _activeSkill == '据守';
     final bool picked = _juShouEquips.contains(eqKey);
+    final bool abolished = _abolishedSlots.contains(eqKey);
     return Tooltip(
       message: has ? '$label：$name' : '$label：未装备',
       child: GestureDetector(
@@ -696,10 +761,12 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
           ),
           borderRadius: BorderRadius.circular(6),
           border: Border.all(
-              color: picked
+              color: abolished
                   ? const Color(0xFFFF5252)
-                  : (has ? const Color(0xFFFFD54F) : const Color(0x33FFD9A0)),
-              width: picked ? 2.0 : (has ? 1.1 : 0.8)),
+                  : (picked
+                      ? const Color(0xFFFF5252)
+                      : (has ? const Color(0xFFFFD54F) : const Color(0x33FFD9A0))),
+              width: abolished ? 1.6 : (picked ? 2.0 : (has ? 1.1 : 0.8))),
         ),
         child: Row(
           children: [
@@ -730,19 +797,49 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
               ),
             ),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
+              child: Stack(
                 children: [
-                  Text(label,
-                      style: const TextStyle(fontSize: 8, color: Color(0x99FFE0B2))),
-                  Text(has ? name : '未装备',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontSize: 10.5,
-                          color: has ? const Color(0xFFFFF3C4) : Colors.white24,
-                          fontWeight: FontWeight.bold)),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(label,
+                          style: const TextStyle(fontSize: 8, color: Color(0x99FFE0B2))),
+                      Text(has ? name : '未装备',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 10.5,
+                              color: has ? const Color(0xFFFFF3C4) : Colors.white24,
+                              fontWeight: FontWeight.bold)),
+                    ],
+                  ),
+                  // 被【放逐】废除的装备栏：红色「已废除」印章
+                  if (abolished)
+                    Positioned(
+                      right: 0,
+                      top: 0,
+                      bottom: 0,
+                      child: Center(
+                        child: Transform.rotate(
+                          angle: -0.22,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: const Color(0xCC7F1D1D),
+                              borderRadius: BorderRadius.circular(3),
+                              border: Border.all(color: const Color(0xFFFF8A80), width: 0.8),
+                            ),
+                            child: const Text('已废除',
+                                style: TextStyle(
+                                    fontSize: 7,
+                                    fontWeight: FontWeight.w900,
+                                    color: Color(0xFFFFEBEE),
+                                    height: 1.1)),
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),

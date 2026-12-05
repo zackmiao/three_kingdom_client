@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../models/hero_model.dart';
 import '../network/command.dart';
+import '../services/audio_service.dart';
 import '../network/packet.dart';
 import '../network/socket_service.dart';
 import 'components/hero_portrait.dart';
@@ -62,6 +63,8 @@ class _HeroSelectScreenState extends State<HeroSelectScreen> {
     super.initState();
     _names[widget.playerId] = widget.playerName;
     _subscription = _socket.packetStream.listen(_handlePacket);
+    // 进入选将/牌局流程：立刻停掉大厅音乐并切到对局音乐
+    AudioService.instance.playBgm('classic');
   }
 
   @override

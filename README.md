@@ -501,3 +501,15 @@ lib/
 | 攻击指示线仅限【杀】 | 只有普通/火/雷杀、【武圣】转化、【丈八蛇矛】合成且已选有效目标时才画线；锦囊、装备、据守弃牌一律不画 | iews/game/game_room_view.dart |
 | 右下区域布局 | 技能按钮改为武将卡**左侧竖排**（96 宽可滚动），主视角武将卡 illHeight: 300 占满右下、与手牌区齐高 | iews/game/game_room_panels.dart、iews/components/table_seat_card.dart |
 | 技能品阶 UI | 新增 SkillRarity（7 阶，含七彩流光边框与微光）与 SkillRarityTable（图鉴静态品阶表）；技能按钮按品阶描边/发光/右上角角标，技能总览弹窗与武将图鉴在技能名旁显示 [传说] 等标签 | models/skill_rarity.dart、heroes/skill_rarity_table.dart、iews/game/game_room_panels.dart、iews/hero_book_screen.dart |
+
+## 本轮：技能锁标 / 古风选项面板 / 真实掉血音效 / 谋曹丕界面
+
+| 项目 | 说明 |
+| --- | --- |
+| 技能「禁用锁」 | 主动技不可发动时按钮压暗并在右下角挂金色小锁（`Icons.lock`），点击只提示原因：次数用完、背面朝上（据守）、护甲不足（解围）、「颂」不足（行殇/放逐）、已失去【行殇】 |
+| 古风选项面板 | 新增 `components/ancient_choice_overlay.dart`（暗角 + 金色技能艺术字「技能名 ▾」 + 宣纸横幅选项，不足项加锁），`ChoicePromptDialog` 改为委托它，覆盖据守②、农民阵亡二选一、谋弈等所有 `0 = / 1 =` 提示 |
+| 普杀音效 | 只有在「真实扣血」时才播：掉 1 血→`01 普杀-1`，掉 2 血→`02 普杀-2`；被【闪】躲避/免疫/【义绝】/护甲吸满一律不播 |
+| 背景音乐 | 进入选将/牌桌立即停大厅音乐并切 `01 经典`（`HeroSelectScreen` 与 `GameRoomScreen`），离开牌桌回大厅切回 `02 大厅` |
+| 谋曹丕界面 | `lib/heroes/moucaopi/` 档案（行殇/放逐/颂威）+ 行殇消耗面板（2/3/4 颂，不足加锁）+ 放逐双列竹简面板（2/4/6/8 颂，6/8 再选子效果）+ 追思面板（`XINGSHANG_POOL`） |
+| 废除装备栏 | 解析 `|ABOLISHED:` 段，被废除的格子显示红色斜向「已废除」印章并跳过可装备状态 |
+| 品阶 | 谋曹丕：行殇/放逐 稀有、颂威 普通 |

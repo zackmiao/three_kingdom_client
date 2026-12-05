@@ -17,6 +17,7 @@ import '../network/socket_service.dart';
 import '../services/audio_service.dart';
 import '../services/user_service.dart';
 import 'components/action_prompt_bar.dart';
+import 'components/ancient_choice_overlay.dart';
 import 'components/battle_log_view.dart';
 import 'components/card_face.dart';
 import 'components/center_stage_view.dart';
@@ -219,6 +220,12 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   int _conversionOption = 0;
   /// 【据守】：本阶段被选中要弃置的装备槽（WEAPON/ARMOR/OFFENSIVE_HORSE/DEFENSIVE_HORSE）。
   final Set<String> _juShouEquips = <String>{};
+
+  /// 【行殇·追思】：等待服务端 XINGSHANG_POOL 时记住的目标 id。
+  String? _xingShangTargetId;
+
+  /// 被【放逐】废除的装备栏（WEAPON/ARMOR/OFFENSIVE_HORSE/DEFENSIVE_HORSE）。
+  final Set<String> _abolishedSlots = <String>{};
 
   /// 当前声明的转化牌名（手牌铭牌与底部提示共用）。
   String get _conversionLabel =>

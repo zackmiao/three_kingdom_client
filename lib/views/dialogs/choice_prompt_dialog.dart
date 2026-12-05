@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
 
-/// 通用的“数值选项”弹窗：从服务端提示里解析 `0 = xxx，1 = yyy` 形式的选项。
-/// 用于谋弈、反间、明策、鬼道、狭援等需要玩家做二选一/三选一的技能。
+import '../components/ancient_choice_overlay.dart';
+
+/// 通用的“数值选项”面板：从服务端提示里解析 `0 = xxx，1 = yyy` 形式的选项，
+/// 用古风悬浮面板（[AncientChoiceOverlay]）呈现，替代原来的深蓝 AlertDialog。
+/// 用于谋弈、反间、明策、鬼道、狭援、据守②、斗地主农民阵亡二选一等技能。
 class ChoicePromptDialog {
   static final RegExp _optionRegex = RegExp(r'(\d)\s*=\s*([^，,；;）)\n]+)');
+  static final RegExp _titleRegex = RegExp(r'【([^】]+)】');
 
   static List<MapEntry<String, String>> options(String prompt) {
     final list = <MapEntry<String, String>>[];
@@ -15,55 +19,39 @@ class ChoicePromptDialog {
 
   static bool matches(String prompt) => options(prompt).length >= 2;
 
+  /// 从提示里提取技能名（【据守】→ 据守），没有就用「请选择」。
+  static String titleOf(String prompt) {
+    final m = _titleRegex.firstMatch(prompt);
+    if (m != null && m.group(1)!.trim().isNotEmpty) return m.group(1)!.trim();
+    return '请选择';
+  }
+
   static void show(BuildContext context, String prompt, Function(String) onPick) {
     final opts = options(prompt);
     if (opts.length < 2) return;
-    final title = prompt.length > 40 ? '${prompt.substring(0, 40)}…' : prompt;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!context.mounted) return;
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: const Color(0xFF23242E),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          title: Row(
-            children: [
-              const Icon(Icons.help_outline, color: Colors.amberAccent, size: 20),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(title,
-                    style: const TextStyle(color: Colors.amberAccent, fontSize: 14, fontWeight: FontWeight.bold)),
-              ),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: opts
-                .map((e) => Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF343748),
-                            padding: const EdgeInsets.symmetric(vertical: 12),
-                            alignment: Alignment.centerLeft,
-                          ),
-                          onPressed: () {
-                            Navigator.of(ctx).pop();
-                            onPick(e.key);
-                          },
-                          child: Text('${e.key}. ${e.value}',
-                              style: const TextStyle(color: Colors.white, fontSize: 13)),
-                        ),
-                      ),
-                    ))
-                .toList(),
-          ),
-        ),
+      AncientChoiceOverlay.show(
+        context,
+        title: titleOf(prompt),
+        hint: '选择后将立即结算，倒计时结束按放弃处理',
+        options: [
+          for (final e in opts)
+            AncientChoiceOption(key: e.key, label: _cleanLabel(e.value)),
+        ],
+        onPick: (v) => onPick(v),
       );
     });
+  }
+
+  /// 去掉提示里的「放弃点 PASS」等尾巴，让选项文案更干净。
+  static String _cleanLabel(String raw) {
+    var s = raw.trim();
+    const cutters = ['（放弃点 PASS）', '(放弃点 PASS)', '放弃点PASS', '（放弃点PASS）', '放弃点 PASS'];
+    for (final c in cutters) {
+      s = s.replaceAll(c, '');
+    }
+    return s.trim();
   }
 }

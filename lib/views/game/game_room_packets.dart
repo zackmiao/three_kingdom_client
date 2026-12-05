@@ -48,6 +48,9 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
       case Command.SHOW_HAND:
         _handleShowHand(packet.data);
         break;
+      case Command.XINGSHANG_POOL:
+        _handleXingShangPool(packet.data);
+        break;
       case Command.SHOW_JUDGE_RESULT:
         // 判定牌：直接弹判定结果窗口（不再做「牌飞向武将」的特效）
         AudioService.instance.playSfx('judge');

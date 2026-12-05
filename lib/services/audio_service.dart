@@ -106,8 +106,8 @@ class AudioService {
 
   /// 牌种 typeKey → 卡牌音效（相对 `卡牌音效/`，列表表示随机选一条）
   static const Map<String, List<String>> _typeSfx = {
-    // 普杀-1：出【杀】时的挥刀声；普杀-2 改为「单次掉 2 点血」专用（见 game_room_state.dart）
-    'SHA': <String>['01【音效】普杀-1'],
+    // 普杀-1 / 普杀-2 都不在这里播：它们只属于「真实扣血」（见 game_room_state.dart），
+    // 出牌瞬间播放会导致「被【闪】躲开 / 被免疫」时也响。
     'THUNDER_SHA': <String>['03【音效】雷杀-1', '04【音效】雷杀-2'],
     'FIRE_SHA': <String>['05【音效】火杀-1', '06【音效】火杀-2'],
     'TAO': <String>['07【音效】加血'],

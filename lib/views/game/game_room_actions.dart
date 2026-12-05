@@ -235,6 +235,20 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
           }
           _sendResponse('JIEWEI:$target');
           return;
+        case '行殇':
+          if (target == null) {
+            _showToast('【行殇】请先选择一名存活角色');
+            return;
+          }
+          _showXingShangCost(target);
+          return;
+        case '放逐':
+          if (target == null) {
+            _showToast('【放逐】请先选择一名其他存活角色');
+            return;
+          }
+          _showFangZhuCost(target);
+          return;
         case '雷击':
           if (target == null) {
             _showToast("【雷击】请指定一名其他角色");
@@ -1209,6 +1223,183 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
   }
 
   /// 长按技能按钮：显示技能详情与当前是否可以发动。
+  /// 【行殇】消耗「颂」的古风面板（2/3/4 枚，标记不足自动加锁）。
+  void _showXingShangCost(String targetId) {
+    final song = _songCount;
+    final targetName = _playerNameById(targetId) ?? '该角色';
+    final targetMaxHp = _playerMaxHpById(targetId) ?? 9;
+    AncientChoiceOverlay.show(
+      context,
+      title: '行殇',
+      hint: '当前「颂」$song / 9 —— 为目标「$targetName」消耗标记',
+      options: [
+        AncientChoiceOption(
+          key: '2',
+          label: '令其选择：摸 3 张牌，或复原武将牌',
+          cost: '2 颂',
+          locked: song < 2,
+        ),
+        AncientChoiceOption(
+          key: '3',
+          label: '令其回复 1 点体力并 +1 体力上限，随机恢复一个被废除的装备栏',
+          cost: '3 颂',
+          locked: song < 3 || targetMaxHp > 9,
+        ),
+        AncientChoiceOption(
+          key: '4',
+          label: '追思一名已阵亡角色，获得其全部技能（之后失去【行殇】【放逐】【颂威】）',
+          cost: '4 颂',
+          locked: song < 4,
+        ),
+      ],
+      onPick: (v) {
+        if (v == '4') {
+          // 追思：记住目标，等服务端下发已阵亡角色池（XINGSHANG_POOL）
+          _xingShangTargetId = targetId;
+          _refresh(() {
+            _activeSkill = null;
+            _selectedTargetIds.clear();
+          });
+          _sendResponse('XINGSHANG:$targetId:4');
+          return;
+        }
+        _refresh(() {
+          _activeSkill = null;
+          _selectedTargetIds.clear();
+        });
+        _sendResponse('XINGSHANG:$targetId:$v');
+      },
+      onCancel: () => _refresh(() => _activeSkill = null),
+    );
+  }
+
+  /// 【放逐】消耗「颂」的双列竹简面板（2/4/6/8 枚，6/8 还需再选一项）。
+  void _showFangZhuCost(String targetId) {
+    final song = _songCount;
+    final targetName = _playerNameById(targetId) ?? '该角色';
+    AncientChoiceOverlay.show(
+      context,
+      title: '放逐',
+      twoColumn: true,
+      hint: '当前「颂」$song / 9 —— 对「$targetName」发动，直到其下回合结束',
+      options: [
+        AncientChoiceOption(
+          key: '2',
+          label: '其不能使用除基本牌以外的手牌',
+          cost: '2 颂',
+          locked: song < 2,
+        ),
+        AncientChoiceOption(
+          key: '4',
+          label: '其不可响应另一名角色使用的牌',
+          cost: '4 颂',
+          locked: song < 4,
+        ),
+        AncientChoiceOption(
+          key: '6',
+          label: '其武将技能失效，或其不能使用锦囊牌以外的手牌',
+          cost: '6 颂',
+          locked: song < 6,
+        ),
+        AncientChoiceOption(
+          key: '8',
+          label: '令其翻面，或其不能使用除装备牌以外的手牌',
+          cost: '8 颂',
+          locked: song < 8,
+        ),
+      ],
+      onPick: (v) {
+        if (v == '6' || v == '8') {
+          final isSix = v == '6';
+          AncientChoiceOverlay.show(
+            context,
+            title: '放逐',
+            hint: '消耗 ${v} 枚「颂」，请选择具体效果',
+            options: [
+              AncientChoiceOption(
+                key: '1',
+                label: isSix ? '其武将技能失效' : '令其翻面',
+                cost: '$v 颂',
+              ),
+              AncientChoiceOption(
+                key: '2',
+                label: isSix ? '其不能使用锦囊牌以外的手牌' : '其不能使用除装备牌以外的手牌',
+                cost: '$v 颂',
+              ),
+            ],
+            onPick: (sub) {
+              _refresh(() {
+                _activeSkill = null;
+                _selectedTargetIds.clear();
+              });
+              _sendResponse('FANGZHU:$targetId:$v:$sub');
+            },
+            onCancel: () => _refresh(() => _activeSkill = null),
+          );
+          return;
+        }
+        _refresh(() {
+          _activeSkill = null;
+          _selectedTargetIds.clear();
+        });
+        _sendResponse('FANGZHU:$targetId:$v');
+      },
+      onCancel: () => _refresh(() => _activeSkill = null),
+    );
+  }
+
+  /// 追思：已阵亡角色池（`playerId|玩家名|武将名;...`），选一名复制其技能。
+  void _handleXingShangPool(String data) {
+    final target = _xingShangTargetId;
+    final items = data.split(';').where((s) => s.trim().isNotEmpty).toList();
+    if (items.isEmpty) {
+      _showToast('没有可以被追思的已阵亡角色（每名角色每局仅能追思一次）');
+      _refresh(() => _xingShangTargetId = null);
+      return;
+    }
+    final options = <AncientChoiceOption>[];
+    for (final it in items) {
+      final seg = it.split('|');
+      final heroName = seg.length > 2 ? seg[2].trim() : seg.last.trim();
+      final playerName = seg.length > 1 ? seg[1].trim() : '';
+      options.add(AncientChoiceOption(
+        key: heroName,
+        label: heroName,
+        cost: playerName.isEmpty ? null : playerName,
+      ));
+    }
+    AncientChoiceOverlay.show(
+      context,
+      title: '行殇 · 追思',
+      twoColumn: true,
+      hint: '选择一名从未被追思过的已阵亡角色，获得其全部技能（不含主公技）',
+      options: options,
+      onPick: (heroName) {
+        if (target != null) _sendResponse('XINGSHANG:$target:4:$heroName');
+        _refresh(() => _xingShangTargetId = null);
+      },
+      onCancel: () => _refresh(() => _xingShangTargetId = null),
+    );
+  }
+
+  /// 按 id 找对手席位名字（含自己）。
+  String? _playerNameById(String id) {
+    if (id == widget.playerId) return _heroName.isEmpty ? '你' : _heroName;
+    for (final o in _opponents) {
+      if (o.id == id) return o.name;
+    }
+    return null;
+  }
+
+  /// 按 id 找体力上限（对手用 maxHp，自己用 _maxHp）。
+  int? _playerMaxHpById(String id) {
+    if (id == widget.playerId) return _maxHp;
+    for (final o in _opponents) {
+      if (o.id == id) return o.maxHp;
+    }
+    return null;
+  }
+
   void _showSkillDesc(SkillModel sk) {
     final typeLabel = switch (sk.type) {
       'ACTIVE' => '主动技',
