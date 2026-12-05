@@ -260,11 +260,16 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
 
   Widget _buildLeftTools() {
     Widget tool(IconData icon, String label, VoidCallback onTap, {bool active = false}) {
-      return InkWell(
+      // 用 GestureDetector 取代 InkWell：InkWell 自带 MouseRegion，
+      // 桌面端在指针设备更新周期内被销毁会触发 mouse_tracker 断言
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: Container(
-          width: 52,
-          margin: const EdgeInsets.symmetric(vertical: 4),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 52, minHeight: 44),
+          child: Container(
+            width: 52,
+            margin: const EdgeInsets.symmetric(vertical: 4),
           padding: const EdgeInsets.symmetric(vertical: 6),
           decoration: BoxDecoration(
             color: active
@@ -280,6 +285,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
             Text(label,
                 style: const TextStyle(fontSize: 9, color: Color(0xCCFFE0B2))),
           ]),
+          ),
         ),
       );
     }

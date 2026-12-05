@@ -44,18 +44,23 @@ class AncientChoiceOverlay extends StatelessWidget {
       for (var i = 0; i < options.length; i += 2) {
         rows.add(Padding(
           padding: const EdgeInsets.only(bottom: 10),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(child: _buildOption(i)),
-              const SizedBox(width: 12),
-              Expanded(
-                // 占位必须给最小尺寸并屏蔽指针命中，避免 0×0 RenderBox 被 hitTest 断言
-                child: i + 1 < options.length
-                    ? _buildOption(i + 1)
-                    : const IgnorePointer(child: SizedBox(width: 8, height: 8)),
-              ),
-            ],
+          // IntrinsicHeight 必须存在：Row 在纵向滚动容器里高度无界，
+          // 直接 CrossAxisAlignment.stretch 会把子项高度撑成 infinity，
+          // 触发「Cannot hit test a render box with no size」
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: _buildOption(i)),
+                const SizedBox(width: 12),
+                Expanded(
+                  // 占位必须给最小尺寸并屏蔽指针命中，避免 0×0 RenderBox 被 hitTest 断言
+                  child: i + 1 < options.length
+                      ? _buildOption(i + 1)
+                      : const IgnorePointer(child: SizedBox(width: 8, height: 8)),
+                ),
+              ],
+            ),
           ),
         ));
       }
@@ -67,8 +72,15 @@ class AncientChoiceOverlay extends StatelessWidget {
 
     return Stack(
       children: [
-        // 全屏极淡暗角（不遮挡牌桌纹理）
-        const Positioned.fill(child: IgnorePointer(child: _ChoiceVignette())),
+        // 全屏极淡暗角 + 点空白关闭：必须显式占满全屏且尺寸确定
+        // （0 尺寸容器会让桌面端 hitTest 直接断言失败）
+        Positioned.fill(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onCancel,
+            child: const SizedBox.expand(child: _ChoiceVignette()),
+          ),
+        ),
         Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
@@ -128,15 +140,26 @@ class AncientChoiceOverlay extends StatelessWidget {
                   if (onCancel != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
-                      child: TextButton(
-                        key: const ValueKey('ancient-choice-cancel'),
-                        onPressed: onCancel,
-                        style: TextButton.styleFrom(
-                          backgroundColor: const Color(0x33FF5252),
-                          foregroundColor: const Color(0xFFFF8A80),
+                      // 用 GestureDetector 取代 TextButton/InkWell：
+                      // InkWell 自带 MouseRegion，悬停期间销毁会与设备更新冲突
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onCancel,
+                        child: Container(
+                          key: const ValueKey('ancient-choice-cancel'),
+                          constraints: const BoxConstraints(minWidth: 96, minHeight: 36),
+                          alignment: Alignment.center,
                           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: const Color(0x33FF5252),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: const Color(0x66FF8A80)),
+                          ),
+                          child: const Text('取消',
+                              style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFFFF8A80))),
                         ),
-                        child: const Text('取消', style: TextStyle(fontWeight: FontWeight.bold)),
                       ),
                     ),
                 ],
@@ -160,9 +183,11 @@ class AncientChoiceOverlay extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: enabled ? () => onPick(o.key) : null,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 54),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: ConstrainedBox(
+        // 任何一帧排版都必须有非零尺寸，否则桌面端 hitTest 会断言
+        constraints: const BoxConstraints(minWidth: 160, minHeight: 48),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         decoration: BoxDecoration(
           gradient: LinearGradient(
             colors: gradient,
@@ -214,6 +239,7 @@ class AncientChoiceOverlay extends StatelessWidget {
               ),
           ],
         ),
+        ),
       ),
     );
   }
@@ -238,14 +264,20 @@ class AncientChoiceOverlay extends StatelessWidget {
         title: title,
         options: options,
         onPick: (k) {
-          Navigator.of(ctx).pop();
-          onPick(k);
+          // 桌面端约束：绝不能在指针事件回调里同步销毁浮层（会命中
+          // mouse_tracker 的 !_debugDuringDeviceUpdate 断言），延到本帧结束再 pop
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (ctx.mounted) Navigator.of(ctx).pop();
+            onPick(k);
+          });
         },
         onCancel: onCancel == null
             ? null
             : () {
-                Navigator.of(ctx).pop();
-                onCancel();
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                  onCancel();
+                });
               },
         hint: hint,
         twoColumn: twoColumn,

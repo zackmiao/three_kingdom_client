@@ -541,3 +541,15 @@ lib/
 | 卡顿与断言 | 0×0 占位改 IgnorePointer + 最小尺寸；攻线 CustomPaint 与中央结算台包 RepaintBoundary；浮层未激活返回裸 SizedBox.shrink |
 | 技能按钮 | 仅外部封印（放逐·封技 / 非锁定技失效）显示锁；条件不足只置灰 |
 | 报告 | 四名谋将机制详见服务端 docs/four-mou-heroes-report.md |
+## 本轮：谋曹丕面板 0×0 命中崩溃修复
+
+| 根因 | 修复 |
+| --- | --- |
+| 两列面板用 `Row(crossAxisAlignment: stretch)` 放在纵向 `SingleChildScrollView` 里，高度无界 → 子项被撑成无限高，桌面端 hitTest 报 `Cannot hit test a render box with no size` | 两列 `Row` 外包 `IntrinsicHeight`，让每行先量出真实高度再 stretch |
+| 选项外框只有 `minHeight`，缺横向下限；取消按钮是 `TextButton`（内含 InkWell/MouseRegion），悬停中被销毁会触发 `mouse_tracker.dart: '!_debugDuringDeviceUpdate'` | 选项改 `GestureDetector(behavior: opaque) → ConstrainedBox(minWidth: 160, minHeight: 48)`；取消按钮改纯 `GestureDetector` + `Container(key: ancient-choice-cancel, minWidth 96, minHeight 36)` |
+| `show()` 在指针事件回调里同步 `Navigator.pop()` 再回调业务逻辑 | `onPick`/`onCancel` 统一包进 `WidgetsBinding.instance.addPostFrameCallback`，本帧结束（设备更新完成）后才 pop |
+| 点空白关闭依赖透明 `ModalBarrier`，没有显式全屏层 | 顶层加 `Positioned.fill(GestureDetector(behavior: opaque, child: SizedBox.expand(child: _ChoiceVignette())))` 作为全屏关闭层 |
+| 左侧工具栏仍是 `InkWell`（52 宽无下限） | 改 `GestureDetector(behavior: opaque) → ConstrainedBox(minWidth: 52, minHeight: 44)` |
+
+- 新增 `test/ancient_choice_overlay_test.dart`（3 条）：两列奇数选项无 0 尺寸且不抛异常、锁住项不可点而可用项回传 key、取消按钮可命中并有非零尺寸。
+- 验证：`flutter analyze` No issues、`flutter test` **124 passed**、`flutter build windows --release` **22.3s**。
