@@ -209,8 +209,8 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
             });
             return;
           }
-          if (declared == 'SHAN') {
-            _showToast('【龙胆】把【杀】当【闪】只能在需要打出【闪】时使用');
+          if (declared == 'SHAN' || declared == 'TAO' || declared == 'JIU') {
+            _showToast('【龙胆】把牌当【${declared == 'SHAN' ? '闪' : (declared == 'TAO' ? '桃' : '酒')}】只能在需要打出时使用');
             return;
           }
           if (target == null) {
