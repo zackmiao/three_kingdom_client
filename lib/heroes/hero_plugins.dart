@@ -5,6 +5,7 @@ import 'moucaoren/moucaoren_plugin.dart';
 import 'moucaopi/moucaopi_plugin.dart';
 import 'mouyujin/mouyujin_plugin.dart';
 import 'mouzhangfei/mouzhangfei_plugin.dart';
+import 'mouzhaoyun/mouzhaoyun_plugin.dart';
 import 'simazhao/simazhao_plugin.dart';
 import 'zhouchu/zhouchu_plugin.dart';
 
@@ -31,6 +32,7 @@ class HeroPlugins {
       mouCaoPiPlugin,
       mouGuanYuPlugin,
     mouCaoRenPlugin,
+      mouZhaoYunPlugin,
     ]) {
       _registry[p.name] = p;
     }

@@ -14,6 +14,8 @@ class SkillRarityTable {
     '谋关羽': {'武圣': SkillRarity.rare, '义绝': SkillRarity.common},
     '谋曹仁': {'据守': SkillRarity.rare, '解围': SkillRarity.rare},
     '谋曹丕': {'行殇': SkillRarity.rare, '放逐': SkillRarity.rare, '颂威': SkillRarity.common},
+  '谋张飞': {'咆哮': SkillRarity.rare, '协击': SkillRarity.common},
+  '谋赵云': {'龙胆': SkillRarity.rare, '积著': SkillRarity.common},
     '司马昭': {
       '镇主': SkillRarity.legendary,
       '昭然': SkillRarity.epic,

@@ -18,6 +18,14 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       }
       return '选择 1 名角色，作为【$_conversionLabel】的目标';
     }
+    if (_activeSkill == '龙胆') {
+      if (_selectedIndices.isEmpty) {
+        return _isResponding
+            ? '你可发动龙胆，消耗 1 点蓄力将 1 张手牌当【$_conversionLabel】打出（已蓄力 $_chargeCount/3）'
+            : '你可发动龙胆，消耗 1 点蓄力将 1 张手牌当【$_conversionLabel】使用（已蓄力 $_chargeCount/3）';
+      }
+      return '选择 1 名角色，作为【$_conversionLabel】的目标';
+    }
     if (_activeSkill == '据守') {
       final n = _selectedIndices.length + _juShouEquips.length;
       return '【据守】请选择 0 ~ 2 张手牌或装备牌弃置并翻面（已选 $n / 2 张）';
@@ -160,6 +168,53 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
           // 转化出【杀】与普通出【杀】共用同一条攻击指示线：立刻从自己武将卡指向目标
           _flashConvertBeam(target, declaredSha);
           // 结算后立刻退出转化模式，避免再次弹出武圣浮层
+          _refresh(() {
+            _activeSkill = null;
+            _selectedIndices.clear();
+            _selectedTargetIds.clear();
+            _conversionOption = 0;
+          });
+          return;
+        case '龙胆':
+          if (list.isEmpty) {
+            _showToast("【龙胆】请选择一张要转化的手牌");
+            return;
+          }
+          final longDanCard = _handCards.firstWhere(
+            (c) => c.index == list.first,
+            orElse: () => _handCards.first,
+          );
+          // 0=殺 1=閃（常规）；强化后 0=殺 1=雷殺 2=火殺 3=閃 4=桃 5=酒
+          const labels = <String>['SHA', 'SHAN'];
+          const upgradedLabels = <String>[
+            'SHA', 'THUNDER_SHA', 'FIRE_SHA', 'SHAN', 'TAO', 'JIU'
+          ];
+          final pool = _longDanUpgraded ? upgradedLabels : labels;
+          final declared =
+              pool[_conversionOption.clamp(0, pool.length - 1)];
+          if (_isResponding) {
+            // 响应需要【闪】的场合：杀→闪
+            _sendResponse(
+                'CONVERT:LONGDAN:${longDanCard.cardId}:$declared:');
+            _refresh(() {
+              _activeSkill = null;
+              _selectedIndices.clear();
+              _selectedTargetIds.clear();
+              _conversionOption = 0;
+            });
+            return;
+          }
+          if (declared == 'SHAN') {
+            _showToast('【龙胆】把【杀】当【闪】只能在需要打出【闪】时使用');
+            return;
+          }
+          if (target == null) {
+            _showToast('【龙胆】请指定一名目标');
+            return;
+          }
+          _sendResponse(
+              'LONGDAN:${longDanCard.cardId}:$declared:$target');
+          _flashConvertBeam(target, declared);
           _refresh(() {
             _activeSkill = null;
             _selectedIndices.clear();

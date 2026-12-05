@@ -228,8 +228,33 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   final Set<String> _abolishedSlots = <String>{};
 
   /// 当前声明的转化牌名（手牌铭牌与底部提示共用）。
+  /// 【武圣】只能声明 殺/雷殺/火殺；【龙胆】常规为 殺/閃，积著强化后为任意基本牌。
+  bool get _isConverting => _activeSkill == '武圣' || _activeSkill == '龙胆';
+
+  /// 【积著】协力成功期间【龙胆】升级为「基本牌→任意基本牌」。
+  bool get _longDanUpgraded =>
+      _myMarks.any((m) => m.name.contains('龙胆强化'));
+
+  List<String> get _conversionOptions {
+    if (_activeSkill != '龙胆') return const <String>['殺', '雷殺', '火殺'];
+    return _longDanUpgraded
+        ? const <String>['殺', '雷殺', '火殺', '閃', '桃', '酒']
+        : const <String>['殺', '閃'];
+  }
+
   String get _conversionLabel =>
-      const <String>['殺', '雷殺', '火殺'][_conversionOption.clamp(0, 2)];
+      _conversionOptions[_conversionOption.clamp(0, _conversionOptions.length - 1)];
+
+  /// 通用【蓄力点】当前点数（从「蓄力 1/3」标记里读）。
+  int get _chargeCount {
+    for (final m in _myMarks) {
+      if (m.name.contains('蓄力')) {
+        final first = m.count.split('/').first.trim();
+        return int.tryParse(first) ?? 0;
+      }
+    }
+    return 0;
+  }
   String? _skillParam;  // 技能额外参数（清正的花色、颂的标记数）
   /// 【成务】指定消耗武将牌上的哪一张扣置牌（cardId，为空则由服务端取第一张）
   int? _chengWuCardId;
@@ -394,15 +419,15 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
             // 特效层
             ..._buildEffects(),
             // 技能转化浮层（通用组件 SkillConversionOverlay）：无极淡上下暗角 + 悬浮排版
-            if (_activeSkill == '武圣' && _selectedIndices.isEmpty)
+            if (_isConverting && _selectedIndices.isEmpty)
               const Positioned.fill(child: ConversionVignette()),
-            if (_activeSkill == '武圣')
+            if (_isConverting)
               Positioned.fill(
                 child: Align(
                   alignment: const Alignment(0, -0.34),
                   child: SkillConversionOverlay(
                     title: _activeSkill!,
-                    options: const <String>['殺', '雷殺', '火殺'],
+                    options: _conversionOptions,
                     selectedIndex: _conversionOption,
                     collapsed: _selectedIndices.isNotEmpty,
                     onSelect: (i) => _refresh(() => _conversionOption = i),

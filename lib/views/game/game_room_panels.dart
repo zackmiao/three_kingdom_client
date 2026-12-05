@@ -697,6 +697,15 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
         if (!_skills.any((s) => s.name == '行殇')) return '已失去【行殇】';
         if (_songCount < 2) return '「颂」不足（需 ≥2）';
         break;
+      case '龙胆':
+        if (_chargeCount < 1) return '蓄力点不足（需 ≥1）';
+        break;
+      case '协击':
+      case '积著':
+        if (_myMarks.any((m) => m.name.startsWith('协力'))) {
+          return '本回合已处于协力状态';
+        }
+        break;
       default:
         break;
     }
