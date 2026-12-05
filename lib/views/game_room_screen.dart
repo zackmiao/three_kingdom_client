@@ -237,9 +237,17 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
 
   List<String> get _conversionOptions {
     if (_activeSkill != '龙胆') return const <String>['殺', '雷殺', '火殺'];
-    return _longDanUpgraded
-        ? const <String>['殺', '雷殺', '火殺', '閃', '桃', '酒']
-        : const <String>['殺', '閃'];
+    if (_longDanUpgraded) {
+      // 积著强化：基本牌 → 任意基本牌（6 选 1）
+      return const <String>['殺', '雷殺', '火殺', '閃', '桃', '酒'];
+    }
+    // 常规：阶段一同时展示两种「能变成什么」；阶段二按已选手牌过滤
+    final String? selType = _selectedSingleTypeKey();
+    if (selType == 'SHAN') return const <String>['殺'];
+    if (selType == 'SHA' || selType == 'FIRE_SHA' || selType == 'THUNDER_SHA') {
+      return const <String>['閃'];
+    }
+    return const <String>['殺', '閃'];
   }
 
   String get _conversionLabel =>
@@ -326,6 +334,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     _subscription = _socket.packetStream.listen(_handlePacket);
     // 对局背景音乐（鏖战/经典由血量自动切换，见 _syncBgm）
     AudioService.instance.playBgm('classic');
+    // 预加载牌局常用音效：技能/按钮点击时零 IO 同步发声，避免交互卡顿
+    AudioService.instance.preloadGameplay();
     // 选将界面已销毁、牌桌已挂载：通知服务端可以开始发牌与开局询问
     _socket.sendPacket(Packet(
       command: Command.DRAFT_READY,

@@ -377,11 +377,17 @@ extension _GameRoomViewExt on _GameRoomScreenState {
         clipBehavior: Clip.none,
         children: [
           Positioned.fill(
-            child: CustomPaint(
-              painter: TargetArrowPainter(
-                fromOffset: beamFrom,
-                toOffsets: beamTo,
-                nature: _activeNature,
+            // 攻击指示线是纯绘制层：必须挡住命中测试，否则无命中区域会触发
+            // 「Cannot hit test a render box with no size」与 mouse_tracker 断言
+            child: IgnorePointer(
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  painter: TargetArrowPainter(
+                    fromOffset: beamFrom,
+                    toOffsets: beamTo,
+                    nature: _activeNature,
+                  ),
+                ),
               ),
             ),
           ),
@@ -438,7 +444,8 @@ extension _GameRoomViewExt on _GameRoomScreenState {
                         children: [
                           KeyedSubtree(
                             key: _centerKey,
-                            child: CenterStageView(cards: [
+                            child: RepaintBoundary(
+                              child: CenterStageView(cards: [
                               ..._shownCards,
                               // 【火攻】目标亮出的那张牌：并排展示在火攻牌右侧，带水印
                               if (_huoGongShown != null)
@@ -450,8 +457,9 @@ extension _GameRoomViewExt on _GameRoomScreenState {
                                   watermark:
                                       '「${_huoGongShown!['owner'] ?? '目标'}」火攻展示',
                                 ),
-                            ]),
-                          ),
+                              ]),
+                              ),
+                            ),
                           if (_dodgedStamp) _buildDodgeStamp(),
                           if (_wuxieStampVisible) _buildWuxieStamp(),
                         ],

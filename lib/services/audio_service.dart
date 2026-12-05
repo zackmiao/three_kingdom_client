@@ -258,6 +258,56 @@ class AudioService {
     }
   }
 
+  /// 进入牌局时预加载固定音效到本地缓存，之后点击按钮可零 IO 同步触发。
+  Future<void> preloadGameplay() async {
+    if (!_enabled) return;
+    await init();
+    const preload = <String>[
+      '卡牌音效/01【音效】普杀-1.mp3',
+      '卡牌音效/02【音效】普杀-2.mp3',
+      '卡牌音效/03【音效】雷杀-1.mp3',
+      '卡牌音效/04【音效】雷杀-2.mp3',
+      '卡牌音效/05【音效】火杀-1.mp3',
+      '卡牌音效/06【音效】火杀-2.mp3',
+      '卡牌音效/07【音效】加血.mp3',
+      '卡牌音效/08【音效】自残.mp3',
+      '卡牌音效/09【音效】闪电.mp3',
+      '卡牌音效/10【音效】装备.mp3',
+      '卡牌音效/其他/11【音效】盾破-1.mp3',
+      '卡牌音效/其他/13【音效】雷盾-1.mp3',
+      '卡牌音效/其他/15【音效】火盾-1.mp3',
+      '文字播报/01一破·卧龙出山.mp3',
+      '文字播报/02双连·一战成名.mp3',
+      '文字播报/03三连·举世皆惊.mp3',
+    ];
+    for (final rel in preload) {
+      final fileName = _handleFileNames.putIfAbsent(
+          rel, () => 'h${_handleFileNames.length}.mp3');
+      await _ensureAsset('$_handleDir/$rel', fileName);
+    }
+  }
+
+  /// 已有缓存路径时零 IO 同步播放（返回 false 表示未缓存，调用方再走异步路径）。
+  bool _playCached(String relPath, double effective, bool loop) {
+    final path = _paths['$_handleDir/$relPath'];
+    if (path == null || _mci == null || !_ready) return false;
+    if (!File(path).existsSync()) return false;
+    final alias = 'tk${_aliasSeq++}';
+    if (_mciSend('open "$path" type mpegvideo alias $alias') != 0) return false;
+    _mciSend('setaudio $alias volume to ${(effective.clamp(0.0, 1.0) * 1000).round()}');
+    if (_mciSend('play $alias${loop ? ' repeat' : ''}') != 0) {
+      _mciSend('close $alias');
+      return false;
+    }
+    if (loop) return true;
+    final lengthMs = int.tryParse(_mciQuery('status $alias length')) ?? 0;
+    final waitMs = lengthMs > 200 ? lengthMs + 200 : 4000;
+    Future<void>.delayed(Duration(milliseconds: waitMs), () {
+      _mciSend('close $alias');
+    });
+    return true;
+  }
+
   /// 播放 `assets/audio/handle` 下的 mp3。
   /// [relPath] 形如 `卡牌音效/01【音效】普杀-1.mp3`。
   Future<void> playHandle(String relPath,
@@ -270,24 +320,26 @@ class AudioService {
     final effective = volume * settings.sfxVolume;
     if (effective < 0.06) return;
 
+    // 已预加载 → 同步立即播放，避免点击交互被 IO/异步调度拖慢
+    if (!_paths.containsKey('$_handleDir/$relPath')) {
+      await preloadOne(relPath);
+    }
+    if (_playCached(relPath, effective, loop)) return;
+
     final fileName = _handleFileNames.putIfAbsent(
         relPath, () => 'h${_handleFileNames.length}.mp3');
     final path = await _ensureAsset('$_handleDir/$relPath', fileName);
     if (path == null) return;
+    if (_playCached(relPath, effective, loop)) return;
+  }
 
-    final alias = 'tk${_aliasSeq++}';
-    if (_mciSend('open "$path" type mpegvideo alias $alias') != 0) return;
-    _mciSend('setaudio $alias volume to ${(effective.clamp(0.0, 1.0) * 1000).round()}');
-    if (_mciSend('play $alias${loop ? ' repeat' : ''}') != 0) {
-      _mciSend('close $alias');
-      return;
-    }
-    if (loop) return; // 由 stopBgm / 页面切走时关闭
-    final lengthMs = int.tryParse(_mciQuery('status $alias length')) ?? 0;
-    final waitMs = lengthMs > 200 ? lengthMs + 200 : 4000;
-    Future<void>.delayed(Duration(milliseconds: waitMs), () {
-      _mciSend('close $alias');
-    });
+  /// 预加载单个素材（供 playHandle 在缺缓存时补齐）。
+  Future<void> preloadOne(String relPath) async {
+    if (!_enabled) return;
+    await init();
+    final fileName = _handleFileNames.putIfAbsent(
+        relPath, () => 'h${_handleFileNames.length}.mp3');
+    await _ensureAsset('$_handleDir/$relPath', fileName);
   }
 
   String _pick(List<String> list) => list[_random.nextInt(list.length)];

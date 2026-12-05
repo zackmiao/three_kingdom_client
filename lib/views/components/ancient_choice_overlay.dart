@@ -50,7 +50,10 @@ class AncientChoiceOverlay extends StatelessWidget {
               Expanded(child: _buildOption(i)),
               const SizedBox(width: 12),
               Expanded(
-                child: i + 1 < options.length ? _buildOption(i + 1) : const SizedBox.shrink(),
+                // 占位必须给最小尺寸并屏蔽指针命中，避免 0×0 RenderBox 被 hitTest 断言
+                child: i + 1 < options.length
+                    ? _buildOption(i + 1)
+                    : const IgnorePointer(child: SizedBox(width: 8, height: 8)),
               ),
             ],
           ),

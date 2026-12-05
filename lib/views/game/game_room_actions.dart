@@ -1293,6 +1293,15 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
 
     // 选了主动技以后可以用任意牌当技能消耗（或由技能做转化），不做置暗
     if (_activeSkill != null) {
+      // 【龙胆】只亮可转化的基本牌：常规 杀/闪，积著强化后 杀/闪/桃/酒
+      if (_activeSkill == '龙胆' && !_isResponding) {
+        const basic = {'SHA', 'FIRE_SHA', 'THUNDER_SHA', 'SHAN', 'TAO', 'JIU'};
+        if (_longDanUpgraded) return basic.contains(card.typeKey);
+        return card.typeKey == 'SHA' ||
+            card.typeKey == 'FIRE_SHA' ||
+            card.typeKey == 'THUNDER_SHA' ||
+            card.typeKey == 'SHAN';
+      }
       if (_isResponding) {
         if (prompt != null && prompt.contains('【闪】') && !prompt.contains('视为【杀】')) {
           // 武圣/龙胆/倾国 之类可以把某些牌当闪用

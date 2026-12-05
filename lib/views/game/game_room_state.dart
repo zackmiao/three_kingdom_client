@@ -180,13 +180,13 @@ extension _GameRoomStateExt on _GameRoomScreenState {
         if (mounted) _refresh(() => _dodgedStamp = false);
       });
     }
-    // 义绝：触发时给被保护的角色套一圈蓝色光效并飘「已免疫」，同时刷新谋关羽的义绝记录
+    // 义绝：触发时给被保护的角色套一圈金色护体脉冲并飘「义绝·免伤」，同时刷新谋关羽的义绝记录
     if (log.contains('义绝') && log.contains('防止')) {
       final m = RegExp(r'防止了\s*(\S+?)\s*即将进入濒死').firstMatch(log);
       final who = m != null ? m.group(1) : _playerMentioned(log);
       if (who != null && _findPlayerIdByName(who) != null) {
-        _spawnBurst(who, const Color(0xFF42A5F5));
-        _spawnSeatFloat(who, '已免疫', const Color(0xFF64B5F6));
+        _spawnBurst(who, const Color(0xFFFFD54F));
+        _spawnSeatFloat(who, '义绝·免伤', const Color(0xFFFFD54F));
         audio.playSfx('shield');
       }
     }
@@ -202,9 +202,17 @@ extension _GameRoomStateExt on _GameRoomScreenState {
       // 官方「自残」音效 + 高伤害时的播报（无双 / 癫狂屠戮）
       audio.playHurt();
       final amount = int.tryParse(dmg.group(1) ?? '0') ?? 0;
-      // 普杀音效只在「真实扣血」时播：实际掉 1 血 → 普杀-1，掉 2 血 → 普杀-2，
-      // 被【闪】躲开 / 被【仁王盾】【藤甲】免疫 / 被【义绝】防止 / 被护甲吸满（掉 0 血）都不会走到这里。
-      if (amount == 1) {
+      // 属性杀音效只在「真实扣血」时播（掉 0 血不会走到这里）：
+      //   火焰伤害 → 05/06 火杀；雷电伤害 → 03/04 雷杀；普通伤害 → 01/02 普杀。
+      if (log.contains('火焰') || log.contains('火杀') || log.contains('火攻')) {
+        audio.playHandle(
+            '卡牌音效/${amount >= 2 ? '06【音效】火杀-2' : '05【音效】火杀-1'}.mp3',
+            volume: 0.9);
+      } else if (log.contains('雷杀') || log.contains('雷电') || log.contains('雷')) {
+        audio.playHandle(
+            '卡牌音效/${amount >= 2 ? '04【音效】雷杀-2' : '03【音效】雷杀-1'}.mp3',
+            volume: 0.9);
+      } else if (amount == 1) {
         audio.playHandle('卡牌音效/01【音效】普杀-1.mp3', volume: 0.9);
       } else if (amount >= 2) {
         audio.playHandle('卡牌音效/02【音效】普杀-2.mp3', volume: 0.9);

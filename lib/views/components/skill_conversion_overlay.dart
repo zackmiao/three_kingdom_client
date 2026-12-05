@@ -40,7 +40,10 @@ class SkillConversionOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (collapsed) return const SizedBox.shrink();
+    // 未激活时返回裸的 0 尺寸占位，且屏蔽 pointer，避免桌面端 hitTest 断言
+    if (collapsed) {
+      return const IgnorePointer(ignoring: true, child: SizedBox.shrink());
+    }
     return SizedBox(
       width: width,
       child: Column(
