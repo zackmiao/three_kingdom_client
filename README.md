@@ -522,3 +522,11 @@ lib/
 | 技能锁 | `_skillLockReason` 新增：龙胆蓄力 <1 上锁；协击/积著在已有协力状态时上锁 |
 | 武将插件 | `lib/heroes/mouzhangfei`、`lib/heroes/mouzhaoyun` 插件档案（技能说明、标记、按钮），并补 `skill_rarity_table`（咆哮/龙胆 稀有，协击/积著 普通） |
 | 状态标记 | 通用 `蓄力 1/3`、`协力·任务`、`协力成功`、`非锁定技失效` 均以 `PlayerMarkBadge` 长条展示，可点开详情 |
+### 本轮：技能按钮封印语义 / 纯选目标 / 桌面断言修复
+
+| 问题 | 修复 |
+| --- | --- |
+| `mouse_tracker` 断言崩溃 | 新增 `_deferSkillAction`：所有技能按钮 onTap（含丈八）与判定面板回调统一经 `addPostFrameCallback` 执行，避免鼠标悬停退出与 setState 同帧冲突 |
+| 锁 vs 置灰 | 新增 `_skillSealedReason`（只认 `非锁定技失效` / `放逐·封技` 标记）→ 才显示锁；`_skillConditionReason`（次数用完/背面朝上/护甲或颂不足）只压暗，不挂锁 |
+| 纯选目标技能 | `pureTargetSkills = {解围, 行殇, 放逐}`：点技能后不进手牌选牌（`_isCardPlayableNow` 直接 false），场上合法目标浮现宝剑，点目标即发 `JIEWEI` / 弹行殇·放逐消耗面板；自己的卡也支持【行殇】选自己 |
+| 龙胆/积著 | 技能锁条件改为「蓄力 <1」「已有协力」时只置灰；准备阶段【积著】询问按 `【选择目标】` 前缀进入目标选择态 |

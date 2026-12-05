@@ -442,15 +442,41 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                             _turnPlayerId == widget.playerId ? _currentPhaseName : null,
                         isSelectedAsTarget:
                             _selectedTargetIds.contains(widget.playerId),
-                        // 合法可选目标（如【火攻】对自己、【铁索连环】含自己）显示跳动宝剑
-                        showTargetSword: isTargetSelecting &&
-                            _selectedSingleTypeKey() != null &&
-                            _selfTargetBlockReason(_selectedSingleTypeKey()!) == null,
-                        isOutOfRange: isTargetSelecting &&
-                            _selectedSingleTypeKey() != null &&
-                            _selfTargetBlockReason(_selectedSingleTypeKey()!) != null,
+                        // 合法可选目标（如【火攻】对自己、【铁索连环】含自己）显示跳动宝剑；
+                        // 纯选目标技能里【行殇】也可以选自己
+                        showTargetSword: (_isPureSkillTargetMode &&
+                                pureSkillTargetBlock(_activeSkill!,
+                                        isMe: true,
+                                        alive: !_isDead,
+                                        handCount: _handCards.length) ==
+                                    null) ||
+                            (isTargetSelecting &&
+                                _selectedSingleTypeKey() != null &&
+                                _selfTargetBlockReason(_selectedSingleTypeKey()!) == null),
+                        isOutOfRange: (_isPureSkillTargetMode &&
+                                pureSkillTargetBlock(_activeSkill!,
+                                        isMe: true,
+                                        alive: !_isDead,
+                                        handCount: _handCards.length) !=
+                                    null) ||
+                            (isTargetSelecting &&
+                                _selectedSingleTypeKey() != null &&
+                                _selfTargetBlockReason(_selectedSingleTypeKey()!) != null),
                         // 【铁索连环】可以选自己（1~2 名，可含使用者）；【火攻】也可以对自己使用
                         onTap: () {
+                          // 纯选目标技能（行殇可对自己）
+                          if (_isPureSkillTargetMode) {
+                            final String? reason = pureSkillTargetBlock(_activeSkill!,
+                                isMe: true,
+                                alive: !_isDead,
+                                handCount: _handCards.length);
+                            if (reason != null) {
+                              _flash('${widget.playerName}：$reason', Colors.orangeAccent);
+                              return;
+                            }
+                            onPureSkillTargetTap(widget.playerId);
+                            return;
+                          }
                           final String? selType = _selectedSingleTypeKey();
                           if (!isTargetSelecting || selType == null) return;
                           final String? reason = _selfTargetBlockReason(selType);
@@ -617,23 +643,27 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
       compact: compact,
       onLongPress: () {},
       onTap: () {
-        _refresh(() {
-          _isZhangBaMode = !_isZhangBaMode;
-          _isRenDeMode = false;
-          _isZhiHengMode = false;
-          _isChuHaiMode = false;
-          _activeSkill = null;
-          _selectedIndices.clear();
-          _selectedTargetIds.clear();
+        _deferSkillAction(() {
+          _refresh(() {
+            _isZhangBaMode = !_isZhangBaMode;
+            _isRenDeMode = false;
+            _isZhiHengMode = false;
+            _isChuHaiMode = false;
+            _activeSkill = null;
+            _selectedIndices.clear();
+            _selectedTargetIds.clear();
+          });
         });
       },
     );
   }
 
   Widget _skillChip(SkillModel sk, bool compact) {
-    final bool dim = !sk.isManual || !sk.usable;
     final bool active = _activeSkill == sk.name;
-    final String? lockReason = _skillLockReason(sk);
+    // 「锁」只在技能被外部效果封印时出现；条件不满足（次数用完/背面朝上/护甲或颂不足…）只置灰
+    final String? lockReason = _skillSealedReason(sk);
+    final String? condReason = _skillConditionReason(sk);
+    final bool dim = !sk.isManual || !sk.usable || lockReason != null || condReason != null;
     final String badge = !sk.isManual
         ? (sk.hasCounter ? '${sk.remain}/${sk.cap}' : '被动')
         : (!sk.usable
@@ -648,7 +678,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
       lockReason: lockReason,
       gradient: !sk.isManual
           ? const [Color(0xFF3A3A3A), Color(0xFF232323)]
-          : (!sk.usable
+          : (!sk.usable || lockReason != null || condReason != null
               ? const [Color(0xFF3E3E3E), Color(0xFF1F1F1F)]
               : active
                   ? const [Color(0xFFFFB300), Color(0xFFE65100)]
@@ -661,25 +691,39 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
       compact: compact,
       onLongPress: () => _showSkillDesc(sk),
       onTap: () {
-        // 被动/锁定技不可发动，点一下只看完整描述
-        if (!sk.isManual) {
-          _showSkillDesc(sk);
-          return;
-        }
-        // 条件不满足（次数用完 / 背面朝上 / 护甲不足 / 颂不足…）：按钮带锁，点了只提示原因
-        if (lockReason != null) {
-          _showToast('【${sk.name}】暂不可发动：$lockReason');
-          return;
-        }
-        if (!sk.usable) return;
-        _onSkillTap(sk.name);
+        // 统一切到下一帧执行：避免鼠标悬停回调与 setState 落在同一帧设备更新周期
+        _deferSkillAction(() {
+          // 被动/锁定技不可发动，点一下只看完整描述
+          if (!sk.isManual) {
+            _showSkillDesc(sk);
+            return;
+          }
+          if (lockReason != null) {
+            _showToast('【${sk.name}】已被封印：$lockReason');
+            return;
+          }
+          if (condReason != null) {
+            _showToast('【${sk.name}】暂不可发动：$condReason');
+            return;
+          }
+          if (!sk.usable) return;
+          _onSkillTap(sk.name);
+        });
       },
     );
   }
 
-  /// 技能按钮的「锁」原因：返回 null 表示可发动。
-  String? _skillLockReason(SkillModel sk) {
-    if (!sk.isManual) return null; // 被动/锁定技不挂锁（常驻生效）
+  /// 技能是否被外部效果封印（【放逐·封技】/【咆哮·非锁定技失效】）。
+  String? _skillSealedReason(SkillModel sk) {
+    if (!sk.isManual) return null;
+    final bool sealed = _myMarks.any(
+        (m) => m.name.contains('非锁定技失效') || m.name.contains('放逐·封技'));
+    return sealed ? '非锁定技失效' : null;
+  }
+
+  /// 技能「条件不满足」的原因（只置灰压暗，不挂锁）：返回 null 表示条件满足。
+  String? _skillConditionReason(SkillModel sk) {
+    if (!sk.isManual) return null; // 被动/锁定技常驻生效
     if (!sk.usable) {
       return sk.hasCounter ? '本阶段次数已用完' : '当前不可发动';
     }

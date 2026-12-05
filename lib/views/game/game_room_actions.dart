@@ -650,6 +650,72 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
   }
 
 
+  /// 点击技能按钮：统一切到下一帧执行，避免鼠标悬停回调与 setState 在同一帧设备更新周期内冲突
+  /// （Flutter Windows 桌面端 mouse_tracker 的 !_debugDuringDeviceUpdate 断言）。
+  void _deferSkillAction(VoidCallback action) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      action();
+    });
+  }
+
+  /// 「纯选目标」技能：点击后不需要选手牌，直接点亮场上合法目标。
+  static const Set<String> pureTargetSkills = <String>{'解围', '行殇', '放逐'};
+
+  bool get _isPureSkillTargetMode =>
+      _activeSkill != null && pureTargetSkills.contains(_activeSkill);
+
+  /// 纯选目标技能的合法目标判定（客户端预校验，服务端二次校验）。
+  String? pureSkillTargetBlock(
+    String skill, {
+    required bool isMe,
+    required bool alive,
+    required int handCount,
+  }) {
+    if (!alive) return '该角色已阵亡';
+    switch (skill) {
+      case '解围':
+        if (isMe) return '【解围】只能对其他角色发动';
+        if (_myArmor < 1) return '护甲不足（需 ≥1）';
+        if (handCount < 1) return '目标没有手牌';
+        return null;
+      case '行殇':
+        if (_songCount < 2) return '「颂」不足（需 ≥2）';
+        return null;
+      case '放逐':
+        if (isMe) return '【放逐】只能对其他角色发动';
+        if (_songCount < 2) return '「颂」不足（需 ≥2）';
+        return null;
+      default:
+        return null;
+    }
+  }
+
+  /// 点击目标武将卡 → 直接发动纯选目标技能（无需底部【确定】）。
+  void onPureSkillTargetTap(String targetId) {
+    final String? skill = _activeSkill;
+    if (skill == null || !pureTargetSkills.contains(skill)) return;
+    _refresh(() {
+      _activeSkill = null;
+      _selectedIndices.clear();
+      _selectedTargetIds.clear();
+    });
+    switch (skill) {
+      case '解围':
+        _sendResponse('JIEWEI:$targetId');
+        break;
+      case '行殇':
+        _refresh(() => _xingShangTargetId = targetId);
+        _showXingShangCost(targetId);
+        break;
+      case '放逐':
+        _showFangZhuCost(targetId);
+        break;
+      default:
+        break;
+    }
+  }
+
   void _onSkillTap(String name) {
     if (name == '扬威') {
       _sendResponse('YANGWEI');
@@ -673,6 +739,20 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     }
     if (name == '成务') {
       _pickChengWuType();
+      return;
+    }
+    // 纯选目标技能：不进入手牌选牌，直接点亮场上合法目标
+    if (pureTargetSkills.contains(name)) {
+      _refresh(() {
+        _activeSkill = _activeSkill == name ? null : name;
+        _conversionOption = 0;
+        _selectedIndices.clear();
+        _selectedTargetIds.clear();
+        _isZhangBaMode = false;
+        _isRenDeMode = false;
+        _isZhiHengMode = false;
+        _isChuHaiMode = false;
+      });
       return;
     }
     _refresh(() {
@@ -1194,6 +1274,8 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
 
   /// 判断这张牌现在能不能用：不能用的一律置暗（响应阶段看能不能响应，出牌阶段看次数/条件）。
   bool _isCardPlayableNow(CardModel card) {
+    // 纯选目标技能（解围/行殇/放逐）：只需点目标武将卡，手牌一律不可选
+    if (_isPureSkillTargetMode) return false;
     // 【无懈可击】并发询问：只有【无懈可击】亮起可选，其余手牌压暗禁点
     if (_wuxieAskId != null) {
       return card.typeKey.toUpperCase() == 'WU_XIE_KE_JI';

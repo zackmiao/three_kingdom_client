@@ -285,11 +285,18 @@ extension _GameRoomViewExt on _GameRoomScreenState {
                   ))
             : null;
         final bool selectable = isTargetSelecting && selType != null && blockReason == null;
+        // 纯选目标技能（解围/行殇/放逐）：点技能后直接点亮合法目标
+        final String? pureSkill = _isPureSkillTargetMode ? _activeSkill : null;
+        final String? pureBlock = pureSkill == null
+            ? null
+            : pureSkillTargetBlock(pureSkill, isMe: false, alive: o.alive, handCount: o.handCount);
+        final bool pureSelectable = pureSkill != null && pureBlock == null;
         return TableSeatCard(
           cardKey: ValueKey(o.id),
           id: o.id,
-          isOutOfRange: isTargetSelecting && blockReason != null,
-          showTargetSword: selectable,
+          isOutOfRange: (isTargetSelecting && blockReason != null) ||
+              (pureSkill != null && pureBlock != null),
+          showTargetSword: selectable || pureSelectable,
           isHitFlash: _hitSeats.contains(o.id),
           isDying: o.dying,
           isWaitingResponse: _waitingSeatId == o.id,
@@ -327,6 +334,15 @@ extension _GameRoomViewExt on _GameRoomScreenState {
           isTargetSelectionMode: isTargetSelecting,
           onCardDropped: (card, targetId) => _onCardDroppedToTarget(card, targetId),
           onTap: () {
+            // 纯选目标技能：点目标即发动
+            if (pureSkill != null) {
+              if (pureBlock != null) {
+                _flash('${o.name}：$pureBlock', Colors.orangeAccent);
+                return;
+              }
+              onPureSkillTargetTap(o.id);
+              return;
+            }
             // 客户端目标合法性预校验（与服务端 CardPlayDispatcher 保持一致）
             if (selType != null && blockReason != null) {
               _flash('${o.name}：$blockReason', Colors.orangeAccent);
