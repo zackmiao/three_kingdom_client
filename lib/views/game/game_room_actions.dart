@@ -1302,6 +1302,17 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     );
   }
 
+  /// 烈弓③：谋黄忠发动烈弓后，目标身上挂着「烈弓封锁」标记（说明里列出被封锁的花色符号），
+  /// 该花色的牌在本次【杀】结算期间不能用来响应（这里只做置灰，服务端同样拦截）。
+  bool _lieGongBlockedSuit(CardModel card) {
+    final String sym = card.suitSymbol;
+    if (sym.isEmpty) return false;
+    for (final m in _myMarks) {
+      if (m.name == '烈弓封锁' && m.desc.contains(sym)) return true;
+    }
+    return false;
+  }
+
   /// 判断这张牌现在能不能用：不能用的一律置暗（响应阶段看能不能响应，出牌阶段看次数/条件）。
   bool _isCardPlayableNow(CardModel card) {
     // 纯选目标技能（解围/行殇/放逐）：只需点目标武将卡，手牌一律不可选
@@ -1316,6 +1327,13 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     }
     // 弃牌阶段：所有手牌都能选（不要再把牌置暗）
     if (_isDiscardPhase) return true;
+    // 烈弓③：被封锁花色的牌不能用来响应【杀】（含【闪】与各类转化响应）
+    if (_isResponding &&
+        _askPrompt != null &&
+        (_askPrompt!.contains('【闪】') || _promptAsksSha(_askPrompt!)) &&
+        _lieGongBlockedSuit(card)) {
+      return false;
+    }
     final prompt = _askPrompt;
     final bool isSha = card.typeKey == 'SHA' ||
         card.typeKey == 'FIRE_SHA' ||
@@ -1417,14 +1435,42 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     return m == null ? 99 : (int.tryParse(m.group(1)!) ?? 99);
   }
 
+  /// 牌桌内的古风选项面板：以牌桌 Stack 顶层叠加层呈现，
+  /// 不新建路由、不做过渡动画，点击技能即同一帧出现（零延迟瞬开）。
+  /// 开关只让 _choiceLayer 这一个通知器变化，牌桌底面（席位/结算台/手牌）零重建。
+  void _openChoice({
+    required String title,
+    required List<AncientChoiceOption> options,
+    required ValueChanged<String> onPick,
+    VoidCallback? onCancel,
+    String? hint,
+    bool twoColumn = false,
+  }) {
+    _choiceLayer.value = AncientChoiceOverlay.layer(
+      title: title,
+      options: options,
+      twoColumn: twoColumn,
+      hint: hint,
+      onPick: (k) {
+        _choiceLayer.value = null;
+        onPick(k);
+      },
+      onCancel: onCancel == null
+          ? null
+          : () {
+              _choiceLayer.value = null;
+              onCancel();
+            },
+    );
+  }
+
   /// 长按技能按钮：显示技能详情与当前是否可以发动。
   /// 【行殇】消耗「颂」的古风面板（2/3/4 枚，标记不足自动加锁）。
   void _showXingShangCost(String targetId) {
     final song = _songCount;
     final targetName = _playerNameById(targetId) ?? '该角色';
     final targetMaxHp = _playerMaxHpById(targetId) ?? 9;
-    AncientChoiceOverlay.show(
-      context,
+    _openChoice(
       title: '行殇',
       hint: '当前「颂」$song / 9 —— 为目标「$targetName」消耗标记',
       options: [
@@ -1472,8 +1518,7 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
   void _showFangZhuCost(String targetId) {
     final song = _songCount;
     final targetName = _playerNameById(targetId) ?? '该角色';
-    AncientChoiceOverlay.show(
-      context,
+    _openChoice(
       title: '放逐',
       twoColumn: true,
       hint: '当前「颂」$song / 9 —— 对「$targetName」发动，直到其下回合结束',
@@ -1506,8 +1551,7 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       onPick: (v) {
         if (v == '6' || v == '8') {
           final isSix = v == '6';
-          AncientChoiceOverlay.show(
-            context,
+          _openChoice(
             title: '放逐',
             hint: '消耗 ${v} 枚「颂」，请选择具体效果',
             options: [
@@ -1563,8 +1607,7 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
         cost: playerName.isEmpty ? null : playerName,
       ));
     }
-    AncientChoiceOverlay.show(
-      context,
+    _openChoice(
       title: '行殇 · 追思',
       twoColumn: true,
       hint: '选择一名从未被追思过的已阵亡角色，获得其全部技能（不含主公技）',

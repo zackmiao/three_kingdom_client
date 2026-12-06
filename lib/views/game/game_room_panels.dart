@@ -21,7 +21,10 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (_askPrompt != null || _isConverting)
-            ActionPromptBar(
+            // 只有倒计时秒数变化时重建这一个提示条，牌桌与手牌不受影响
+            ValueListenableBuilder<int>(
+              valueListenable: _secondsVN,
+              builder: (context, secs, _) => ActionPromptBar(
               prompt: _displayPrompt,
               allowZeroSelection: _activeSkill == '据守',
               exactCount: _isDiscardPhase ? _discardRequired : null,
@@ -49,7 +52,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                 );
                 _recastTieSuo(c);
               },
-              secondsLeft: _secondsLeft,
+              secondsLeft: secs,
               totalSeconds: _countdownTotal,
               isTargetOnly: _isTargetOnlyPrompt,
               hasTarget: _selectedTargetIds.isNotEmpty,
@@ -128,6 +131,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                 _sendResponse(_isConfirmAsk ? '0' : 'PASS');
               },
             ),
+            ),
           // 手牌 + 左右两侧：吃掉剩余高度（总高由外层 LayoutBuilder 按 26%~28% 分配）
           Expanded(
             child: Row(
@@ -154,6 +158,16 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                               : null,
                           conversionBadge: _isConverting && !_conversionNeedsPanel
                               ? _conversionLabel
+                              : null,
+                          // 谋黄忠【烈弓①】：无武器时手牌里的【雷杀】/【火杀】按普通【杀】结算，
+                          // 卡面中央常驻淡黄「殺」铭牌（出处：烈弓 · 谋黄忠）
+                          passiveConversionLabel:
+                              _lieGongNormalizesSha ? '殺' : null,
+                          passiveConversionSource: '烈弓 · 谋黄忠',
+                          passiveConversionTest: _lieGongNormalizesSha
+                              ? (CardModel c) =>
+                                  c.typeKey == 'FIRE_SHA' ||
+                                  c.typeKey == 'THUNDER_SHA'
                               : null,
                           // 弃牌阶段：按住横向滑动即可连续勾选，不必一张张点
                           onSlideSelect: _isDiscardPhase

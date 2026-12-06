@@ -30,8 +30,10 @@ extension _GameRoomStateExt on _GameRoomScreenState {
         timer.cancel();
         return;
       }
-      _refresh(() => _secondsLeft = _secondsLeft - 1);
-      if (_secondsLeft <= 0) {
+      // 只更新倒计时通知器：不触发整张牌桌/手牌重建
+      final int next = _secondsLeft - 1;
+      _secondsLeft = next < 0 ? 0 : next;
+      if (next <= 0) {
         timer.cancel();
         // 超时由服务端自动 PASS，这里只收起界面
         _refresh(() {

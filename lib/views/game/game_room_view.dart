@@ -137,26 +137,34 @@ extension _GameRoomViewExt on _GameRoomScreenState {
           const SizedBox(width: 5),
           const Icon(Icons.local_bar, size: 12, color: Color(0xFFFFB74D)),
         ],
-        if (_secondsLeft > 0) ...[
-          sep(),
-          SizedBox(
-            width: 18,
-            height: 18,
-            child: Stack(alignment: Alignment.center, children: [
-              CircularProgressIndicator(
-                value: _countdownTotal <= 0
-                    ? 0
-                    : (_secondsLeft / _countdownTotal).clamp(0.0, 1.0),
-                strokeWidth: 2.4,
-                backgroundColor: Colors.white12,
-                valueColor: AlwaysStoppedAnimation<Color>(
-                    _secondsLeft <= 5 ? Colors.redAccent : Colors.cyanAccent),
+        // 倒计时圆环只订阅 _secondsVN：秒数跳动不重建牌桌与手牌
+        ValueListenableBuilder<int>(
+          valueListenable: _secondsVN,
+          builder: (context, secs, _) {
+            if (secs <= 0) return const SizedBox.shrink();
+            return Row(mainAxisSize: MainAxisSize.min, children: [
+              sep(),
+              SizedBox(
+                width: 18,
+                height: 18,
+                child: Stack(alignment: Alignment.center, children: [
+                  CircularProgressIndicator(
+                    value: _countdownTotal <= 0
+                        ? 0
+                        : (secs / _countdownTotal).clamp(0.0, 1.0),
+                    strokeWidth: 2.4,
+                    backgroundColor: Colors.white12,
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                        secs <= 5 ? Colors.redAccent : Colors.cyanAccent),
+                  ),
+                  Text('$secs',
+                      style: const TextStyle(
+                          fontSize: 9, fontWeight: FontWeight.bold)),
+                ]),
               ),
-              Text('$_secondsLeft',
-                  style: const TextStyle(fontSize: 9, fontWeight: FontWeight.bold)),
-            ]),
-          ),
-        ],
+            ]);
+          },
+        ),
         const SizedBox(width: 4),
                 sep(),
         // 背景音乐快捷开关：对局中随时一键停/启（同步 AppSettings + MCI）

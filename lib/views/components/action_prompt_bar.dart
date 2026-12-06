@@ -166,6 +166,9 @@ class ActionPromptBar extends StatelessWidget {
               canConfirm ? const Color(0xFFB8860B) : const Color(0xFF37474F),
               canConfirm ? onConfirm : null,
               highlight: canConfirm,
+              big: true,
+              minWidth: 130,
+              minHeight: 46,
             ),
             if (exactCount == null)
               _pill(
@@ -178,7 +181,7 @@ class ActionPromptBar extends StatelessWidget {
         const SizedBox(height: 6),
         // ② 古风暗金边框提示横幅（宽度自适应、最长 860，绝不横贯整屏）
         Container(
-          constraints: const BoxConstraints(maxWidth: 860),
+          constraints: const BoxConstraints(maxWidth: 980),
           padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
           decoration: BoxDecoration(
             gradient: LinearGradient(
@@ -230,7 +233,7 @@ class ActionPromptBar extends StatelessWidget {
                       style: TextStyle(
                         color:
                             isChuHaiMode ? Colors.cyanAccent : const Color(0xFFF0DFAE),
-                        fontSize: 12.5,
+                        fontSize: 13.5,
                         fontWeight: FontWeight.w600,
                         height: 1.25,
                       ),
@@ -261,15 +264,28 @@ class ActionPromptBar extends StatelessWidget {
                 ),
               if (totalSeconds > 0)
                 Padding(
-                  padding: const EdgeInsets.only(top: 5),
+                  padding: const EdgeInsets.only(top: 6),
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(3),
-                    child: LinearProgressIndicator(
-                      value: barRatio,
-                      minHeight: 3,
-                      backgroundColor: const Color(0x33FFFFFF),
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        secondsLeft <= 5 ? const Color(0xFFFF1744) : accent,
+                    borderRadius: BorderRadius.circular(4),
+                    child: Container(
+                      height: 5,
+                      color: const Color(0x33FFFFFF),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FractionallySizedBox(
+                          widthFactor: barRatio.clamp(0.0, 1.0),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.centerLeft,
+                                end: Alignment.centerRight,
+                                colors: secondsLeft <= 5
+                                    ? const [Color(0xFFFF1744), Color(0x88FF8A80)]
+                                    : const [Color(0xFFFFD54F), Color(0x99B8860B)],
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -281,36 +297,60 @@ class ActionPromptBar extends StatelessWidget {
     );
   }
 
-  /// 紧凑立体操作键（替代原来的通栏大按钮）
+  /// 立体古风操作键。[big] 时按移动版主按钮尺寸渲染（金橙渐变 / 灰铁禁用态）。
   Widget _pill(String label, Color base, VoidCallback? onTap,
-      {bool highlight = false}) {
+      {bool highlight = false,
+      bool big = false,
+      double minWidth = 0,
+      double minHeight = 0}) {
+    final bool enabled = onTap != null;
+    final List<Color> colors = big
+        ? (enabled
+            ? const [Color(0xFFFFB74D), Color(0xFFB8860B)]
+            : const [Color(0xFF4A5A62), Color(0xFF2B353A)])
+        : [
+            base.withValues(alpha: 0.95),
+            base.withValues(alpha: 0.62),
+          ];
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [base.withValues(alpha: 0.95), base.withValues(alpha: 0.62)],
+      // 注意：Container 带 alignment 时会撑满可用宽度（Wrap 里会被拉成整行），
+      // 用 IntrinsicWidth 收回到「文字 + 内边距」的自然尺寸。
+      child: IntrinsicWidth(
+        child: Container(
+          constraints: BoxConstraints(minWidth: minWidth, minHeight: minHeight),
+          alignment: Alignment.center,
+          padding: EdgeInsets.symmetric(
+              horizontal: big ? 26 : 14, vertical: big ? 10 : 7),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: colors,
+            ),
+            borderRadius: BorderRadius.circular(big ? 10 : 8),
+            border: Border.all(
+              color: highlight
+                  ? const Color(0xFFFFE082)
+                  : (big ? const Color(0x88C9A227) : const Color(0x66C9A227)),
+              width: highlight ? 1.8 : 1.0,
+            ),
+            boxShadow: const [
+              BoxShadow(
+                  color: Color(0x55000000), blurRadius: 6, offset: Offset(0, 2)),
+            ],
           ),
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: highlight ? const Color(0xFFFFD54F) : const Color(0x66C9A227),
-            width: highlight ? 1.6 : 1.0,
-          ),
-          boxShadow: const [
-            BoxShadow(
-                color: Color(0x55000000), blurRadius: 6, offset: Offset(0, 2)),
-          ],
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w700,
-            color: onTap == null ? Colors.white30 : const Color(0xFFF5E9C8),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: big ? 15 : 12,
+              fontWeight: big ? FontWeight.w900 : FontWeight.w700,
+              letterSpacing: big ? 1.2 : 0,
+              color: enabled
+                  ? const Color(0xFFF5E9C8)
+                  : (big ? Colors.white24 : Colors.white30),
+            ),
           ),
         ),
       ),

@@ -250,7 +250,34 @@ class AncientChoiceOverlay extends StatelessWidget {
     );
   }
 
-  /// 以透明路由弹出（不遮挡牌桌、不需要确认按钮）。
+  /// 牌桌安全区内的轻量叠加层：不新建路由、无过渡动画，挂到牌桌 Stack 顶部即瞬开。
+  /// 调用方（GameRoomScreen）用 `ValueNotifier<Widget?>` 承载它，开关只重建这一层，
+  /// 牌桌底面（席位/中央结算台/手牌）零重建。
+  static Widget layer({
+    required String title,
+    required List<AncientChoiceOption> options,
+    required ValueChanged<String> onPick,
+    VoidCallback? onCancel,
+    String? hint,
+    bool twoColumn = false,
+    double maxWidth = 520,
+    Key? key,
+  }) {
+    return Positioned.fill(
+      child: AncientChoiceOverlay(
+        key: key,
+        title: title,
+        options: options,
+        onPick: onPick,
+        onCancel: onCancel,
+        hint: hint,
+        twoColumn: twoColumn,
+        maxWidth: maxWidth,
+      ),
+    );
+  }
+
+  /// 以透明路由弹出（保留给非牌桌场景；牌桌内统一改用 [layer]）。
   static Future<void> show(
     BuildContext context, {
     required String title,

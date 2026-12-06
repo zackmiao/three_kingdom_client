@@ -358,7 +358,13 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   int? _discardRequired;
   bool _isDead = false;
 
-  int _secondsLeft = 0;
+  // 倒计时用 ValueNotifier 承载：秒数变化只通知订阅它的极小部件（顶部细进度条 / 提示条），
+  // 不再走 setState 触发整张牌桌与手牌区重建（m17219 第 1 项）。
+    final ValueNotifier<int> _secondsVN = ValueNotifier<int>(0);
+  // 牌桌内的古风选项面板（Stack 叠加层，见 _openChoice）：只让这一层重建
+  final ValueNotifier<Widget?> _choiceLayer = ValueNotifier<Widget?>(null);
+  int get _secondsLeft => _secondsVN.value;
+  set _secondsLeft(int v) => _secondsVN.value = v;
   int _countdownTotal = 25;
   Timer? _countdownTimer;
 
@@ -446,6 +452,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     _cardDisplayTimer?.cancel();
     _cardSweepTimer?.cancel();
     _countdownTimer?.cancel();
+    _secondsVN.dispose();
+    _choiceLayer.dispose();
     _wuguCloseTimer?.cancel();
     _waitingTimer?.cancel();
     _wuxieAskTimer?.cancel();
@@ -456,6 +464,11 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
 
 
   // ==================== 布局：沉浸式战局 ====================
+
+  /// 谋黄忠【烈弓①】：装备区没有武器时，手牌里的【雷杀】/【火杀】只能当普通【杀】使用或打出。
+  /// 手牌卡面与中央结算台据此贴「殺」转化铭牌（与服务端 CardPlayDispatcher 同一判定）。
+  bool get _lieGongNormalizesSha =>
+      _skills.any((s) => s.name == '烈弓') && (_weapon.isEmpty || _weapon == '无');
 
   @override
   Widget build(BuildContext context) {
@@ -502,12 +515,16 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                 final bottomH = stageBox.maxHeight.isFinite
                     ? (stageBox.maxHeight * 0.34).clamp(262.0, 392.0).toDouble()
                     : 320.0;
-                // 牌桌层单独隔离重绘：弹窗/特效出现时不会触发整张牌桌重绘（Windows 端弹窗瞬开）
+                // 牌桌层单独隔离重绘
                 return RepaintBoundary(
                   child: Column(
                     children: [
                       const SizedBox(height: 46),
-                      Expanded(child: _buildBoard(isTargetSelecting)),
+                      Expanded(
+                        child: RepaintBoundary(
+                          child: _buildBoard(isTargetSelecting),
+                        ),
+                      ),
                       _buildBottomBar(hasZhangBa, hasRenDe, hasZhiHeng,
                           hasChuHai, height: bottomH),
                     ],
@@ -547,6 +564,12 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                   ),
                 ),
               ),
+            // 古风选项面板：牌桌安全区内的 Stack 轻量叠加层（无路由/无动画，零延迟瞬开）
+            ValueListenableBuilder<Widget?>(
+              valueListenable: _choiceLayer,
+              builder: (context, layer, _) =>
+                  layer ?? const SizedBox.shrink(),
+            ),
           ],
           ),
         ),

@@ -37,6 +37,16 @@ class HandCardArea extends StatefulWidget {
   /// 贴一枚横向铭牌（如红底「閃」），引导玩家直接点牌。
   final String? conversionBadge;
 
+  /// 被动转化铭牌（如谋黄忠【烈弓①】无武器时的「殺」）：
+  /// 命中的手牌卡面中央常驻淡黄色古风长条，与技能转化铭牌同款材质。
+  final String? passiveConversionLabel;
+
+  /// 被动转化铭牌的底部出处小字（如「烈弓 · 谋黄忠」）。
+  final String? passiveConversionSource;
+
+  /// 判断某张手牌是否被被动转化（返回 false 的牌不贴铭牌）。
+  final bool Function(CardModel card)? passiveConversionTest;
+
   const HandCardArea({
     super.key,
     required this.handCards,
@@ -51,6 +61,9 @@ class HandCardArea extends StatefulWidget {
     this.onSlideSelect,
     this.conversionLabel,
     this.conversionBadge,
+    this.passiveConversionLabel,
+    this.passiveConversionSource,
+    this.passiveConversionTest,
   });
 
   /// 单张手牌标准外框（全项目共用，禁止在特殊状态分支里改尺寸）
@@ -160,6 +173,20 @@ class _HandCardAreaState extends State<HandCardArea> {
             text: '潜龙+${card.qianLongLevel}',
             unit: unit,
             colors: const [Color(0xFFBA68C8), Color(0xFF6A1B9A)],
+          ),
+        ),
+      // 被动转化铭牌（烈弓①）：命中的手牌常驻中央「殺」长条，不依赖选中状态
+      if (widget.passiveConversionLabel != null &&
+          (widget.passiveConversionTest?.call(card) ?? false))
+        Positioned.fill(
+          child: IgnorePointer(
+            child: Center(
+              child: _ConversionNamePlate(
+                text: widget.passiveConversionLabel!,
+                caption: widget.passiveConversionSource,
+                unit: unit,
+              ),
+            ),
           ),
         ),
       // 技能转化铭牌：贴在选中手牌卡面正中央（阶段二收起中央选项后的唯一指示）
@@ -384,13 +411,16 @@ class _FanCard extends StatelessWidget {
 /// 技能转化铭牌：横向古风牌名（殺 / 雷殺 / 火殺），贴在选中的手牌卡面中央。
 class _ConversionNamePlate extends StatelessWidget {
   final String text;
+
+  /// 铭牌下方的出处小字（如「烈弓 · 谋黄忠」），无则为空。
+  final String? caption;
   final double unit;
 
-  const _ConversionNamePlate({required this.text, required this.unit});
+  const _ConversionNamePlate({required this.text, required this.unit, this.caption});
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    final plate = Container(
       padding: EdgeInsets.symmetric(horizontal: 10 * unit, vertical: 3 * unit),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
@@ -417,6 +447,33 @@ class _ConversionNamePlate extends StatelessWidget {
           shadows: const [Shadow(color: Colors.white70, blurRadius: 6)],
         ),
       ),
+    );
+    if (caption == null || caption!.isEmpty) return plate;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        plate,
+        SizedBox(height: 2 * unit),
+        Container(
+          padding: EdgeInsets.symmetric(horizontal: 5 * unit, vertical: 1 * unit),
+          decoration: BoxDecoration(
+            color: const Color(0xCC3A2A14),
+            borderRadius: BorderRadius.circular(2 * unit),
+          ),
+          child: Text(
+            caption!,
+            maxLines: 1,
+            overflow: TextOverflow.clip,
+            style: TextStyle(
+              fontSize: 8 * unit,
+              height: 1.0,
+              letterSpacing: 0.6,
+              fontWeight: FontWeight.w700,
+              color: const Color(0xFFF3E3B8),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

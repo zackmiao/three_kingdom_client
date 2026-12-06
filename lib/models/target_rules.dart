@@ -40,6 +40,10 @@ const Set<String> _shaTypes = {'SHA', 'FIRE_SHA', 'THUNDER_SHA'};
 
 /// 无需指定单体目标的牌（选中后直接点【确定】或拖到桌面打出）。
 const Set<String> noTargetCards = {
+  // 【闪】【桃】【酒】【无懈可击】都属于「对自己/无目标」的牌：
+  // 漏掉它们时，龙胆把【杀】转【闪】后仍会进入选目标态并画攻击红线（m17219 第 2 项）。
+  'SHAN',
+  'WU_XIE_KE_JI',
   'TAO',
   'JIU',
   'WU_ZHONG_SHENG_YOU',
