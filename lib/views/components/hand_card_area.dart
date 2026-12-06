@@ -421,7 +421,8 @@ class _ConversionNamePlate extends StatelessWidget {
   }
 }
 
-/// 模式二（唯一可声明牌型）手牌下半部分的横向铭牌：红底白字，如「閃」「殺」。
+/// 模式二（唯一可声明牌型）手牌下半部分的横向铭牌：
+/// 淡黄羊皮纸底 + 暗金细边 + 深棕立体字（与中央结算台的转化铭牌同一材质）。
 class _ConversionBottomBadge extends StatelessWidget {
   final String text;
   final double unit;
@@ -434,13 +435,12 @@ class _ConversionBottomBadge extends StatelessWidget {
       padding: EdgeInsets.symmetric(horizontal: 8 * unit, vertical: 2.5 * unit),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [Color(0xF2C62828), Color(0xF28E0000)],
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xF7FBF3DC), Color(0xF7EEDDB6), Color(0xF7E2CE9C)],
         ),
         borderRadius: BorderRadius.circular(3 * unit),
-        border: Border.all(color: const Color(0xFFFFD54F), width: 1.2),
-        boxShadow: const [
-          BoxShadow(color: Color(0x99000000), blurRadius: 6, offset: Offset(0, 2)),
-        ],
+        border: Border.all(color: const Color(0xFF8D6E2F), width: 1.2),
       ),
       child: Text(
         text,
@@ -452,8 +452,8 @@ class _ConversionBottomBadge extends StatelessWidget {
           fontWeight: FontWeight.w900,
           letterSpacing: 1,
           height: 1.0,
-          color: Colors.white,
-          shadows: const [Shadow(color: Color(0xCC000000), blurRadius: 4)],
+          color: const Color(0xFF3E2A16),
+          shadows: const [Shadow(color: Color(0x66FFF6DD), blurRadius: 2)],
         ),
       ),
     );

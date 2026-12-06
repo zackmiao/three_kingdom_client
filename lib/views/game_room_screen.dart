@@ -243,7 +243,11 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   /// 【积著】协力成功期间【龙胆】升级为「基本牌→任意基本牌」。
   /// 服务端以 `LONGDANUP:1` 下发（武将卡徽章统一叫「协力成功」，不再带后缀）。
   bool _longDanUpgradedFlag = false;
-  bool get _longDanUpgraded => _longDanUpgradedFlag;
+  // 强化态判定：优先用服务端 LONGDANUP，再兜底看「协力成功」徽章
+  // （徽章名已统一，防止标记键改名后客户端仍按旧名判断导致【龙胆】不解锁）
+  bool get _longDanUpgraded =>
+      _longDanUpgradedFlag ||
+      _myMarks.any((m) => m.name.contains('协力成功'));
 
   // 出牌/饮酒次数（服务端 SHAUSED/SHAOK/WINEUSED 下发）：
   // 次数用尽时转化面板里的【殺】类与【酒】选项必须置灰不可选，
@@ -464,13 +468,16 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                 final bottomH = stageBox.maxHeight.isFinite
                     ? (stageBox.maxHeight * 0.34).clamp(262.0, 392.0).toDouble()
                     : 320.0;
-                return Column(
-                  children: [
-                    const SizedBox(height: 46),
-                    Expanded(child: _buildBoard(isTargetSelecting)),
-                    _buildBottomBar(hasZhangBa, hasRenDe, hasZhiHeng,
-                        hasChuHai, height: bottomH),
-                  ],
+                // 牌桌层单独隔离重绘：弹窗/特效出现时不会触发整张牌桌重绘（Windows 端弹窗瞬开）
+                return RepaintBoundary(
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 46),
+                      Expanded(child: _buildBoard(isTargetSelecting)),
+                      _buildBottomBar(hasZhangBa, hasRenDe, hasZhiHeng,
+                          hasChuHai, height: bottomH),
+                    ],
+                  ),
                 );
               },
             ),

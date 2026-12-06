@@ -253,31 +253,28 @@ class _CardWithWatermark extends StatelessWidget {
                         child: Container(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                           decoration: BoxDecoration(
+                            // 与【武圣】同款：淡黄羊皮纸底 + 暗金细边 + 深棕黑立体字
                             gradient: const LinearGradient(
-                              colors: [Color(0xF2C62828), Color(0xF28E0000)],
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [Color(0xF7FBF3DC), Color(0xF7EEDDB6), Color(0xF7E2CE9C)],
                             ),
                             borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: const Color(0xFFFFD54F), width: 2),
-                            boxShadow: const [
-                              BoxShadow(
-                                  color: Color(0xCC000000),
-                                  blurRadius: 10,
-                                  offset: Offset(0, 3)),
-                            ],
+                            border: Border.all(color: const Color(0xFF8D6E2F), width: 1.6),
                           ),
                           child: Text(
                             card.convertedName!,
                             style: const TextStyle(
                               fontSize: 34,
                               height: 1.0,
-                              color: Colors.white,
+                              color: Color(0xFF3E2A16),
                               fontWeight: FontWeight.w900,
                               letterSpacing: 4,
                               shadows: [
                                 Shadow(
-                                    color: Colors.black,
-                                    blurRadius: 8,
-                                    offset: Offset(0, 2)),
+                                    color: Color(0x66FFF6DD),
+                                    blurRadius: 3,
+                                    offset: Offset(0, 1)),
                               ],
                             ),
                           ),

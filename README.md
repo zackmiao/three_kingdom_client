@@ -606,3 +606,15 @@ lib/
 | 铭牌数据链路 | 服务端 `CARD_PLAYED` 第 9 段新增转换牌名（`GameContext.convertedLabel`），武圣/龙胆/丈八蛇矛等全部转化路径都已携带 |
 
 - 验证：`flutter analyze --no-pub` No issues、`flutter test --no-pub` **127 passed**、`flutter build windows --release --no-pub` 18.8s。
+
+## 本轮：积著强化态解锁 + 弹窗性能 + 铭牌材质 + 品阶复原 + 背景音乐开关
+
+| 项 | 实现 |
+| --- | --- |
+| 【龙胆】强化解锁 | `_longDanUpgraded` 改为 `LONGDANUP` 标志 **或** 武将卡上带「协力成功」徽章即视为强化（兜底旧标记名失效）；按钮可用性、手牌高亮、转化面板选项全部随之切换为「杀/雷杀/火杀/闪/桃/酒」互转 |
+| 弹窗不再卡顿 | 牌桌层（背景 + 座位 + 中央结算 + 底部手牌）整体包进 `RepaintBoundary`，弹窗/特效出现时不再触发整张牌桌重绘；`AncientChoiceOverlay` 阴影半径 24→10、标题光晕 18→8，全仓无 `BackdropFilter`；行殇/放逐/据守/武圣/龙胆面板均为纯本地 state 弹出（零网络等待），提示音走预加载缓存通道 |
+| 转化铭牌材质统一 | 手牌上的转化条（`HandCardArea.conversionBadge`）与中央结算台铭牌（`CenterStageView.convertedName`）统一改为【武圣】同款：淡黄羊皮纸三色渐变 + 暗金细边（`0xFF8D6E2F`）+ 深棕黑立体字（`0xFF3E2A16`），废除纯红底与黑色投影 |
+| 品阶显示复原 | `_skillChipBase` 的 `useRarity` 不再排除置灰态（`rarity != common` 即渲染），技能按钮即使不可发动也保留品阶描边配色与右上角品阶角标 |
+| 背景音乐开关 | 设置面板新增「背景音乐」开关与音量滑杆（绑定 `AppSettings.bgmEnabled/bgmVolume`）；关闭或音量 0 时 `AudioService.applyBgmSettings()` 立即 `stop`+`close` 掉 MCI 进程，重新打开时恢复上一个场景曲 |
+
+- 验证：`flutter analyze --no-pub` No issues、`flutter test --no-pub` **127 passed**、`flutter build windows --release --no-pub` 21.9s。

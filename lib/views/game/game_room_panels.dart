@@ -559,7 +559,8 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
     String? lockReason,
   }) {
     // 品阶：非普通技能用品阶色描边、高阶带微光，右上角挂品阶角标。
-    final bool useRarity = rarity != SkillRarity.common && !dim;
+    // 置灰/锁定态也要保留品阶描边与角标（只是整体变暗），否则改版后会「丢品阶」
+    final bool useRarity = rarity != SkillRarity.common;
     final Color effBorder = useRarity
         ? (active ? rarity.highlight : rarity.color)
         : borderColor;

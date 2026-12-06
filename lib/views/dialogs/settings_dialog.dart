@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../services/audio_service.dart';
 import '../../services/user_service.dart';
 import '../card_gallery_screen.dart';
 
@@ -65,6 +66,24 @@ class _SettingsDialogState extends State<SettingsDialog> {
                         _s.sfxEnabled, (v) => _update(() => _s.sfxEnabled = v)),
                     _slider('音效音量', _s.sfxVolume,
                         _s.sfxEnabled ? (v) => _update(() => _s.sfxVolume = v) : null),
+                    const Divider(color: Colors.white12, height: 20),
+                    // 背景音乐：关闭或调到 0 立即 stop+close MCI 进程，重新打开恢复场景曲
+                    _switch(
+                        '背景音乐',
+                        '大厅 / 对局背景音乐（关闭后立即停止播放）',
+                        _s.bgmEnabled, (v) {
+                      _update(() => _s.bgmEnabled = v);
+                      AudioService.instance.applyBgmSettings();
+                    }),
+                    _slider(
+                        '背景音乐音量',
+                        _s.bgmVolume,
+                        _s.bgmEnabled
+                            ? (v) {
+                                _update(() => _s.bgmVolume = v);
+                                AudioService.instance.applyBgmSettings();
+                              }
+                            : null),
                     const Divider(color: Colors.white12, height: 20),
                     _slider('动画速度', _s.animSpeed,
                         (v) => _update(() => _s.animSpeed = v), min: 0.5, max: 2.0),

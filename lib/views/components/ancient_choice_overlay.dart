@@ -107,7 +107,7 @@ class AncientChoiceOverlay extends StatelessWidget {
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(color: const Color(0x55D4AF37), width: 1),
                         boxShadow: const [
-                          BoxShadow(color: Color(0x66000000), blurRadius: 24),
+                          BoxShadow(color: Color(0x55000000), blurRadius: 10),
                         ],
                       ),
                       child: Column(
@@ -121,7 +121,7 @@ class AncientChoiceOverlay extends StatelessWidget {
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(color: const Color(0xE6000000), width: 2.0),
                               boxShadow: const [
-                                BoxShadow(color: Color(0x66FFC107), blurRadius: 18),
+                                BoxShadow(color: Color(0x44FFC107), blurRadius: 8),
                               ],
                             ),
                             child: Row(

@@ -453,9 +453,33 @@ class AudioService {
     }
     _bgmAlias = alias;
     _currentBgmKey = key;
+    _lastBgmKey = key;
   }
 
   String? _currentBgmKey;
+
+  /// 最近一次场景曲（关闭背景音乐后仍记住，重新打开时恢复）
+  String? _lastBgmKey;
+
+  /// 设置面板改动「背景音乐开关 / 音量」后立即生效：
+  /// 关闭或静音时直接 stop+close MCI 进程，避免音乐在后台继续播；
+  /// 重新打开时恢复上一个场景曲，只调音量时原地 setaudio。
+  Future<void> applyBgmSettings() async {
+    final settings = AppSettings.instance;
+    if (!settings.bgmEnabled || settings.bgmVolume <= 0) {
+      stopBgm();
+      return;
+    }
+    final alias = _bgmAlias;
+    final key = _currentBgmKey ?? _lastBgmKey;
+    if (key == null) return;
+    if (alias != null && _currentBgmKey == key) {
+      _mciSend(
+          'setaudio $alias volume to ${(settings.bgmVolume.clamp(0.0, 1.0) * 1000).round()}');
+      return;
+    }
+    await playBgm(key);
+  }
 
   void stopBgm() {
     final alias = _bgmAlias;
