@@ -576,9 +576,13 @@ class TableSeatCard extends StatelessWidget {
     final cardWidth = compact ? 180.0 : w;
     // 紧凑模式需要给底部“思考中”提示留出空间，避免父级高度不足时溢出；
     // fillHeight 用于主视角：跟手牌区等高，让右下区域被武将卡填满。
-    final cardHeight = fillHeight ?? (compact ? 240.0 : cardH);
+    // fillHeight 是「整张卡（含下方 22px 状态气泡）」的总高：
+    // 内部卡面必须扣掉 bubbleH，否则父级按总高约束时会溢出 22px。
+    final cardHeight =
+        fillHeight != null ? fillHeight! - bubbleH : (compact ? 240.0 : cardH);
     // 内部元素缩放系数：主视角（compact）放大，让名字/勾玉/角标清晰可读
-    final double k = compact ? 1.16 : 1.0;
+    // 紧凑（主视角）卡片：按实际可用高度等比缩放内容，避免固定 1.16 在小高度下溢出
+    final double k = compact ? (cardHeight / 232.0).clamp(0.72, 1.15).toDouble() : 1.0;
     final double stripW = 24 * k;
     final double diamondSize = 20 * k;
     final double diamondLeft = stripW + 3;

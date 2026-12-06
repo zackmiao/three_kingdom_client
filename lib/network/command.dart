@@ -89,6 +89,8 @@ enum Command {
     RESPOND_CARD,
   /// 技能转化出牌：`技能key|源手牌UID|目标牌名key|目标角色ID`（如 `WUSHENG|57|SHA|P_2`）
   USE_SKILL_CONVERT,
+  // 通用技能特效：`类型|目标玩家ID|技能名`（如 `IMMUNE|P_2|义绝`）
+  SHOW_EFFECT,
   SHOW_HAND,
   XINGSHANG_POOL,
     SHOW_JUDGE_RESULT,

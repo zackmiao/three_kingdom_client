@@ -2,10 +2,13 @@
 part of '../game_room_screen.dart';
 
 extension _GameRoomPanelsExt on _GameRoomScreenState {
-  Widget _buildBottomBar(bool hasZhangBa, bool hasRenDe, bool hasZhiHeng, bool hasChuHai) {
+  Widget _buildBottomBar(bool hasZhangBa, bool hasRenDe, bool hasZhiHeng,
+      bool hasChuHai, {required double height}) {
     final overLimit = _maxHandCards > 0 && _handCards.length > _maxHandCards;
 
-    return Container(
+    return SizedBox(
+      height: height,
+      child: Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
@@ -17,7 +20,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (_askPrompt != null || _activeSkill == '武圣')
+          if (_askPrompt != null || _isConverting)
             ActionPromptBar(
               prompt: _displayPrompt,
               allowZeroSelection: _activeSkill == '据守',
@@ -51,7 +54,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
               isTargetOnly: _isTargetOnlyPrompt,
               hasTarget: _selectedTargetIds.isNotEmpty,
               isConfirmAsk: _isConfirmAsk,
-              isSkillConvert: _activeSkill == '武圣',
+              isSkillConvert: _isConverting,
               onCancelSkill: () => _refresh(() {
                 _activeSkill = null;
                 _selectedIndices.clear();
@@ -125,8 +128,8 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                 _sendResponse(_isConfirmAsk ? '0' : 'PASS');
               },
             ),
-          SizedBox(
-            height: 330,
+          // 手牌 + 左右两侧：吃掉剩余高度（总高由外层 LayoutBuilder 按 26%~28% 分配）
+          Expanded(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -254,6 +257,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
             ),
           ),
         ],
+      ),
       ),
     );
   }
@@ -402,11 +406,23 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                   ),
                 ),
                 Expanded(
-                  child: Align(
-                    alignment: Alignment.bottomCenter,
-                    child: KeyedSubtree(
-                      key: _seatKeyOf(widget.playerId),
-                      child: TableSeatCard(
+                  // 主视角武将卡按标准卡面比例（宽高 0.75）锁定尺寸，
+                  // 不再随底部区域无限纵向拉伸；技能列/装备列随之等高对齐
+                  child: LayoutBuilder(
+                    builder: (context, cardBox) {
+                      final double cardH = cardBox.maxHeight.isFinite &&
+                              cardBox.maxHeight > 120
+                          ? cardBox.maxHeight
+                          : 240.0;
+                      final double cardW = cardH * 0.75;
+                      return Align(
+                        alignment: Alignment.bottomCenter,
+                        child: KeyedSubtree(
+                          key: _seatKeyOf(widget.playerId),
+                          child: SizedBox(
+                            width: cardW,
+                            height: cardH,
+                            child: TableSeatCard(
                         id: widget.playerId,
                         isHitFlash: _hitSeats.contains(widget.playerId),
                         isDying: _hp <= 0,
@@ -441,8 +457,8 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                             subtitle: '我的技能'),
                         seatNo: 1,
                         compact: true,
-                        // 与手牌区等高：把右下区域用武将卡填满
-                        fillHeight: 300,
+                        // 与右侧可用高度等高，宽度由外层按 0.75 比例锁定
+                        fillHeight: cardH,
                         isCurrentTurn: _turnPlayerId == widget.playerId,
                         currentPhaseName:
                             _turnPlayerId == widget.playerId ? _currentPhaseName : null,
@@ -505,7 +521,10 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                           });
                         },
                       ),
-                    ),
+                            ),
+                          ),
+                      );
+                    },
                   ),
                 ),
               ],
@@ -989,6 +1008,8 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
       for (final f in _seatFloats) _buildSeatFloat(f),
       // 爆点层（火攻命中 / 属性传导）
       for (final b in _bursts) _buildBurst(b),
+      // 通用伤害免疫护体层（义绝等免伤技能）
+      for (final f in _immuneFx) _buildImmuneFx(f),
     ];
   }
 

@@ -32,6 +32,7 @@ import 'dialogs/judge_result_dialog.dart';
 import 'dialogs/lucky_card_dialog.dart';
 import 'dialogs/pindian_dialog.dart';
 import 'dialogs/settings_dialog.dart';
+import 'components/damage_immune_overlay.dart';
 import 'dialogs/target_zone_dialog.dart';
 import 'dialogs/wugu_dialog.dart';
 import 'game/game_log_parser.dart';
@@ -168,6 +169,10 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   /// 爆炸/爆点特效（火攻命中、传导等）
   final List<_Burst> _bursts = <_Burst>[];
   int _burstSeq = 0;
+
+  /// 通用【伤害免疫】护体特效（义绝等免伤技能触发时下发 SHOW_EFFECT|IMMUNE）
+  final List<_ImmuneFx> _immuneFx = <_ImmuneFx>[];
+  int _immuneSeq = 0;
 
   /// 拖动/选中【杀】时鼠标的舞台坐标（用于画动态准星线）
   Offset? _aimPos;
@@ -416,12 +421,21 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
             key: _stageKey,
           children: [
             const GameBackground(),
-            Column(
-              children: [
-                const SizedBox(height: 46),
-                Expanded(child: _buildBoard(isTargetSelecting)),
-                _buildBottomBar(hasZhangBa, hasRenDe, hasZhiHeng, hasChuHai),
-              ],
+            LayoutBuilder(
+              builder: (context, stageBox) {
+                // 底部（提示栏 + 手牌/武将区）只占 26%~28%，把纵向空间还给牌桌
+                final bottomH = stageBox.maxHeight.isFinite
+                    ? (stageBox.maxHeight * 0.27).clamp(206.0, 300.0).toDouble()
+                    : 254.0;
+                return Column(
+                  children: [
+                    const SizedBox(height: 46),
+                    Expanded(child: _buildBoard(isTargetSelecting)),
+                    _buildBottomBar(hasZhangBa, hasRenDe, hasZhiHeng,
+                        hasChuHai, height: bottomH),
+                  ],
+                );
+              },
             ),
             // 左上：身份局势
             Positioned(left: 12, top: 8, child: _buildIdentityPanel()),

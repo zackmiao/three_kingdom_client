@@ -32,6 +32,35 @@ extension _GameRoomEffectsExt on _GameRoomScreenState {
     });
   }
 
+  /// 通用【伤害免疫】护体特效：金色六边形护盾 + 涟漪 +「技能名 · 伤害免疫」飘字。
+  /// 由服务端 `SHOW_EFFECT|IMMUNE|<目标id>|<技能名>` 触发（如谋关羽【义绝】拦截伤害成功）。
+  void _spawnImmune(String playerId, String label) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Offset? pos = playerId.isEmpty ? null : _stageCenterOf(_seatKeyOf(playerId));
+      pos ??= _stageCenterOf(_seatKeyOf(widget.playerId));
+      if (pos == null) return;
+      final fx = _ImmuneFx(seq: _immuneSeq++, pos: pos, label: label);
+      _refresh(() => _immuneFx.add(fx));
+      AudioService.instance.playHandle('卡牌音效/其他/11【音效】盾破-1.mp3', volume: 0.9);
+      Timer(const Duration(milliseconds: 1250), () {
+        if (mounted) _refresh(() => _immuneFx.remove(fx));
+      });
+    });
+  }
+
+  Widget _buildImmuneFx(_ImmuneFx f) {
+    return Positioned(
+      left: f.pos.dx - 54,
+      top: f.pos.dy - 54,
+      child: DamageImmuneOverlay(
+        key: ValueKey('immune-${f.seq}'),
+        label: f.label,
+        size: 108,
+      ),
+    );
+  }
+
   Widget _buildBurst(_Burst b) {
     return Positioned(
       left: b.pos.dx - 48,

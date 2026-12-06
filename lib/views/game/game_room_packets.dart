@@ -48,6 +48,9 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
       case Command.SHOW_HAND:
         _handleShowHand(packet.data);
         break;
+      case Command.SHOW_EFFECT:
+        _handleShowEffect(packet.data);
+        break;
       case Command.XINGSHANG_POOL:
         _handleXingShangPool(packet.data);
         break;
@@ -480,6 +483,25 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
     });
   }
   /// 【解围】等观看类技能：仅自己收到的目标手牌，点一张即回传序号。
+  /// 通用技能特效：`类型|目标玩家ID|技能名`。
+  /// 目前只处理 `IMMUNE`（伤害免疫）——义绝等免伤技能拦截成功时下发。
+  void _handleShowEffect(String data) {
+    final seg = data.split('|');
+    if (seg.length < 2) return;
+    final kind = seg[0].trim().toUpperCase();
+    if (kind != 'IMMUNE') return;
+    final targetId = seg.length > 1 ? seg[1].trim() : '';
+    final skill = seg.length > 2 ? seg[2].trim() : '';
+    _spawnImmune(targetId, skill);
+    if (skill.isNotEmpty) {
+      // 席位上再补一条轻量飘字，保证即便护盾动画被裁切也能看到结果
+      final targetName = _playerNameById(targetId) ?? '';
+      if (targetName.isNotEmpty) {
+        _spawnSeatFloat(targetName, '$skill · 免伤', const Color(0xFFFFD54F));
+      }
+    }
+  }
+
   void _handleShowHand(String data) {
     final seg = data.split('|');
     if (seg.length < 3) return;
@@ -500,7 +522,14 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
     showDialog<int>(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) {
+        final double screenH = MediaQuery.sizeOf(ctx).height;
+        // 安全区：浮层底部永远停在「操作栏 + 手牌区」上方（30% 屏高 + 12px），
+        // 内容过多时内部滚动，绝不压住自己的手牌与血量装备区
+        return Padding(
+          padding: EdgeInsets.only(
+              left: 24, right: 24, top: 48, bottom: screenH * 0.30 + 12),
+          child: AlertDialog(
         backgroundColor: const Color(0xFF2B2118),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
@@ -510,7 +539,10 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
             style: const TextStyle(color: Color(0xFFFFD54F), fontSize: 16)),
         content: SizedBox(
           width: 640,
-          child: Wrap(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: screenH * 0.42),
+            child: SingleChildScrollView(
+              child: Wrap(
             spacing: 10,
             runSpacing: 10,
             children: [
@@ -538,6 +570,8 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
                   ),
                 ),
             ],
+              ),
+            ),
           ),
         ),
         actions: [
@@ -546,7 +580,9 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
             child: const Text('放弃', style: TextStyle(color: Colors.white54)),
           ),
         ],
-      ),
+          ),
+        );
+      },
     ).then((pick) {
       if (!mounted) return;
       _sendResponse(pick == null || pick < 0 ? 'PASS' : '$pick');

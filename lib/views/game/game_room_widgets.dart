@@ -102,6 +102,15 @@ class _Burst {
   const _Burst({required this.seq, required this.pos, required this.color});
 }
 
+/// 通用【伤害免疫】护体特效（服务端 SHOW_EFFECT|IMMUNE 触发）
+class _ImmuneFx {
+  final int seq;
+  final Offset pos;
+  final String label;
+
+  const _ImmuneFx({required this.seq, required this.pos, required this.label});
+}
+
 /// 一张正在飞行的牌（摸牌时 typeKey 为 null → 画牌背）
 class _FlyingCard {
   final int seq;

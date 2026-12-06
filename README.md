@@ -573,3 +573,15 @@ lib/
 | 播报改为单次判定 | 撤销 `_trackTurnDamage`（按回合累计、字段 `_damageTurnId/_lastActorName/_turnDamageByActor/_broadcastDone08/09` 全部删除）；`game_room_state.dart` 改回 `if (amount >= 3) AudioService.instance.playBroadcast(damage: amount);`，配合 `playBroadcast` 既有映射：`== 3` → **09 癫狂屠戮**、`>= 4` → **08 无双 万军取首** |
 | 【龙胆】响应期点亮了不可转化的牌 | `_isCardPlayableNow` 的 `_isResponding` 分支拆细：求【闪】时 无蓄力只亮真【闪】、有蓄力亮 闪+杀类、【积著】强化期亮全部基本牌；求【杀】时 无蓄力只亮真杀、有蓄力亮【闪】、强化期全部基本牌 |
 - 验证：`flutter analyze --no-pub` No issues、`flutter test --no-pub` **124 passed**。
+
+## 本轮：伤害免疫特效 + 手牌区瘦身 + 主视角卡黄金比例 + 弹窗安全区
+
+| 项 | 实现 |
+| --- | --- |
+| 伤害免疫特效 | 新增 `lib/views/components/damage_immune_overlay.dart`（金色六边形护盾 `_HexShieldPainter` + 两层涟漪 `_Ripple` + 飘字「义绝 · 伤害免疫」，1.2s 渐隐、`IgnorePointer`）；`SHOW_EFFECT` 包解析后 `_spawnImmune` 定位到目标席位中心并播 `卡牌音效/其他/11【音效】盾破-1.mp3` |
+| 底部手牌区瘦身 | `game_room_screen.dart` 的 `Column` 外包 `LayoutBuilder`，底部总高改为 `(maxHeight * 0.27).clamp(206, 300)`（原固定 330），`_buildBottomBar(height:)` 内用 `Expanded` 吃掉剩余高度 |
+| 主视角卡黄金比例 | 右下主视角 `TableSeatCard` 不再 `fillHeight: 300` 拉伸，改由 `LayoutBuilder` 取可用高 `h` 并 `SizedBox(width: h * 0.75, height: h)`；`table_seat_card.dart` 的 `cardHeight = fillHeight - bubbleH`（22px 状态气泡）避免纵向溢出 |
+| 古风弹窗黑底与安全区 | `AncientChoiceOverlay` 外层加半透明黑底容器（`0xB80D0F14` + 1px `0x55D4AF37` 描边 + `padding: 24/16`）；整块用 `Padding(top: 56, bottom: 屏高*0.30+12)` + `ConstrainedBox(maxHeight: 可用高 - 32)` + `SingleChildScrollView`，绝不压住底部操作栏与手牌区；手牌检视、五谷展台按同一安全区口径调整 |
+| 转化提示栏 | `ActionPromptBar` 的显示条件由 `_activeSkill == '武圣'` 改为 `_isConverting`（含【龙胆】），底部提示与倒计时对两个转化技都生效 |
+
+- 验证：`flutter analyze --no-pub` No issues、`flutter test --no-pub` **124 passed**、`flutter build windows --release --no-pub` 20.7s。

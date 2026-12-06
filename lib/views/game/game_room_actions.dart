@@ -217,8 +217,12 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
             _showToast('【龙胆】请指定一名目标');
             return;
           }
-          _sendResponse(
-              'LONGDAN:${longDanCard.cardId}:$declared:$target');
+          // 与【武圣】统一走通用转化协议 USE_SKILL_CONVERT（LONGDAN|uid|声明|目标）
+          _socket.sendPacket(Packet(
+            command: Command.USE_SKILL_CONVERT,
+            senderId: widget.playerId,
+            data: 'LONGDAN|${longDanCard.cardId}|$declared|$target',
+          ));
           _flashConvertBeam(target, declared);
           _refresh(() {
             _activeSkill = null;
@@ -1258,7 +1262,8 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
             left: 0,
             right: 0,
             top: 44,
-            bottom: 330,
+            // 与底部区域（提示栏 + 手牌区，约 27% 屏高）之间保留 12px 安全间距
+            bottom: MediaQuery.sizeOf(context).height * 0.27 + 12,
             child: Center(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 8),

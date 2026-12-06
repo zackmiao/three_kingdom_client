@@ -81,70 +81,97 @@ class AncientChoiceOverlay extends StatelessWidget {
             child: const SizedBox.expand(child: _ChoiceVignette()),
           ),
         ),
-        // 居中略偏上：给底部操作栏（确定 / 结束出牌）让出空间，避免遮挡
-        Align(
-          alignment: const Alignment(0, -0.10),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: maxWidth),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // 金色艺术字标题
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xB3120B03),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: const Color(0xE6000000), width: 2.0),
-                      boxShadow: const [
-                        BoxShadow(color: Color(0x66FFC107), blurRadius: 18),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          title,
-                          style: const TextStyle(
-                            color: Color(0xFFFFD54F),
-                            fontSize: 26,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 5,
-                            shadows: [Shadow(color: Colors.black, blurRadius: 6)],
+        // 限定在牌桌中上部「安全区」：面板底部永远停留在
+        // 底部操作栏 + 手牌区（约占屏高 30%）的正上方，并保留 12px 间距；
+        // 内容过多时面板内部滚动，绝不下压底部手牌与血量装备区。
+        LayoutBuilder(
+          builder: (context, box) {
+            final double total = box.maxHeight.isFinite ? box.maxHeight : 800.0;
+            final double bottomReserve = total * 0.30 + 12;
+            final double maxPanelH =
+                (total - bottomReserve - 56).clamp(180.0, 720.0).toDouble();
+            return Padding(
+              padding: EdgeInsets.only(top: 56, bottom: bottomReserve),
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxPanelH),
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    // 半透明黑底托衬容器：让选项文字与红色「消耗颂」印章
+                    // 从牌桌底纹里跳出来，同时保留牌桌通透感
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                      decoration: BoxDecoration(
+                        color: const Color(0xB80D0F14),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0x55D4AF37), width: 1),
+                        boxShadow: const [
+                          BoxShadow(color: Color(0x66000000), blurRadius: 24),
+                        ],
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // 金色艺术字标题
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 26, vertical: 8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xB3120B03),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: const Color(0xE6000000), width: 2.0),
+                              boxShadow: const [
+                                BoxShadow(color: Color(0x66FFC107), blurRadius: 18),
+                              ],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  title,
+                                  style: const TextStyle(
+                                    color: Color(0xFFFFD54F),
+                                    fontSize: 26,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 5,
+                                    shadows: [Shadow(color: Colors.black, blurRadius: 6)],
+                                  ),
+                                ),
+                                if (options.length > 1)
+                                  const Padding(
+                                    padding: EdgeInsets.only(left: 6),
+                                    child: Icon(Icons.expand_more,
+                                        color: Color(0xFFFFD54F), size: 22),
+                                  ),
+                              ],
+                            ),
                           ),
-                        ),
-                        if (options.length > 1)
-                          const Padding(
-                            padding: EdgeInsets.only(left: 6),
-                            child: Icon(Icons.expand_more, color: Color(0xFFFFD54F), size: 22),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  ...rows,
-                  if (hint != null && hint!.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        hint!,
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          color: Color(0xFFD9C08A),
-                          fontSize: 12.5,
-                          height: 1.4,
-                          fontWeight: FontWeight.w600,
-                        ),
+                          const SizedBox(height: 14),
+                          ...rows,
+                          if (hint != null && hint!.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                hint!,
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: Color(0xFFD9C08A),
+                                  fontSize: 12.5,
+                                  height: 1.4,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          // 面板内不再生成【取消】按钮：取消统一复用底部操作栏的
+                          // 【取消选择】，避免中央大红框遮挡底部【确定】/【结束出牌】
+                        ],
                       ),
                     ),
-                  // 面板内不再生成【取消】按钮：取消统一复用底部操作栏的
-                  // 【取消选择】，避免中央大红框遮挡底部【确定】/【结束出牌】
-                ],
+                  ),
+                ),
               ),
-            ),
-          ),
+            );
+          },
         ),
       ],
     );
