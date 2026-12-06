@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
 import '../config/app_config.dart';
 
 /// GitHub Release 信息（只保留客户端用得到的字段）
@@ -116,6 +118,30 @@ String normalizeVersion(String raw) {
   return '${nums[0]}.${nums[1]}.${nums[2]}';
 }
 
+/// 一次检查的最终状态：成功 / 未配置 / 失败（带具体原因）
+class UpdateCheckOutcome {
+  final UpdateCheckResult? result;
+  final String? error;
+  final bool notConfigured;
+
+  const UpdateCheckOutcome.success(this.result)
+      : error = null,
+        notConfigured = false;
+
+  const UpdateCheckOutcome.failure(this.error)
+      : result = null,
+        notConfigured = false;
+
+  const UpdateCheckOutcome.unconfigured(this.error)
+      : result = null,
+        notConfigured = true;
+
+  bool get ok => result != null;
+  bool get failed => error != null;
+
+  /// 是否有新版本（含强制/推荐）
+  bool get hasUpdate => result != null && result!.level != UpdateLevel.none;
+}
 /// GitHub Releases 自动更新服务
 ///
 /// - 走系统 HTTP 代理（`HttpClient.findProxyFromEnvironment`），公司网络/代理环境同样可用
@@ -127,7 +153,7 @@ class UpdateService {
   static final UpdateService instance = UpdateService._();
 
   static const Duration _connectTimeout = Duration(seconds: 10);
-  static const String _userAgent = 'ThreeKingdomClient/${AppConfig.version}';
+  static const String _userAgent = 'ThreeKingdom-Client/${AppConfig.version}';
 
   HttpClient _newClient() {
     final client = HttpClient()..connectionTimeout = _connectTimeout;
@@ -137,30 +163,80 @@ class UpdateService {
     return client;
   }
 
-  /// 请求 GitHub 最新 Release。网络失败返回 null（不打扰玩家）。
-  Future<UpdateCheckResult?> checkForUpdate() async {
+  /// 请求 GitHub 最新 Release。
+  ///
+  /// 返回三种明确状态（绝不再用 null 表示「已是最新」）：
+  /// - `result != null`：真的拿到了 Release，按 [UpdateCheckResult.level] 判断
+  /// - `notConfigured == true`：仓库信息未配置，未发起网络请求
+  /// - `error != null`：网络/API 失败，错误里带 HTTP 状态码与原因
+  Future<UpdateCheckOutcome> checkForUpdate() async {
+    if (AppConfig.githubOwner.trim().isEmpty ||
+        AppConfig.githubRepo.trim().isEmpty) {
+      return const UpdateCheckOutcome.unconfigured(
+        '未配置更新源：请在 lib/config/app_config.dart 填写 githubOwner / githubRepo',
+      );
+    }
+    final uri = Uri.parse(AppConfig.latestReleaseApi);
     final client = _newClient();
     try {
-      final uri = Uri.parse(AppConfig.latestReleaseApi);
+      debugPrint('[更新] 请求 ${uri.toString()}');
       final req = await client.getUrl(uri).timeout(_connectTimeout);
+      // GitHub API 强制要求 User-Agent，Accept 固定为 vnd.github+json
+      req.headers.set(HttpHeaders.userAgentHeader, _userAgent);
       req.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
       final resp = await req.close().timeout(_connectTimeout);
-      if (resp.statusCode != 200) return null;
-      final text = await resp.transform(utf8.decoder).join().timeout(_connectTimeout);
-      final json = jsonDecode(text);
-      if (json is! Map<String, dynamic>) return null;
-      final release = ReleaseInfo.fromJson(json);
-      if (release == null) return null;
-      final level = evaluate(release);
-      if (level == UpdateLevel.none) {
-        return UpdateCheckResult(release: release, level: UpdateLevel.none);
+      final body = await resp.transform(utf8.decoder).join().timeout(_connectTimeout);
+      if (resp.statusCode != 200) {
+        final detail = _githubErrorDetail(resp.statusCode, body);
+        debugPrint('[更新] HTTP ${resp.statusCode}：$detail');
+        return UpdateCheckOutcome.failure('HTTP ${resp.statusCode}：$detail');
       }
-      return UpdateCheckResult(release: release, level: level);
-    } catch (_) {
-      return null;
+      final json = jsonDecode(body);
+      if (json is! Map<String, dynamic>) {
+        return const UpdateCheckOutcome.failure('响应不是 JSON 对象，可能被代理改写了内容');
+      }
+      final release = ReleaseInfo.fromJson(json);
+      if (release == null || release.tagName.trim().isEmpty) {
+        return const UpdateCheckOutcome.failure('响应中没有 tag_name，GitHub API 返回格式异常');
+      }
+      debugPrint('[更新] 远端 ${release.tagName}，本地 ${AppConfig.version}');
+      return UpdateCheckOutcome.success(
+        UpdateCheckResult(release: release, level: evaluate(release)),
+      );
+    } on TimeoutException {
+      debugPrint('[更新] 请求超时（${_connectTimeout.inSeconds}s）：$uri');
+      return const UpdateCheckOutcome.failure('请求 GitHub API 超时，请检查网络或代理设置');
+    } on SocketException catch (e) {
+      debugPrint('[更新] 网络错误：${e.message}');
+      return UpdateCheckOutcome.failure('网络不可达：${e.message}');
+    } on FormatException catch (e) {
+      debugPrint('[更新] 解析失败：${e.message}');
+      return UpdateCheckOutcome.failure('响应解析失败：${e.message}');
+    } catch (e) {
+      debugPrint('[更新] 未知错误：$e');
+      return UpdateCheckOutcome.failure('$e');
     } finally {
       client.close(force: true);
     }
+  }
+
+  /// 把 GitHub 的错误 JSON 转成人话（403 = 限流/需 UA，404 = 没有 Release）。
+  static String _githubErrorDetail(int status, String body) {
+    if (status == 403) {
+      return 'GitHub 拒绝访问（多半是 API 限流或网络被拦截），稍后重试';
+    }
+    if (status == 404) {
+      return '该仓库还没有发布任何 Release（或仓库名写错）';
+    }
+    var msg = body;
+    try {
+      final json = jsonDecode(body);
+      if (json is Map && json['message'] is String) msg = json['message'] as String;
+    } catch (_) {
+      // 非 JSON 就直接用原文
+    }
+    if (msg.length > 160) msg = msg.substring(0, 160);
+    return msg.replaceAll('\n', ' ');
   }
 
   /// 判断更新强度：主/次版本变化或说明含 [FORCE] → 强制；仅修订号 → 推荐

@@ -82,28 +82,6 @@ class ActionPromptBar extends StatelessWidget {
 
   static void _noop() {}
 
-  Widget _skillButton({
-    required String label,
-    required String activeLabel,
-    required bool active,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 8.0),
-      child: ElevatedButton(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: active ? color : color.withValues(alpha: 0.55),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          side: active ? const BorderSide(color: Colors.yellowAccent, width: 2) : null,
-        ),
-        onPressed: onTap,
-        child: Text(active ? activeLabel : label,
-            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
-      ),
-    );
-  }
-
   Widget _countdown() {
     final ratio = totalSeconds <= 0 ? 0.0 : (secondsLeft / totalSeconds).clamp(0.0, 1.0);
     final color = secondsLeft <= 5 ? Colors.redAccent : Colors.cyanAccent;
@@ -141,191 +119,200 @@ class ActionPromptBar extends StatelessWidget {
     final double barRatio =
         totalSeconds <= 0 ? 0.0 : (secondsLeft / totalSeconds).clamp(0.0, 1.0);
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: isResponding ? const Color(0xFF3A1E1E) : const Color(0xFF2B2D3A),
-        border: Border(
-            top: BorderSide(
-                color: isResponding
-                    ? const Color(0xFFFF5252)
-                    : Colors.amberAccent.withValues(alpha: 0.3),
-                width: isResponding ? 2.5 : 1.5)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // 顶部红色倒计时进度条
-          if (totalSeconds > 0)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(3),
-                child: LinearProgressIndicator(
-                  value: barRatio,
-                  minHeight: 5,
-                  backgroundColor: const Color(0x33FFFFFF),
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    secondsLeft <= 5 ? const Color(0xFFFF1744) : const Color(0xFFE53935),
-                  ),
-                ),
-              ),
+    // —— 移动版风格：不再横贯屏幕，只在与手牌区正上方居中悬浮一小块古风面板 ——
+    // 上：紧凑立体操作键；下：暗金细边提示横幅 + 细倒计时进度条。
+    final Color accent =
+        isResponding ? const Color(0xFFFF6E40) : const Color(0xFFC9A227);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // ① 操作键（居中悬浮，紧贴提示横幅上方）
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            if (isSkillConvert)
+              _pill('取消转化', const Color(0x66FFFFFF), onCancelSkill),
+            if (selectedCount > 0)
+              _pill('取消选择', const Color(0x44FFFFFF), onCancelSelection),
+            if (hasChuHaiSkill && !isResponding)
+              _pill(isChuHaiMode ? '取消除害' : '发动【除害】',
+                  const Color(0xFFBF360C), onToggleChuHai),
+            if (hasZhiHengSkill && !isResponding)
+              _pill(isZhiHengMode ? '取消制衡' : '制衡',
+                  const Color(0xFF4A148C), onToggleZhiHeng),
+            if (hasRenDeSkill && !isResponding)
+              _pill(isRenDeMode ? '取消仁德' : '仁德',
+                  const Color(0xFF00695C), onToggleRenDe),
+            if (hasZhangBaWeapon && !isResponding)
+              _pill(isZhangBaMode ? '取消丈八' : '丈八出杀',
+                  const Color(0xFF4E342E), onToggleZhangBa),
+            if (hasTieSuoSelected && !isResponding)
+              _pill('重铸铁索', const Color(0xFF455A64), onRecastTieSuo),
+            _pill(
+              isConfirmAsk
+                  ? '发动'
+                  : (isChuHaiMode
+                      ? '确定发动'
+                      : (isTargetOnly
+                          ? (hasTarget ? '确定目标' : '请选目标')
+                          : (exactCount != null
+                              ? '确定 ($selectedCount/$exactCount)'
+                              : (selectedCount > 0
+                                  ? '确定 ($selectedCount)'
+                                  : '确定')))),
+              canConfirm ? const Color(0xFFB8860B) : const Color(0xFF37474F),
+              canConfirm ? onConfirm : null,
+              highlight: canConfirm,
             ),
-          // 第一行：状态徽章 + 倒计时 + 提示文字
-          Row(
+            if (exactCount == null)
+              _pill(
+                isConfirmAsk ? '放弃' : (isResponding ? 'PASS/放弃' : '结束出牌'),
+                const Color(0xFF37474F),
+                onPass,
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        // ② 古风暗金边框提示横幅（宽度自适应、最长 860，绝不横贯整屏）
+        Container(
+          constraints: const BoxConstraints(maxWidth: 860),
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: isResponding
+                  ? const [Color(0xF2321414), Color(0xF21A0A0A)]
+                  : const [Color(0xF2201A0E), Color(0xF2100C06)],
+            ),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: accent.withValues(alpha: 0.5), width: 1.2),
+            boxShadow: const [
+              BoxShadow(
+                  color: Color(0x66000000), blurRadius: 10, offset: Offset(0, 3)),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (isResponding)
-                Container(
-                  margin: const EdgeInsets.only(right: 8),
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFF5252),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: const Text('请响应',
-                      style: TextStyle(
-                          fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold)),
-                ),
-              if (secondsLeft > 0) ...[_countdown(), const SizedBox(width: 8)],
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (isResponding)
+                    Container(
+                      margin: const EdgeInsets.only(right: 8),
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFF5252),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: const Text('请响应',
+                          style: TextStyle(
+                              fontSize: 10,
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold)),
+                    ),
+                  if (secondsLeft > 0) ...[
+                    _countdown(),
+                    const SizedBox(width: 6),
+                  ],
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 640),
+                    child: Text(
                       isChuHaiMode
                           ? '【除害发动中】点击上方席位指定拼点目标，然后点【确定发动】'
                           : prompt,
                       style: TextStyle(
-                        color: isChuHaiMode ? Colors.cyanAccent : Colors.amberAccent,
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
+                        color:
+                            isChuHaiMode ? Colors.cyanAccent : const Color(0xFFF0DFAE),
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        height: 1.25,
                       ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    if (isTargetOnly && !hasTarget)
-                      const Text('↑ 请点击上方任意席位选择目标',
-                          style: TextStyle(fontSize: 11, color: Colors.cyanAccent))
-                    else if (selectedCount > 0 || exactCount != null)
-                      Text(
-                          exactCount != null
-                              ? '已选 $selectedCount / $exactCount 张${countOk ? "" : "（需选满 $exactCount 张）"}'
-                              : '已选 $selectedCount 张${isZhangBaMode ? "（丈八需 2 张）" : ""}',
-                          style: TextStyle(
-                              fontSize: 10,
-                              color: exactCount != null && !countOk
-                                  ? Colors.orangeAccent
-                                  : Colors.white54)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 7),
-          // 第二行：操作按钮整体居中
-          Wrap(
-            alignment: WrapAlignment.center,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              if (isSkillConvert)
-                TextButton(
-                  key: const ValueKey('skill-convert-cancel'),
-                  onPressed: onCancelSkill,
-                  child: const Text('取消转化',
-                      style: TextStyle(fontSize: 11, color: Colors.white70)),
-                ),
-              if (selectedCount > 0)
-                TextButton(
-                  onPressed: onCancelSelection,
-                  child: const Text('取消选择',
-                      style: TextStyle(fontSize: 11, color: Colors.white54)),
-                ),
-              if (hasChuHaiSkill && !isResponding)
-                _skillButton(
-                  label: '发动【除害】',
-                  activeLabel: '取消除害',
-                  active: isChuHaiMode,
-                  color: Colors.deepOrange[700]!,
-                  onTap: onToggleChuHai,
-                ),
-              if (hasZhiHengSkill && !isResponding)
-                _skillButton(
-                  label: '制衡',
-                  activeLabel: '取消制衡',
-                  active: isZhiHengMode,
-                  color: Colors.deepPurple,
-                  onTap: onToggleZhiHeng,
-                ),
-              if (hasRenDeSkill && !isResponding)
-                _skillButton(
-                  label: '仁德',
-                  activeLabel: '取消仁德',
-                  active: isRenDeMode,
-                  color: Colors.teal,
-                  onTap: onToggleRenDe,
-                ),
-              if (hasZhangBaWeapon && !isResponding)
-                _skillButton(
-                  label: '丈八出杀',
-                  activeLabel: '取消丈八',
-                  active: isZhangBaMode,
-                  color: Colors.brown,
-                  onTap: onToggleZhangBa,
-                ),
-              if (hasTieSuoSelected && !isResponding)
-                _skillButton(
-                  label: '重铸铁索',
-                  activeLabel: '重铸铁索',
-                  active: false,
-                  color: const Color(0xFF455A64),
-                  onTap: onRecastTieSuo,
-                ),
-              ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: canConfirm ? Colors.amber[700] : Colors.grey[700],
-                  padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 8),
-                ),
-                onPressed: canConfirm ? onConfirm : null,
-                child: Text(
-                  isConfirmAsk
-                      ? '发动'
-                      : (isChuHaiMode
-                          ? '确定发动'
-                          : (isTargetOnly
-                              ? (hasTarget ? '确定目标' : '请选目标')
-                              : (exactCount != null
-                                  ? '确定 ($selectedCount/$exactCount)'
-                                  : (selectedCount > 0
-                                      ? '确定 ($selectedCount)'
-                                      : '确定')))),
-                  style: TextStyle(
-                    color: canConfirm ? Colors.white : Colors.white38,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 12,
                   ),
-                ),
+                ],
               ),
-              // 弃牌阶段（exactCount != null）不可放弃，必须选满张数
-              if (exactCount == null)
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.blueGrey[800],
-                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-                  ),
-                  onPressed: onPass,
+              if (isTargetOnly && !hasTarget)
+                const Padding(
+                  padding: EdgeInsets.only(top: 3),
+                  child: Text('↑ 请点击上方任意席位选择目标',
+                      style: TextStyle(fontSize: 10.5, color: Colors.cyanAccent)),
+                )
+              else if (selectedCount > 0 || exactCount != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
                   child: Text(
-                      isConfirmAsk
-                          ? '放弃'
-                          : (isResponding ? 'PASS/放弃' : '结束出牌'),
-                      style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                      exactCount != null
+                          ? '已选 $selectedCount / $exactCount 张${countOk ? "" : "（需选满 $exactCount 张）"}'
+                          : '已选 $selectedCount 张${isZhangBaMode ? "（丈八需 2 张）" : ""}',
+                      style: TextStyle(
+                          fontSize: 10.5,
+                          color: exactCount != null && !countOk
+                              ? Colors.orangeAccent
+                              : Colors.white54)),
+                ),
+              if (totalSeconds > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 5),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(3),
+                    child: LinearProgressIndicator(
+                      value: barRatio,
+                      minHeight: 3,
+                      backgroundColor: const Color(0x33FFFFFF),
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        secondsLeft <= 5 ? const Color(0xFFFF1744) : accent,
+                      ),
+                    ),
+                  ),
                 ),
             ],
           ),
-        ],
+        ),
+      ],
+    );
+  }
+
+  /// 紧凑立体操作键（替代原来的通栏大按钮）
+  Widget _pill(String label, Color base, VoidCallback? onTap,
+      {bool highlight = false}) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [base.withValues(alpha: 0.95), base.withValues(alpha: 0.62)],
+          ),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: highlight ? const Color(0xFFFFD54F) : const Color(0x66C9A227),
+            width: highlight ? 1.6 : 1.0,
+          ),
+          boxShadow: const [
+            BoxShadow(
+                color: Color(0x55000000), blurRadius: 6, offset: Offset(0, 2)),
+          ],
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: onTap == null ? Colors.white30 : const Color(0xFFF5E9C8),
+          ),
+        ),
       ),
     );
   }

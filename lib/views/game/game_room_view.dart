@@ -158,7 +158,21 @@ extension _GameRoomViewExt on _GameRoomScreenState {
           ),
         ],
         const SizedBox(width: 4),
+                sep(),
+        // 背景音乐快捷开关：对局中随时一键停/启（同步 AppSettings + MCI）
         InkWell(
+          onTap: _toggleBgm,
+          child: Padding(
+            padding: const EdgeInsets.all(2),
+            child: Icon(
+              AppSettings.instance.bgmEnabled ? Icons.music_note : Icons.music_off,
+              size: 15,
+              color: AppSettings.instance.bgmEnabled
+                  ? const Color(0xFFFFD54F)
+                  : Colors.white38,
+            ),
+          ),
+        ),InkWell(
           onTap: () {
             showDialog(
               context: context,
@@ -190,6 +204,18 @@ extension _GameRoomViewExt on _GameRoomScreenState {
     );
   }
 
+  /// 对局内一键开/关背景音乐（与设置页共用 AppSettings，立即写入并作用于 MCI）
+  void _toggleBgm() {
+    final s = AppSettings.instance;
+    s.bgmEnabled = !s.bgmEnabled;
+    s.save();
+    AudioService.instance.applyBgmSettings();
+    if (s.bgmEnabled) {
+      _syncBgm();
+    }
+    _refresh(() {});
+    _showToast(s.bgmEnabled ? '背景音乐已开启' : '背景音乐已关闭');
+  }
   // ---------- 牌桌 ----------
 
   Widget _buildBoard(bool isTargetSelecting) {

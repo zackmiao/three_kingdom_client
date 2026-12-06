@@ -197,10 +197,14 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
             (c) => c.index == list.first,
             orElse: () => _handCards.first,
           );
-          // 声明牌名：未强化时由「源牌类型」自动决定（闪→殺、杀→閃），
-          // 强化后用面板选项（0=殺 1=雷殺 2=火殺 3=閃 4=桃 5=酒）
+          // 声明牌名：
+          // ① 被动响应（求闪/求杀/濒死求桃）→ 由服务端询问文案锁定（_longDanDeclared），
+          //    绝不能按源牌反推，否则求【闪】时会误声明成【殺】并要求选目标；
+          // ② 出牌阶段 → 强化期用面板选项，常规期由源牌类型决定（闪→殺、杀→閃）。
           final String declared;
-          if (_longDanUpgraded) {
+          if (_inResponseAsk && _longDanDeclared.isNotEmpty) {
+            declared = _longDanDeclared;
+          } else if (_longDanUpgraded) {
             const upgradedLabels = <String>[
               'SHA', 'THUNDER_SHA', 'FIRE_SHA', 'SHAN', 'TAO', 'JIU'
             ];
@@ -210,7 +214,7 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
             final srcKey = longDanCard.typeKey.toUpperCase();
             declared = srcKey == 'SHAN' ? 'SHA' : 'SHAN';
           }
-          if (_isResponding) {
+          if (_inResponseAsk) {
             // 响应需要【闪】的场合：杀→闪
             _sendResponse(
                 'CONVERT:LONGDAN:${longDanCard.cardId}:$declared:');
@@ -1320,7 +1324,7 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     // 选了主动技以后可以用任意牌当技能消耗（或由技能做转化），不做置暗
     if (_activeSkill != null) {
       // 【龙胆】只亮可转化的基本牌：常规只亮【闪】（当普通【杀】），积著强化后亮全部基本牌
-      if (_activeSkill == '龙胆' && !_isResponding) {
+      if (_activeSkill == '龙胆' && !_inResponseAsk) {
         if (_longDanUpgraded) {
           const basic = {'SHA', 'FIRE_SHA', 'THUNDER_SHA', 'SHAN', 'TAO', 'JIU'};
           return basic.contains(card.typeKey);
@@ -1332,13 +1336,15 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
           // 武圣/龙胆/倾国 之类可以把某些牌当闪用
           if (_activeSkill == '武圣') return true;
           if (_activeSkill == '龙胆') {
-            // 龙胆：无蓄力时只能打真【闪】；有蓄力时 闪 或 杀类（杀→闪），积著强化后任意基本牌
-            if (_chargeCount < 1) return card.typeKey == 'SHAN';
+            // 求【闪】：真【闪】本来就能直接打出（不走技能）；
+            // 龙胆模式下只亮「可转化的源牌」—— 常规为【杀】类，积著强化为除【闪】外的基本牌。
+            if (card.typeKey.toUpperCase() == 'SHAN') return false;
+            if (_chargeCount < 1) return false;
             if (_longDanUpgraded) {
-              const basic = {'SHA', 'FIRE_SHA', 'THUNDER_SHA', 'SHAN', 'TAO', 'JIU'};
-              return basic.contains(card.typeKey);
+              const basic = {'SHA', 'FIRE_SHA', 'THUNDER_SHA', 'TAO', 'JIU'};
+              return basic.contains(card.typeKey.toUpperCase());
             }
-            return card.typeKey == 'SHAN' || isSha;
+            return isSha;
           }
           if (_activeSkill == '倾国') return true;
           return card.typeKey == 'SHAN';
@@ -1347,11 +1353,12 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
           if (isSha) return true;
           if (_activeSkill == '武圣') return true;
           if (_activeSkill == '龙胆') {
-            // 龙胆：无蓄力时只能打真【杀】；有蓄力时 闪→杀，积著强化后任意基本牌
+            // 求【杀】：真【杀】本来就能直接打出（上一行已 return true）；
+            // 龙胆模式下只亮可转化的源牌 —— 常规为【闪】，积著强化为除杀类外的基本牌。
             if (_chargeCount < 1) return false;
             if (_longDanUpgraded) {
-              const basic = {'SHA', 'FIRE_SHA', 'THUNDER_SHA', 'SHAN', 'TAO', 'JIU'};
-              return basic.contains(card.typeKey);
+              const basic = {'SHAN', 'TAO', 'JIU'};
+              return basic.contains(card.typeKey.toUpperCase());
             }
             return card.typeKey == 'SHAN';
           }

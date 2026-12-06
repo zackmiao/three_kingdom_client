@@ -240,6 +240,30 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   /// 直接用底部提示 + 手牌下半部分铭牌（模式二）。
   bool get _conversionNeedsPanel => _conversionOptions.length > 1;
 
+  /// 当前是否处于「服务端要求打出一张牌」的被动响应（求闪/求杀/濒死求桃）。
+  /// 只看询问文案，避免依赖可能被倒计时清掉的 _isResponding。
+  bool get _inResponseAsk {
+    final p = _askPrompt ?? '';
+    if (p.isEmpty) return false;
+    if (p.contains('濒死')) return true;
+    if (promptAsksShan(p) || promptAsksSha(p)) return true;
+    return p.contains('请打出') &&
+        (p.contains('【闪】') || p.contains('【杀】') || p.contains('【桃】'));
+  }
+
+  /// 被动响应时【龙胆】唯一可声明的牌型（主动出牌阶段返回空串）。
+  /// 求【闪】→ SHAN；求【杀】→ SHA；濒死求【桃】→ TAO（仅【积著】强化期）。
+  String get _longDanDeclared {
+    if (!_inResponseAsk) return '';
+    final p = _askPrompt ?? '';
+    if (promptAsksShan(p)) return 'SHAN';
+    if (promptAsksSha(p)) return 'SHA';
+    if (p.contains('【桃】') || p.contains('濒死')) {
+      return _longDanUpgraded ? 'TAO' : '';
+    }
+    return '';
+  }
+
   /// 转化声明为【桃】/【酒】时是自用牌：目标恒为自己，不进入选目标流程。
   bool get _conversionSelfTarget {
     if (!_isConverting) return false;
@@ -271,13 +295,15 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       // 积著强化：基本牌 → 任意基本牌（6 选 1），次数用尽的项照样列出但灰化
       return const <String>['殺', '雷殺', '火殺', '閃', '桃', '酒'];
     }
-    // 常规【龙胆】：唯一可声明牌型 —— 求【闪】时把【杀】当【闪】打出；
-    // 其余场合（出牌阶段、求【杀】响应）一律把【闪】当普通【杀】（不可声明雷/火）。
-    final String prompt = _askPrompt ?? '';
-    if (_isResponding &&
-        prompt.contains('【闪】') &&
-        !prompt.contains('视为【杀】')) {
-      return const <String>['閃'];
+    // 常规【龙胆】：可声明牌型由「当前询问文案」决定，而不是由 _isResponding 决定
+    // （倒计时超时/状态刷新曾把 _isResponding 清成 false，导致求【闪】时误显示【殺】并要求选目标）。
+    switch (_longDanDeclared) {
+      case 'SHAN':
+        return const <String>['閃'];
+      case 'TAO':
+        return const <String>['桃'];
+      case 'SHA':
+        return const <String>['殺'];
     }
     return const <String>['殺'];
   }
@@ -442,8 +468,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     final isTargetSelecting = _isChuHaiMode ||
         _isZhangBaMode ||
         _isRenDeMode ||
-        // 【桃】【酒】转化是自用牌，不进入选目标态（避免把别的角色点亮成目标）
-        (_activeSkill != null && !_conversionSelfTarget) ||
+        // 【桃】【酒】转化是自用牌、被动响应是「打出」牌：都不进入选目标态
+        (_activeSkill != null && !_conversionSelfTarget && !_inResponseAsk) ||
         (_askPrompt != null && _askPrompt!.contains('【选择目标】')) ||
         (_selectedIndices.isNotEmpty &&
             !_isResponding &&

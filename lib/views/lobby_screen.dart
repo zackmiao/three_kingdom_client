@@ -117,8 +117,10 @@ class _LobbyScreenState extends State<LobbyScreen> {
     // 进大厅就拉一次房间列表
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _refreshRooms();
-      // 启动时静默检查一次更新（发现新版本才弹窗）
-      _checkUpdate(silent: true);
+    });
+    // 延迟 500ms 静默检查一次更新（发现新版本才弹窗，失败只写日志不打扰）
+    Future<void>.delayed(const Duration(milliseconds: 500), () {
+      if (mounted) _checkUpdate(silent: true);
     });
   }
 
@@ -130,23 +132,68 @@ class _LobbyScreenState extends State<LobbyScreen> {
   Future<void> _checkUpdate({bool silent = false}) async {
     if (_checkingUpdate) return;
     setState(() => _checkingUpdate = true);
+    if (!silent) {
+      showUpdateSnack(context, '正在检查更新…（${AppConfig.latestReleaseApi}）',
+          color: const Color(0xFF33691E));
+    }
     try {
-      final result = await UpdateService.instance.checkForUpdate();
+      final outcome = await UpdateService.instance.checkForUpdate();
       if (!mounted) return;
-      if (result == null) {
+
+      // ① 未配置更新源：绝不假装「已是最新」
+      if (outcome.notConfigured) {
+        debugPrint('[更新] ${outcome.error}');
         if (!silent) {
-          showUpdateSnack(context, '检查更新失败：请检查网络或代理设置',
-              color: const Color(0xFF6D4C41));
+          showUpdateSnack(
+            context,
+            '未配置更新源：${outcome.error}',
+            color: const Color(0xFF8E0000),
+          );
         }
         return;
       }
+
+      // ② 请求失败：把真实原因（含状态码）告诉用户
+      if (outcome.failed) {
+        debugPrint('[更新] 检查失败：${outcome.error}');
+        if (!silent) {
+          showUpdateSnack(
+            context,
+            '检查失败：${outcome.error}',
+            color: const Color(0xFF8E0000),
+          );
+        }
+        return;
+      }
+
+      final result = outcome.result!;
+      // ③ 已是最新
       if (result.level == UpdateLevel.none) {
         if (!silent) {
-          showUpdateSnack(context, '已是最新版本 ${AppConfig.displayVersion}');
+          showUpdateSnack(
+            context,
+            '当前已是最新版本 ${AppConfig.displayVersion}（远端 v${normalizeVersion(result.release.tagName)}）',
+          );
         }
         return;
       }
+
+      // ④ 有新版本
+      if (!silent) {
+        showUpdateSnack(
+          context,
+          '发现新版本 v${normalizeVersion(result.release.tagName)}',
+          color: result.level == UpdateLevel.forced
+              ? const Color(0xFFB71C1C)
+              : const Color(0xFF33691E),
+        );
+      }
       await UpdateDialog.show(context, result);
+    } catch (e) {
+      debugPrint('[更新] 未捕获异常：$e');
+      if (!silent && mounted) {
+        showUpdateSnack(context, '检查失败：$e', color: const Color(0xFF8E0000));
+      }
     } finally {
       if (mounted) setState(() => _checkingUpdate = false);
     }

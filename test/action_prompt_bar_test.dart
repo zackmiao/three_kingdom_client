@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:three_kingdom_client/views/components/action_prompt_bar.dart';
 
-Widget _wrap(Widget child) => MaterialApp(home: Scaffold(body: Column(children: [child])));
+Widget _wrap(Widget child) =>
+    MaterialApp(home: Scaffold(body: Column(children: [child])));
 
 ActionPromptBar _bar({
   required bool hasTarget,
@@ -35,26 +36,30 @@ ActionPromptBar _bar({
 }
 
 void main() {
-  testWidgets('只选目标的询问：未选目标时确定按钮禁用', (tester) async {
-    await tester.pumpWidget(_wrap(_bar(hasTarget: false, onConfirm: () {})));
+  // v1.1.0 起提示栏改为「悬浮古风面板 + 紧凑立体操作键」：
+  // 按钮是 GestureDetector 包裹的 _pill，禁用态没有 onTap，因此断言改为「点不动」。
+  testWidgets('只选目标的询问：未选目标时确定键禁用', (tester) async {
+    var confirmed = false;
+    await tester.pumpWidget(
+        _wrap(_bar(hasTarget: false, onConfirm: () => confirmed = true)));
     expect(find.text('请选目标'), findsOneWidget);
-    final btn = tester.widget<ElevatedButton>(
-      find.widgetWithText(ElevatedButton, '请选目标'),
-    );
-    expect(btn.onPressed, isNull);
+    await tester.tap(find.text('请选目标'));
+    await tester.pump();
+    expect(confirmed, isFalse, reason: '未选目标时确定键必须点不动');
     expect(find.text('↑ 请点击上方任意席位选择目标'), findsOneWidget);
   });
 
   testWidgets('只选目标的询问：选好目标后可以确定并触发回调', (tester) async {
     var confirmed = false;
-    await tester.pumpWidget(_wrap(_bar(hasTarget: true, onConfirm: () => confirmed = true)));
+    await tester.pumpWidget(_wrap(
+        _bar(hasTarget: true, onConfirm: () => confirmed = true)));
     expect(find.text('确定目标'), findsOneWidget);
     await tester.tap(find.text('确定目标'));
     await tester.pump();
     expect(confirmed, isTrue);
   });
 
-  testWidgets('普通出牌询问：未选牌时确定按钮禁用，选牌后可用', (tester) async {
+  testWidgets('普通出牌询问：未选牌时确定键禁用，选牌后可用', (tester) async {
     var confirmed = false;
     await tester.pumpWidget(_wrap(_bar(
       hasTarget: false,
@@ -62,8 +67,10 @@ void main() {
       isTargetOnly: false,
       selectedCount: 0,
     )));
-    final disabled = tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, '确定'));
-    expect(disabled.onPressed, isNull);
+    expect(find.text('确定'), findsOneWidget);
+    await tester.tap(find.text('确定'));
+    await tester.pump();
+    expect(confirmed, isFalse);
 
     await tester.pumpWidget(_wrap(_bar(
       hasTarget: false,
@@ -75,4 +82,5 @@ void main() {
     await tester.pump();
     expect(confirmed, isTrue);
   });
+
 }

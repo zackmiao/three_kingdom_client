@@ -283,13 +283,41 @@ class AudioService {
       final fileName = _handleFileNames.putIfAbsent(
           rel, () => 'h${_handleFileNames.length}.mp3');
       await _ensureAsset('$_handleDir/$rel', fileName);
+      // 预热：常用音效一次性 open 好（别名常驻），播放时只剩 seek+play
+      final warmKey = '$_handleDir/$rel';
+      final warmPath = _paths[warmKey];
+      if (warmPath != null && _mci != null && !_warmAliases.containsKey(warmKey)) {
+        final warmAlias = 'warm${_aliasSeq++}';
+        if (_mciSend('open "$warmPath" type mpegvideo alias $warmAlias') == 0) {
+          _warmAliases[warmKey] = warmAlias;
+        }
+      }
     }
   }
 
   /// 已有缓存路径时零 IO 同步播放（返回 false 表示未缓存，调用方再走异步路径）。
+  /// 预热别名：预加载阶段就把 mp3 `open` 好，播放时只做 seek+play，
+  /// 避免每次音效都在 UI 线程里做一次 `open ... type mpegvideo`（约 3~10ms 磁盘 IO）。
+  final Map<String, String> _warmAliases = <String, String>{};
+
+  /// 已有缓存路径时零 IO 同步播放（返回 false 表示未缓存，调用方再走异步路径）。
   bool _playCached(String relPath, double effective, bool loop) {
-    final path = _paths['$_handleDir/$relPath'];
-    if (path == null || _mci == null || !_ready) return false;
+    if (_mci == null || !_ready) return false;
+    final key = '$_handleDir/$relPath';
+    final path = _paths[key];
+    if (path == null) return false;
+
+    // ① 预热别名命中：stop → seek 0 → setaudio → play（纯内存态命令，无磁盘 IO）
+    final warm = _warmAliases[key];
+    if (warm != null) {
+      _mciSend('stop $warm');
+      _mciSend('seek $warm to start');
+      _mciSend(
+          'setaudio $warm volume to ${(effective.clamp(0.0, 1.0) * 1000).round()}');
+      if (_mciSend('play $warm${loop ? ' repeat' : ''}') == 0) return true;
+    }
+
+    // ② 未预热（冷门素材首次播放）：open → play → 定时 close
     if (!File(path).existsSync()) return false;
     final alias = 'tk${_aliasSeq++}';
     if (_mciSend('open "$path" type mpegvideo alias $alias') != 0) return false;
@@ -306,7 +334,6 @@ class AudioService {
     });
     return true;
   }
-
   /// 播放 `assets/audio/handle` 下的 mp3。
   /// [relPath] 形如 `卡牌音效/01【音效】普杀-1.mp3`。
   Future<void> playHandle(String relPath,
