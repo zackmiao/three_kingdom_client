@@ -33,6 +33,10 @@ class HandCardArea extends StatefulWidget {
   /// 技能转化时（如武圣）被选中手牌中央的铭牌文案（「殺 / 雷殺 / 火殺」）。
   final String? conversionLabel;
 
+  /// 唯一可声明牌型（模式二）：不给中央面板，改为在每张可转化手牌下半部分
+  /// 贴一枚横向铭牌（如红底「閃」），引导玩家直接点牌。
+  final String? conversionBadge;
+
   const HandCardArea({
     super.key,
     required this.handCards,
@@ -46,6 +50,7 @@ class HandCardArea extends StatefulWidget {
     this.shaBonus = false,
     this.onSlideSelect,
     this.conversionLabel,
+    this.conversionBadge,
   });
 
   /// 单张手牌标准外框（全项目共用，禁止在特殊状态分支里改尺寸）
@@ -166,6 +171,20 @@ class _HandCardAreaState extends State<HandCardArea> {
                 text: widget.conversionLabel!,
                 unit: unit,
               ),
+            ),
+          ),
+        ),
+      // 模式二（唯一可声明牌型）：所有可转化的手牌下半部分贴横向铭牌，
+      // 玩家一眼看出「这张牌会被当成什么」，无需中央面板。
+      if (!isSelected && playable && widget.conversionBadge != null)
+        Positioned(
+          left: 10,
+          right: 10,
+          bottom: 12,
+          child: IgnorePointer(
+            child: _ConversionBottomBadge(
+              text: widget.conversionBadge!,
+              unit: unit,
             ),
           ),
         ),
@@ -396,6 +415,45 @@ class _ConversionNamePlate extends StatelessWidget {
           height: 1.0,
           color: const Color(0xFF5A1114),
           shadows: const [Shadow(color: Colors.white70, blurRadius: 6)],
+        ),
+      ),
+    );
+  }
+}
+
+/// 模式二（唯一可声明牌型）手牌下半部分的横向铭牌：红底白字，如「閃」「殺」。
+class _ConversionBottomBadge extends StatelessWidget {
+  final String text;
+  final double unit;
+
+  const _ConversionBottomBadge({required this.text, required this.unit});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 8 * unit, vertical: 2.5 * unit),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xF2C62828), Color(0xF28E0000)],
+        ),
+        borderRadius: BorderRadius.circular(3 * unit),
+        border: Border.all(color: const Color(0xFFFFD54F), width: 1.2),
+        boxShadow: const [
+          BoxShadow(color: Color(0x99000000), blurRadius: 6, offset: Offset(0, 2)),
+        ],
+      ),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        maxLines: 1,
+        overflow: TextOverflow.clip,
+        style: TextStyle(
+          fontSize: 15 * unit,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 1,
+          height: 1.0,
+          color: Colors.white,
+          shadows: const [Shadow(color: Color(0xCC000000), blurRadius: 4)],
         ),
       ),
     );

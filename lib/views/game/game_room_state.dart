@@ -658,6 +658,10 @@ extension _GameRoomStateExt on _GameRoomScreenState {
           ..addAll(rawAbolished.split(',').where((e) => e.trim().isNotEmpty));
       }
       if (part.startsWith('FACTION:')) _myFaction = part.substring(8).trim();
+      if (part.startsWith('LONGDANUP:')) {
+        // 【积著】强化期：服务端显式下发（「协力成功」徽章名不带后缀，客户端不靠解标记猜）
+        _longDanUpgradedFlag = part.substring(11).trim() == '1';
+      }
       if (part.startsWith('EXILE:')) _myExileCount = int.tryParse(part.substring(6)) ?? 0;
       if (part.startsWith('YIJUECANCEL:')) {
         // 义绝：本回合被保护的角色，谋关羽不能对其使用任何牌

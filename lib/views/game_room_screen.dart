@@ -236,9 +236,14 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   /// 【武圣】只能声明 殺/雷殺/火殺；【龙胆】常规为 殺/閃，积著强化后为任意基本牌。
   bool get _isConverting => _activeSkill == '武圣' || _activeSkill == '龙胆';
 
+  /// 双模式分流：可声明牌型 ≥2 → 中央古风面板（模式一）；唯一 → 不弹面板，
+  /// 直接用底部提示 + 手牌下半部分铭牌（模式二）。
+  bool get _conversionNeedsPanel => _conversionOptions.length > 1;
+
   /// 【积著】协力成功期间【龙胆】升级为「基本牌→任意基本牌」。
-  bool get _longDanUpgraded =>
-      _myMarks.any((m) => m.name.contains('龙胆强化'));
+  /// 服务端以 `LONGDANUP:1` 下发（武将卡徽章统一叫「协力成功」，不再带后缀）。
+  bool _longDanUpgradedFlag = false;
+  bool get _longDanUpgraded => _longDanUpgradedFlag;
 
   List<String> get _conversionOptions {
     if (_activeSkill != '龙胆') return const <String>['殺', '雷殺', '火殺'];
@@ -246,13 +251,15 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       // 积著强化：基本牌 → 任意基本牌（6 选 1）
       return const <String>['殺', '雷殺', '火殺', '閃', '桃', '酒'];
     }
-    // 常规：阶段一同时展示两种「能变成什么」；阶段二按已选手牌过滤
-    final String? selType = _selectedSingleTypeKey();
-    if (selType == 'SHAN') return const <String>['殺'];
-    if (selType == 'SHA' || selType == 'FIRE_SHA' || selType == 'THUNDER_SHA') {
+    // 常规【龙胆】：唯一可声明牌型 —— 求【闪】时把【杀】当【闪】打出；
+    // 其余场合（出牌阶段、求【杀】响应）一律把【闪】当普通【杀】（不可声明雷/火）。
+    final String prompt = _askPrompt ?? '';
+    if (_isResponding &&
+        prompt.contains('【闪】') &&
+        !prompt.contains('视为【杀】')) {
       return const <String>['閃'];
     }
-    return const <String>['殺', '閃'];
+    return const <String>['殺'];
   }
 
   String get _conversionLabel =>
@@ -423,10 +430,10 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
             const GameBackground(),
             LayoutBuilder(
               builder: (context, stageBox) {
-                // 底部（提示栏 + 手牌/武将区）只占 26%~28%，把纵向空间还给牌桌
+                // 底部（提示栏 + 手牌/武将区）占 30%~32%，保证手牌舒展且不挤压牌桌
                 final bottomH = stageBox.maxHeight.isFinite
-                    ? (stageBox.maxHeight * 0.27).clamp(206.0, 300.0).toDouble()
-                    : 254.0;
+                    ? (stageBox.maxHeight * 0.31).clamp(240.0, 360.0).toDouble()
+                    : 291.0;
                 return Column(
                   children: [
                     const SizedBox(height: 46),
@@ -444,9 +451,10 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
             // 特效层
             ..._buildEffects(),
             // 技能转化浮层（通用组件 SkillConversionOverlay）：无极淡上下暗角 + 悬浮排版
-            if (_isConverting && _selectedIndices.isEmpty)
+            // 双模式分流：可声明牌型 ≥2 才弹中央面板；唯一可声明时直接用手牌上的铭牌（模式二）
+            if (_isConverting && _conversionNeedsPanel && _selectedIndices.isEmpty)
               const Positioned.fill(child: ConversionVignette()),
-            if (_isConverting)
+            if (_isConverting && _conversionNeedsPanel)
               Positioned.fill(
                 child: Align(
                   alignment: const Alignment(0, -0.34),

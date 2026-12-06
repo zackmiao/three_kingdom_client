@@ -147,8 +147,12 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                           enabled: _askPrompt != null,
                           isPlayable: _isCardPlayableNow,
                           shaBonus: _myMarks.any((m) => m.name.contains('酒')),
-                          // 技能转化：被选中的手牌中央贴「殺/雷殺/火殺」铭牌
-                          conversionLabel: _activeSkill == '武圣'
+                          // 技能转化：模式一（多选声明）在选中牌中央贴铭牌；
+                          // 模式二（唯一声明）改为给所有可转化手牌贴下半部横向铭牌
+                          conversionLabel: _isConverting && _conversionNeedsPanel
+                              ? _conversionLabel
+                              : null,
+                          conversionBadge: _isConverting && !_conversionNeedsPanel
                               ? _conversionLabel
                               : null,
                           // 弃牌阶段：按住横向滑动即可连续勾选，不必一张张点
@@ -749,6 +753,12 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
   /// 技能「条件不满足」的原因（只置灰压暗，不挂锁）：返回 null 表示条件满足。
   String? _skillConditionReason(SkillModel sk) {
     if (!sk.isManual) return null; // 被动/锁定技常驻生效
+    // 响应期转化技（武圣 / 龙胆）：服务端把技能标成「不可发动」，
+    // 但只要手里还有可转化的基本牌，这一手就该保持可点。
+    if ((sk.name == '龙胆' || sk.name == '武圣') && _isResponding) {
+      const basic = {'SHA', 'FIRE_SHA', 'THUNDER_SHA', 'SHAN', 'TAO', 'JIU'};
+      if (_handCards.any((c) => basic.contains(c.typeKey))) return null;
+    }
     if (!sk.usable) {
       return sk.hasCounter ? '本阶段次数已用完' : '当前不可发动';
     }
@@ -768,6 +778,15 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
         break;
       case '龙胆':
         if (_chargeCount < 1) return '蓄力点不足（需 ≥1）';
+        if (_longDanUpgraded) {
+          const basic = {'SHA', 'FIRE_SHA', 'THUNDER_SHA', 'SHAN', 'TAO', 'JIU'};
+          if (!_handCards.any((c) => basic.contains(c.typeKey))) {
+            return '没有可转化的基本牌';
+          }
+        } else if (!_handCards.any((c) => c.typeKey == 'SHAN')) {
+          // 常规【龙胆】只能把【闪】当普通【杀】
+          return '没有可转化的【闪】';
+        }
         break;
       case '协击':
       case '积著':

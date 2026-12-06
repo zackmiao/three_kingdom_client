@@ -9,22 +9,21 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     if (_isDiscardPhase && _discardRequired != null) {
       return '【弃牌阶段】你的手牌超过上限，请弃置 $_discardRequired 张手牌（已选 ${_selectedIndices.length} / $_discardRequired 张）';
     }
-    // 技能转化（武圣）：引导文案与【取消转化】统一放这里，中央浮层不再重复
-    if (_activeSkill == '武圣') {
+    // 技能转化（武圣 / 龙胆）：引导文案与【取消转化】统一放这里，中央浮层不再重复
+    if (_isConverting) {
+      final String target = _conversionLabel;
+      final String tail = _isResponding ? '（点手牌后点【确定】）' : '（点手牌后选择目标）';
       if (_selectedIndices.isEmpty) {
+        if (!_conversionNeedsPanel) {
+          // 模式二：唯一可声明牌型 —— 不弹面板，直接引导选一张可转化的基本牌
+          return '请选择一张基本牌转化为【$target】$tail';
+        }
+        final String charge = _activeSkill == '龙胆' ? '（已蓄力 $_chargeCount/3）' : '';
         return _isResponding
-            ? '你可发动武圣，将 1 张手牌当【$_conversionLabel】打出（点手牌后点【确定】）'
-            : '你可发动武圣，将 1 张手牌当【$_conversionLabel】使用（点手牌后选择目标）';
+            ? '你可发动$_activeSkill，将 1 张手牌当【$target】打出$charge（点手牌后点【确定】）'
+            : '你可发动$_activeSkill，将 1 张手牌当【$target】使用$charge（点手牌后选择目标）';
       }
-      return '选择 1 名角色，作为【$_conversionLabel】的目标';
-    }
-    if (_activeSkill == '龙胆') {
-      if (_selectedIndices.isEmpty) {
-        return _isResponding
-            ? '你可发动龙胆，消耗 1 点蓄力将 1 张手牌当【$_conversionLabel】打出（已蓄力 $_chargeCount/3）'
-            : '你可发动龙胆，消耗 1 点蓄力将 1 张手牌当【$_conversionLabel】使用（已蓄力 $_chargeCount/3）';
-      }
-      return '选择 1 名角色，作为【$_conversionLabel】的目标';
+      return '选择 1 名角色，作为【$target】的目标';
     }
     if (_activeSkill == '据守') {
       final n = _selectedIndices.length + _juShouEquips.length;
@@ -1303,14 +1302,13 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
 
     // 选了主动技以后可以用任意牌当技能消耗（或由技能做转化），不做置暗
     if (_activeSkill != null) {
-      // 【龙胆】只亮可转化的基本牌：常规 杀/闪，积著强化后 杀/闪/桃/酒
+      // 【龙胆】只亮可转化的基本牌：常规只亮【闪】（当普通【杀】），积著强化后亮全部基本牌
       if (_activeSkill == '龙胆' && !_isResponding) {
-        const basic = {'SHA', 'FIRE_SHA', 'THUNDER_SHA', 'SHAN', 'TAO', 'JIU'};
-        if (_longDanUpgraded) return basic.contains(card.typeKey);
-        return card.typeKey == 'SHA' ||
-            card.typeKey == 'FIRE_SHA' ||
-            card.typeKey == 'THUNDER_SHA' ||
-            card.typeKey == 'SHAN';
+        if (_longDanUpgraded) {
+          const basic = {'SHA', 'FIRE_SHA', 'THUNDER_SHA', 'SHAN', 'TAO', 'JIU'};
+          return basic.contains(card.typeKey);
+        }
+        return card.typeKey == 'SHAN';
       }
       if (_isResponding) {
         if (prompt != null && prompt.contains('【闪】') && !prompt.contains('视为【杀】')) {

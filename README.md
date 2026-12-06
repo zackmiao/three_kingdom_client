@@ -585,3 +585,14 @@ lib/
 | 转化提示栏 | `ActionPromptBar` 的显示条件由 `_activeSkill == '武圣'` 改为 `_isConverting`（含【龙胆】），底部提示与倒计时对两个转化技都生效 |
 
 - 验证：`flutter analyze --no-pub` No issues、`flutter test --no-pub` **124 passed**、`flutter build windows --release --no-pub` 20.7s。
+## 本轮：底部比例复原 + 转化技双模式分流 + 龙胆链路
+
+| 项 | 实现 |
+| --- | --- |
+| 底部手牌区复原 | 底部（提示栏 + 手牌/武将区）总高由 27% 调回 **31%**（`(maxHeight * 0.31).clamp(240, 360)`），手牌回到标准卡牌尺寸不再挤压；`test/game_room_layout_test.dart` 四尺寸（1500×940 / 1920×1080 / 1000×627 / 2560×1417）无 RenderFlex 溢出 |
+| 主视角武将卡 | 仍是 `LayoutBuilder` 取可用高 `h`、`SizedBox(width: h * 0.75, height: h)`，随底部复原一起变高，宽高比保持不变；装备栏与技能列 `crossAxisAlignment: end` 与其底边对齐 |
+| 转化双模式分流 | `_conversionNeedsPanel = _conversionOptions.length > 1`：≥2 项（武圣 3 项 / 强化龙胆 6 项）走中央 `SkillConversionOverlay` 面板；唯一项（常规龙胆 殺/閃、响应求牌）**不弹面板**，底部提示改「请选择一张基本牌转化为【X】」，并在每张可转化手牌下半部分贴红底横向铭牌（`HandCardArea.conversionBadge`） |
+| 龙胆可点与可用 | 技能按钮：出牌阶段需有蓄力 + 对应可转化手牌（常规只要【闪】、强化任意基本牌），响应期只要有可转化基本牌即保持可点；`_isCardPlayableNow` 常规态只亮【闪】 |
+| 强化期判断 | 改读 `SYNC_STATE` 的 `LONGDANUP:1`（不再解标记名，避免「协力成功」统一文案后失效） |
+
+- 验证：`flutter analyze --no-pub` No issues、`flutter test --no-pub` **127 passed**（新增 `test/hand_card_conversion_badge_test.dart` 3 条）、`flutter build windows --release --no-pub` 21.7s。
