@@ -240,6 +240,13 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   /// 直接用底部提示 + 手牌下半部分铭牌（模式二）。
   bool get _conversionNeedsPanel => _conversionOptions.length > 1;
 
+  /// 转化声明为【桃】/【酒】时是自用牌：目标恒为自己，不进入选目标流程。
+  bool get _conversionSelfTarget {
+    if (!_isConverting) return false;
+    final label = _conversionLabel;
+    return label == '桃' || label == '酒';
+  }
+
   /// 【积著】协力成功期间【龙胆】升级为「基本牌→任意基本牌」。
   /// 服务端以 `LONGDANUP:1` 下发（武将卡徽章统一叫「协力成功」，不再带后缀）。
   bool _longDanUpgradedFlag = false;
@@ -435,7 +442,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     final isTargetSelecting = _isChuHaiMode ||
         _isZhangBaMode ||
         _isRenDeMode ||
-        _activeSkill != null ||
+        // 【桃】【酒】转化是自用牌，不进入选目标态（避免把别的角色点亮成目标）
+        (_activeSkill != null && !_conversionSelfTarget) ||
         (_askPrompt != null && _askPrompt!.contains('【选择目标】')) ||
         (_selectedIndices.isNotEmpty &&
             !_isResponding &&

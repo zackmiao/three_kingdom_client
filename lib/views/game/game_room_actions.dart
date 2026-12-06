@@ -24,9 +24,18 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
           return '请选择一张基本牌转化为【$target】$tail';
         }
         final String charge = _activeSkill == '龙胆' ? '（已蓄力 $_chargeCount/3）' : '';
+        if (_conversionSelfTarget) {
+          // 【桃】【酒】是自用牌：选完手牌直接点【确定】，不提示选角色
+          return _isResponding
+              ? '你可发动$_activeSkill，将 1 张手牌当【$target】用在自己身上$charge（点手牌后点【确定】）'
+              : '你可发动$_activeSkill，将 1 张手牌当【$target】使用$charge（点手牌后点【确定】，目标是自己）';
+        }
         return _isResponding
             ? '你可发动$_activeSkill，将 1 张手牌当【$target】打出$charge（点手牌后点【确定】）'
             : '你可发动$_activeSkill，将 1 张手牌当【$target】使用$charge（点手牌后选择目标）';
+      }
+      if (_conversionSelfTarget) {
+        return '已选定 1 张手牌，点【确定】把它当【$target】用在自己身上';
       }
       return '选择 1 名角色，作为【$target】的目标';
     }
@@ -213,21 +222,24 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
             });
             return;
           }
-          if (declared == 'SHAN' || declared == 'TAO' || declared == 'JIU') {
-            _showToast('【龙胆】把牌当【${declared == 'SHAN' ? '闪' : (declared == 'TAO' ? '桃' : '酒')}】只能在需要打出时使用');
+          // 【闪】只能「打出」；【桃】【酒】是自用牌：目标永远是玩家自己，不再要求选角色
+          if (declared == 'SHAN') {
+            _showToast('【龙胆】把牌当【闪】只能在需要打出【闪】时使用');
             return;
           }
-          if (target == null) {
+          final bool selfUse = declared == 'TAO' || declared == 'JIU';
+          if (!selfUse && target == null) {
             _showToast('【龙胆】请指定一名目标');
             return;
           }
+          final String finalTarget = selfUse ? widget.playerId : (target ?? widget.playerId);
           // 与【武圣】统一走通用转化协议 USE_SKILL_CONVERT（LONGDAN|uid|声明|目标）
           _socket.sendPacket(Packet(
             command: Command.USE_SKILL_CONVERT,
             senderId: widget.playerId,
-            data: 'LONGDAN|${longDanCard.cardId}|$declared|$target',
+            data: 'LONGDAN|${longDanCard.cardId}|$declared|$finalTarget',
           ));
-          _flashConvertBeam(target, declared);
+          if (!selfUse) _flashConvertBeam(finalTarget, declared);
           _refresh(() {
             _activeSkill = null;
             _selectedIndices.clear();

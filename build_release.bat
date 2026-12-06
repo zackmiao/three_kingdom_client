@@ -33,8 +33,7 @@ echo.
 
 rem ---------- locate mvn ----------
 set "MVN="
-where mvn >nul 2>nul
-if not errorlevel 1 set "MVN=mvn"
+for /f "delims=" %%m in ('where mvn 2^>nul') do if not defined MVN set "MVN=%%m"
 if not defined MVN if defined MAVEN_HOME if exist "%MAVEN_HOME%\bin\mvn.cmd" set "MVN=%MAVEN_HOME%\bin\mvn.cmd"
 if not defined MVN for /d %%d in ("%ProgramFiles%\apache-maven-*") do if exist "%%d\bin\mvn.cmd" set "MVN=%%d\bin\mvn.cmd"
 if not defined MVN for /d %%d in ("%ProgramFiles(x86)%\apache-maven-*") do if exist "%%d\bin\mvn.cmd" set "MVN=%%d\bin\mvn.cmd"
@@ -91,8 +90,7 @@ copy /y "installer\readme_release.txt" "%DIST%\readme_release.txt" >nul 2>nul
 
 rem ---------- locate Inno Setup ----------
 set "ISCC="
-where iscc >nul 2>nul
-if not errorlevel 1 set "ISCC=iscc"
+for /f "delims=" %%i in ('where iscc 2^>nul') do if not defined ISCC set "ISCC=%%i"
 if not defined ISCC if exist "%ProgramFiles%\Inno Setup 7\ISCC.exe" set "ISCC=%ProgramFiles%\Inno Setup 7\ISCC.exe"
 if not defined ISCC if exist "%ProgramFiles%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles%\Inno Setup 6\ISCC.exe"
 if not defined ISCC if exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"

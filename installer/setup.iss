@@ -7,7 +7,7 @@
 #define AppName "三国杀 · 局域网对战"
 ; 版本号由 build_release.bat 通过 /DAppVersion=x.y.z 传入；单独编译时用下面的默认值
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.1.0"
 #endif
 #define AppPublisher "ThreeKingdom"
 #define AppExeName "game\three_kingdom_client.exe"

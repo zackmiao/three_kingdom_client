@@ -2,7 +2,7 @@ name: three_kingdom_client
 description: "A local LAN card game client for Three Kingdoms built with Flutter."
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 1.1.0+1
 
 environment:
   sdk: '>=3.0.0 <4.0.0'

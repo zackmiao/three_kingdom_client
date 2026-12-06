@@ -37,21 +37,22 @@ void main() {
     final service = UpdateService.instance;
 
     test('同版本或更低版本 → 不更新', () {
-      expect(service.evaluate(_release('v1.0.0')), UpdateLevel.none);
+      expect(service.evaluate(_release('v1.1.0')), UpdateLevel.none);
+      expect(service.evaluate(_release('v1.0.1')), UpdateLevel.none);
       expect(service.evaluate(_release('v0.9.0')), UpdateLevel.none);
     });
 
     test('仅修订号升级 → 推荐更新（可稍后再说）', () {
-      expect(service.evaluate(_release('v1.0.1')), UpdateLevel.recommended);
+      expect(service.evaluate(_release('v1.1.1')), UpdateLevel.recommended);
     });
 
     test('主/次版本变化 → 强制更新', () {
-      expect(service.evaluate(_release('v1.1.0')), UpdateLevel.forced);
+      expect(service.evaluate(_release('v1.2.0')), UpdateLevel.forced);
       expect(service.evaluate(_release('v2.0.0')), UpdateLevel.forced);
     });
 
     test('Release 说明含 [FORCE] → 强制更新', () {
-      expect(service.evaluate(_release('v1.0.1', body: '[FORCE] 修正联机协议')),
+      expect(service.evaluate(_release('v1.1.1', body: '[FORCE] 修正联机协议')),
           UpdateLevel.forced);
     });
   });
@@ -98,8 +99,8 @@ void main() {
   });
 
   test('AppConfig 版本展示', () {
-    expect(AppConfig.version, '1.0.0');
-    expect(AppConfig.displayVersion, 'v1.0.0');
+    expect(AppConfig.version, '1.1.0');
+    expect(AppConfig.displayVersion, 'v1.1.0');
     expect(AppConfig.latestReleaseApi,
         'https://api.github.com/repos/${AppConfig.githubOwner}/${AppConfig.githubRepo}/releases/latest');
   });
