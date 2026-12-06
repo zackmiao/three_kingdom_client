@@ -274,11 +274,13 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 52, minHeight: 44),
+          constraints: const BoxConstraints(minWidth: 52, minHeight: 42),
           child: Container(
             width: 52,
-            margin: const EdgeInsets.symmetric(vertical: 4),
-          padding: const EdgeInsets.symmetric(vertical: 6),
+            // 每项总高 ≈ 46px（vertical margin 1 + padding 4）：4 个按钮约 186px，
+            // 在底部 262~392 的可用高度里永不溢出（此前 margin 4+padding 6 会顶出 18px）
+            margin: const EdgeInsets.symmetric(vertical: 1),
+          padding: const EdgeInsets.symmetric(vertical: 4),
           decoration: BoxDecoration(
             color: active
                 ? const Color(0x66B8860B)
@@ -287,9 +289,9 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
             border: Border.all(
                 color: active ? const Color(0xFFFFD54F) : const Color(0x33FFD9A0)),
           ),
-          child: Column(children: [
-            Icon(icon, size: 15, color: const Color(0xFFFFE082)),
-            const SizedBox(height: 2),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 14, color: const Color(0xFFFFE082)),
+            const SizedBox(height: 1),
             Text(label,
                 style: const TextStyle(fontSize: 9, color: Color(0xCCFFE0B2))),
           ]),
@@ -416,7 +418,9 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                     builder: (context, cardBox) {
                       final double cardH = cardBox.maxHeight.isFinite &&
                               cardBox.maxHeight > 120
-                          ? cardBox.maxHeight
+                          // 留 2px 余量：卡片内部有 1px 描边与 22px 状态气泡的取整差，
+                          // 精确等高时会出现 BOTTOM OVERFLOWED BY 1.5 PIXELS
+                          ? cardBox.maxHeight - 2.0
                           : 240.0;
                       final double cardW = cardH * 0.75;
                       return Align(

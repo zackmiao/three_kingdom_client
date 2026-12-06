@@ -14,6 +14,10 @@ class PlayedCard {
   /// 牌面下半部分的半透明黑底白字水印（例如「某某 火攻展示」）
   final String? watermark;
 
+  /// 技能转化牌的「转换后牌名」（殺/雷殺/火殺/閃/桃/酒）：
+  /// 非空时在牌面正中央叠加横向古风铭牌，底部仍保留「武圣 · 某某」出处小字。
+  final String? convertedName;
+
   /// 进入中央结算区的时间：主视图据此在 3000ms 后自动淡出移除（含响应牌）
   final DateTime createdAt;
 
@@ -25,6 +29,7 @@ class PlayedCard {
     this.points,
     this.suit,
     this.watermark,
+    this.convertedName,
     DateTime? createdAt,
   }) : createdAt = createdAt ?? DateTime.now();
 }
@@ -231,6 +236,51 @@ class _CardWithWatermark extends StatelessWidget {
                           shadows: [
                             Shadow(color: Colors.black, blurRadius: 6, offset: Offset(0, 1)),
                           ],
+                        ),
+                      ),
+                    ),
+                  ),
+                // 转化铭牌：原牌牌面正中央叠加横向古风铭牌
+                // （殺 / 雷殺 / 火殺 / 閃 / 桃 / 酒），底部出处小字保持不变
+                if (card.convertedName != null && card.convertedName!.isNotEmpty)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    child: IgnorePointer(
+                      child: Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              colors: [Color(0xF2C62828), Color(0xF28E0000)],
+                            ),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: const Color(0xFFFFD54F), width: 2),
+                            boxShadow: const [
+                              BoxShadow(
+                                  color: Color(0xCC000000),
+                                  blurRadius: 10,
+                                  offset: Offset(0, 3)),
+                            ],
+                          ),
+                          child: Text(
+                            card.convertedName!,
+                            style: const TextStyle(
+                              fontSize: 34,
+                              height: 1.0,
+                              color: Colors.white,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 4,
+                              shadows: [
+                                Shadow(
+                                    color: Colors.black,
+                                    blurRadius: 8,
+                                    offset: Offset(0, 2)),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ),

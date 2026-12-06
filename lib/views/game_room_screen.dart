@@ -245,10 +245,19 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   bool _longDanUpgradedFlag = false;
   bool get _longDanUpgraded => _longDanUpgradedFlag;
 
+  // 出牌/饮酒次数（服务端 SHAUSED/SHAOK/WINEUSED 下发）：
+  // 次数用尽时转化面板里的【殺】类与【酒】选项必须置灰不可选，
+  // 否则玩家会反复触发服务端拒绝（m16221 P1.2）。
+  bool _shaUsable = true;
+  bool _wineUsedThisTurn = false;
+
   List<String> get _conversionOptions {
-    if (_activeSkill != '龙胆') return const <String>['殺', '雷殺', '火殺'];
+    if (_activeSkill != '龙胆') {
+      // 武圣：普通/雷/火杀；次数用尽时整组都不可用（由调用方据 _conversionBlocked 置灰）
+      return const <String>['殺', '雷殺', '火殺'];
+    }
     if (_longDanUpgraded) {
-      // 积著强化：基本牌 → 任意基本牌（6 选 1）
+      // 积著强化：基本牌 → 任意基本牌（6 选 1），次数用尽的项照样列出但灰化
       return const <String>['殺', '雷殺', '火殺', '閃', '桃', '酒'];
     }
     // 常规【龙胆】：唯一可声明牌型 —— 求【闪】时把【杀】当【闪】打出；
@@ -262,8 +271,28 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     return const <String>['殺'];
   }
 
-  String get _conversionLabel =>
-      _conversionOptions[_conversionOption.clamp(0, _conversionOptions.length - 1)];
+  /// 该声明牌型当前是否被次数限制锁住（true = 置灰不可选）
+  bool _conversionOptionLocked(String label) {
+    if (_isResponding) return false; // 响应期「打出」不计入使用次数
+    if (label == '酒') return _wineUsedThisTurn;
+    if (label == '殺' || label == '雷殺' || label == '火殺') return !_shaUsable;
+    return false;
+  }
+
+  /// 面板里是否还有可选项（全锁时禁用确认并提示）
+  bool get _conversionAllLocked =>
+      _conversionOptions.every((o) => _conversionOptionLocked(o));
+
+  String get _conversionLabel {
+    final opts = _conversionOptions;
+    final i = _conversionOption.clamp(0, opts.length - 1);
+    if (!_conversionOptionLocked(opts[i])) return opts[i];
+    // 当前选项已被次数限制锁住时，自动落到第一个可选项
+    for (final o in opts) {
+      if (!_conversionOptionLocked(o)) return o;
+    }
+    return opts[i];
+  }
 
   /// 通用【蓄力点】当前点数（从「蓄力 1/3」标记里读）。
   int get _chargeCount {
@@ -430,10 +459,11 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
             const GameBackground(),
             LayoutBuilder(
               builder: (context, stageBox) {
-                // 底部（提示栏 + 手牌/武将区）占 30%~32%，保证手牌舒展且不挤压牌桌
+                // 底部（提示栏 + 手牌/武将区）占 33%~35%：手牌饱满舒展，且给
+                // 左下工具栏 / 右下武将卡留足高度（此前压缩到 27% 时两侧溢出的根因）
                 final bottomH = stageBox.maxHeight.isFinite
-                    ? (stageBox.maxHeight * 0.31).clamp(240.0, 360.0).toDouble()
-                    : 291.0;
+                    ? (stageBox.maxHeight * 0.34).clamp(262.0, 392.0).toDouble()
+                    : 320.0;
                 return Column(
                   children: [
                     const SizedBox(height: 46),
@@ -463,6 +493,10 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                     options: _conversionOptions,
                     selectedIndex: _conversionOption,
                     collapsed: _selectedIndices.isNotEmpty,
+                    // 次数用尽的声明项灰化并加锁（杀/雷杀/火杀 用尽、酒已喝过）
+                    lockedOptions: _conversionOptions
+                        .where(_conversionOptionLocked)
+                        .toSet(),
                     onSelect: (i) => _refresh(() => _conversionOption = i),
                     onCancel: () => _refresh(() {
                       _activeSkill = null;

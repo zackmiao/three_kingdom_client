@@ -596,3 +596,13 @@ lib/
 | 强化期判断 | 改读 `SYNC_STATE` 的 `LONGDANUP:1`（不再解标记名，避免「协力成功」统一文案后失效） |
 
 - 验证：`flutter analyze --no-pub` No issues、`flutter test --no-pub` **127 passed**（新增 `test/hand_card_conversion_badge_test.dart` 3 条）、`flutter build windows --release --no-pub` 21.7s。
+## 本轮：底部比例还原 + 转化牌次数限制与中央铭牌
+
+| 项 | 实现 |
+| --- | --- |
+| 底部比例 | 底部总高由 31% 提到 **34%**（`(maxHeight * 0.34).clamp(262, 392)`，非有限时 320），手牌与操作栏恢复舒展高度；左下工具栏压缩内边距（`minHeight 42 / margin 1 / padding 4`，4 个按钮约 186px）、右下武将卡 `cardH = maxHeight - 2`，两处 RenderFlex 溢出（18px / 1.5px）彻底消除 |
+| 转化次数限制 | 新增解析 `SYNC_STATE` 的 `SHAOK:` / `WINEUSED:`，行内 `_conversionOptionLocked(label)`：本回合【杀】次数用尽 → 殺/雷殺/火殺 置灰；【酒】已用 → 酒置灰；`SkillConversionOverlay` 新增 `lockedOptions`（灰化 + 中央小锁 + 不可点），全部锁定后底部提示「本回合的【杀】次数已用尽…（可点【取消转化】）」 |
+| 转化牌结算 | `CenterStageView` 的 `PlayedCard` 新增 `convertedName`，在原牌牌面正中叠加红底金边横向铭牌（殺/雷殺/火殺/閃/桃/酒，34 号粗体），底部仍保留「武圣 · 谋关羽」等出处小字；服务端转化时不再广播 `CARD_REVEALED(DISCARD)`，中央不再出现「已弃置」 |
+| 铭牌数据链路 | 服务端 `CARD_PLAYED` 第 9 段新增转换牌名（`GameContext.convertedLabel`），武圣/龙胆/丈八蛇矛等全部转化路径都已携带 |
+
+- 验证：`flutter analyze --no-pub` No issues、`flutter test --no-pub` **127 passed**、`flutter build windows --release --no-pub` 18.8s。

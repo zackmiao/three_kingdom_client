@@ -16,6 +16,7 @@ class SkillConversionOverlay extends StatelessWidget {
     required this.onCancel,
     this.onSelect,
     this.collapsed = false,
+    this.lockedOptions = const <String>{},
     this.width = 560,
   });
 
@@ -35,6 +36,9 @@ class SkillConversionOverlay extends StatelessWidget {
   final VoidCallback onCancel;
 
   final ValueChanged<int>? onSelect;
+
+  /// 次数用尽等原因导致暂不可选的声明项（渲染为灰化 + 锁图标）。
+  final Set<String> lockedOptions;
 
   final double width;
 
@@ -85,8 +89,14 @@ class SkillConversionOverlay extends StatelessWidget {
           // 纵向古风横幅选项
           for (var i = 0; i < options.length; i++) ...[
             GestureDetector(
-              onTap: onSelect == null ? null : () => onSelect!(i),
-              child: _BannerOption(text: options[i], active: i == selectedIndex),
+              onTap: (onSelect == null || lockedOptions.contains(options[i]))
+                  ? null
+                  : () => onSelect!(i),
+              child: _BannerOption(
+                text: options[i],
+                active: i == selectedIndex,
+                locked: lockedOptions.contains(options[i]),
+              ),
             ),
             if (i != options.length - 1) const SizedBox(height: 9),
           ],
@@ -97,10 +107,11 @@ class SkillConversionOverlay extends StatelessWidget {
 }
 
 class _BannerOption extends StatelessWidget {
-  const _BannerOption({required this.text, required this.active});
+  const _BannerOption({required this.text, required this.active, this.locked = false});
 
   final String text;
   final bool active;
+  final bool locked;
 
   @override
   Widget build(BuildContext context) {
@@ -114,44 +125,55 @@ class _BannerOption extends StatelessWidget {
   }
 
   Widget _inner() {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 160),
-      width: 206,
-      height: 58,
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: active
-              ? const [Color(0xF7FDF3D6), Color(0xF7D9BE86)]
-              : const [Color(0xCC3A2E1C), Color(0xCC241B0F)],
-        ),
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(
-          color: active ? const Color(0xFFFFC107) : const Color(0x66FFC94D),
-          width: active ? 2.2 : 1,
-        ),
-        boxShadow: active
-            ? const [
-                BoxShadow(color: Color(0x99FFC107), blurRadius: 18, spreadRadius: 1),
-              ]
-            : const [
-                BoxShadow(color: Color(0x66000000), blurRadius: 10, offset: Offset(0, 3)),
-              ],
-      ),
-      child: Center(
-        child: Text(
-          text,
-          style: TextStyle(
-            fontSize: 31,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 4,
-            color: active ? const Color(0xFF5A1114) : const Color(0xFFD9C08A),
-            shadows: active
-                ? const [Shadow(color: Colors.white70, blurRadius: 8)]
-                : null,
+    return Opacity(
+      opacity: locked ? 0.42 : 1.0,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            width: 206,
+            height: 58,
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: active
+                    ? const [Color(0xF7FDF3D6), Color(0xF7D9BE86)]
+                    : const [Color(0xCC3A2E1C), Color(0xCC241B0F)],
+              ),
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(
+                color: active ? const Color(0xFFFFC107) : const Color(0x66FFC94D),
+                width: active ? 2.2 : 1,
+              ),
+              boxShadow: active
+                  ? const [
+                      BoxShadow(color: Color(0x99FFC107), blurRadius: 18, spreadRadius: 1),
+                    ]
+                  : const [
+                      BoxShadow(color: Color(0x66000000), blurRadius: 10, offset: Offset(0, 3)),
+                    ],
+            ),
+            child: Center(
+              child: Text(
+                text,
+                style: TextStyle(
+                  fontSize: 31,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 4,
+                  color: active ? const Color(0xFF5A1114) : const Color(0xFFD9C08A),
+                  shadows: active
+                      ? const [Shadow(color: Colors.white70, blurRadius: 8)]
+                      : null,
+                ),
+              ),
+            ),
           ),
-        ),
+          // 次数用尽的声明项：中央叠一枚暗铁色锁图标
+          if (locked)
+            const Icon(Icons.lock, size: 26, color: Color(0xFFE0E0E0)),
+        ],
       ),
     );
   }

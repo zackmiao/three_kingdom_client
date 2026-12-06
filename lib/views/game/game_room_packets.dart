@@ -222,6 +222,9 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
     final suitKey = parts[3].trim();
     final point = parts[4].trim();
     final cardName = parts[5].trim();
+    // 第 9 段：技能转化牌的转换后牌名（殺/雷殺/火殺/閃/桃/酒），空串表示普通出牌
+    final convertedRaw = parts.length > 8 ? parts[8].trim() : '';
+    final convertedName = convertedRaw.isEmpty ? null : convertedRaw;
 
     final targetNames = <String>[];
     final targetIds = <String>[];
@@ -248,6 +251,7 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
       targetNames: targetNames,
       suit: suitKey.isEmpty ? null : suitKey,
       points: point.isEmpty ? null : point,
+      convertedName: convertedName,
     );
 
     final resolvedTypeKey =
@@ -265,6 +269,7 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
           targetNames: const <String>[],
           suit: played.suit,
           points: played.points,
+          convertedName: convertedName,
         ));
         while (_shownCards.length > 5) {
           _shownCards.removeAt(0);

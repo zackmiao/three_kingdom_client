@@ -13,6 +13,11 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     if (_isConverting) {
       final String target = _conversionLabel;
       final String tail = _isResponding ? '（点手牌后点【确定】）' : '（点手牌后选择目标）';
+      if (_conversionAllLocked) {
+        // 本回合【杀】/【酒】次数已用尽：面板与手牌全部不可转化
+        return '本回合的【杀】次数已用尽${_wineUsedThisTurn ? '、且【酒】已用' : ''}，'
+            '无法再以此法转化（可点【取消转化】）';
+      }
       if (_selectedIndices.isEmpty) {
         if (!_conversionNeedsPanel) {
           // 模式二：唯一可声明牌型 —— 不弹面板，直接引导选一张可转化的基本牌

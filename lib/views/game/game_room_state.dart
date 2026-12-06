@@ -662,6 +662,8 @@ extension _GameRoomStateExt on _GameRoomScreenState {
         // 【积著】强化期：服务端显式下发（「协力成功」徽章名不带后缀，客户端不靠解标记猜）
         _longDanUpgradedFlag = part.substring(11).trim() == '1';
       }
+      if (part.startsWith('SHAOK:')) _shaUsable = part.substring(6).trim() == '1';
+      if (part.startsWith('WINEUSED:')) _wineUsedThisTurn = part.substring(9).trim() == '1';
       if (part.startsWith('EXILE:')) _myExileCount = int.tryParse(part.substring(6)) ?? 0;
       if (part.startsWith('YIJUECANCEL:')) {
         // 义绝：本回合被保护的角色，谋关羽不能对其使用任何牌
