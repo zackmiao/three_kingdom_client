@@ -46,6 +46,15 @@ class _RoomScreenState extends State<RoomScreen> {
   final Set<String> _avatarRequested = <String>{};
   bool _navigating = false;
 
+  // ==================== 2v2 换位确认条 ====================
+  String? _swapRequesterId;
+  String _swapRequesterName = '';
+  int _swapOtherSeat = 0;
+  int _swapCountdown = 0;
+  Timer? _swapTimer;
+
+  bool get _isTeam2v2 => _mode == 'TEAM_2V2';
+
   static const Map<String, String> _modeLabels = {
     'IDENTITY': '身份场',
     'TEAM_2V2': '2v2 排位',
@@ -92,6 +101,10 @@ class _RoomScreenState extends State<RoomScreen> {
         _onAvatar(packet.data);
       } else if (packet.command == Command.LEAVE_ROOM) {
         _backToLobby();
+      } else if (packet.command == Command.SWAP_ASK) {
+        _onSwapAsk(packet.data);
+      } else if (packet.command == Command.SWAP_RESULT) {
+        _onSwapResult(packet.data);
       }
     });
   }
@@ -146,6 +159,7 @@ class _RoomScreenState extends State<RoomScreen> {
   @override
   void dispose() {
     _subscription?.cancel();
+    _swapTimer?.cancel();
     _candidates.dispose();
     super.dispose();
   }
@@ -180,6 +194,78 @@ class _RoomScreenState extends State<RoomScreen> {
   void _setMode(String modeKey) {
     _socket.sendPacket(
         Packet(command: Command.SET_MODE, senderId: widget.playerId, data: modeKey));
+  }
+
+  // ==================== 2v2 固定席位与换位 ====================
+
+  /// 点击席位卡：空位直接申请移过去，有人则发起换位请求。
+  void _onSeatTap(int idx) {
+    if (!_isTeam2v2) return;
+    if (idx >= _members.length || _members[idx].id.isEmpty) {
+      _socket.sendPacket(Packet(
+        command: Command.SWITCH_SEAT,
+        senderId: widget.playerId,
+        data: 'SWITCH_SEAT:$idx',
+      ));
+    } else if (_members[idx].id != widget.playerId) {
+      _socket.sendPacket(Packet(
+        command: Command.SWAP_REQUEST,
+        senderId: widget.playerId,
+        data: 'SWAP_REQUEST:${_members[idx].id}',
+      ));
+    }
+  }
+
+  /// `请求者id|请求者名|我的座位|请求者座位|秒数` —— 弹出 8 秒轻量确认条。
+  void _onSwapAsk(String data) {
+    final p = data.split('|');
+    if (p.length < 4) return;
+    _swapTimer?.cancel();
+    setState(() {
+      _swapRequesterId = p[0].trim();
+      _swapRequesterName = p[1].trim();
+      _swapOtherSeat = int.tryParse(p[3].trim()) ?? 0;
+      _swapCountdown = p.length > 4 ? (int.tryParse(p[4].trim()) ?? 8) : 8;
+    });
+    _swapTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      if (_swapCountdown <= 1) {
+        t.cancel();
+        _answerSwap(false);
+        return;
+      }
+      setState(() => _swapCountdown--);
+    });
+  }
+
+  void _answerSwap(bool agree) {
+    final rid = _swapRequesterId;
+    _swapTimer?.cancel();
+    if (rid != null) {
+      _socket.sendPacket(Packet(
+        command: Command.SWAP_REPLY,
+        senderId: widget.playerId,
+        data: 'SWAP_REPLY:$rid:${agree ? 1 : 0}',
+      ));
+    }
+    if (!mounted) return;
+    setState(() {
+      _swapRequesterId = null;
+      _swapCountdown = 0;
+    });
+  }
+
+  /// `1|说明` 成功 / `0|说明` 失败
+  void _onSwapResult(String data) {
+    if (!mounted) return;
+    final msg = data.contains('|') ? data.substring(data.indexOf('|') + 1) : data;
+    if (msg.trim().isEmpty) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), duration: const Duration(seconds: 2)),
+    );
   }
 
   /// 房主调整「响应时间」（每次 ±5 秒，服务端限制 5~600 秒）
@@ -268,7 +354,10 @@ class _RoomScreenState extends State<RoomScreen> {
           const SizedBox(width: 8),
         ],
       ),
-      body: Column(
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: Column(
         children: [
           Expanded(
             child: GridView.builder(
@@ -281,23 +370,47 @@ class _RoomScreenState extends State<RoomScreen> {
               ),
               itemCount: _maxPlayers,
               itemBuilder: (context, idx) {
-                if (idx >= _members.length) {
-                  return Container(
-                    decoration: BoxDecoration(
-                      color: Colors.black12,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.white10),
-                    ),
-                    child: const Center(
-                      child: Text('等待加入...', style: TextStyle(color: Colors.white24)),
+                final RoomMemberModel? raw = idx < _members.length ? _members[idx] : null;
+                // 服务端 2v2 固定席位会下发 "#空位#" 占位记录，同样视为空位
+                final bool vacant =
+                    raw == null || raw.id.isEmpty || raw.id == '#空位#' || raw.name == '#空位#';
+                // 2v2：0 / 3 号为 A 队（蓝方），1 / 2 号为 B 队（红方）
+                final bool teamA = idx == 0 || idx == 3;
+                final Color teamColor = _isTeam2v2
+                    ? (teamA ? const Color(0xFF64B5F6) : const Color(0xFFE57373))
+                    : Colors.white24;
+                if (vacant) {
+                  return InkWell(
+                    onTap: _isTeam2v2 ? () => _onSeatTap(idx) : null,
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.black12,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: teamColor.withValues(alpha: 0.35)),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (_isTeam2v2)
+                            Text('${teamA ? 'A 队 · 蓝方' : 'B 队 · 红方'} · ${idx + 1} 号位',
+                                style: TextStyle(color: teamColor, fontSize: 11)),
+                          const SizedBox(height: 4),
+                          Text(_isTeam2v2 ? '空位 · 点击入座' : '等待加入...',
+                              style: const TextStyle(color: Colors.white24)),
+                        ],
+                      ),
                     ),
                   );
                 }
-                final m = _members[idx];
+                final m = raw;
                 final bool isThisHost = m.id == _hostId;
                 final bool isMe = m.id == widget.playerId;
 
-                return Container(
+                return InkWell(
+                  onTap: (_isTeam2v2 && !isMe) ? () => _onSeatTap(idx) : null,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Container(
                   decoration: BoxDecoration(
                       color: isMe ? const Color(0xFF1E2838) : const Color(0xFF262732),
                       borderRadius: BorderRadius.circular(12),
@@ -330,6 +443,15 @@ class _RoomScreenState extends State<RoomScreen> {
                               ],
                             ),
                             const SizedBox(height: 8),
+                            // 2v2：标注队伍与号位，点击可发起换位
+                            if (_isTeam2v2)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 4),
+                                child: Text(
+                                    '${teamA ? 'A 队 · 蓝方' : 'B 队 · 红方'} · ${idx + 1} 号位'
+                                    '${isMe ? '' : ' · 点击换位'}',
+                                    style: TextStyle(color: teamColor, fontSize: 10.5)),
+                              ),
                             // 出战武将改为开局后选将，房间内不再展示
                             const SizedBox(height: 2),
                             Text(
@@ -359,6 +481,7 @@ class _RoomScreenState extends State<RoomScreen> {
                           ),
                       ],
                     ),
+                  ),
                 );
               },
             ),
@@ -467,6 +590,69 @@ class _RoomScreenState extends State<RoomScreen> {
             ),
           ),
         ],
+      ),
+          ),
+      // 2v2 换位请求：轻量悬浮确认条（8 秒倒计时，超时自动拒绝）
+      if (_swapRequesterId != null)
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 86,
+          child: Center(child: _buildSwapBar()),
+        ),
+      ],
+      ),
+    );
+  }
+  /// 换位确认条：纯色暗金边框、无阴影、无 Intrinsic，避免任何布局抖动。
+  Widget _buildSwapBar() {
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 620),
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFF14100A),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFD4AF37), width: 1.2),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.swap_horiz, color: Color(0xFFD4AF37), size: 18),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              '【$_swapRequesterName】请求与你交换位置（${_swapOtherSeat + 1} 号位 ↔ 你的席位）',
+              style: const TextStyle(color: Color(0xFFF0E3C2), fontSize: 13),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text('$_swapCountdown s',
+              style: const TextStyle(color: Color(0xFFFFC94D), fontSize: 12)),
+          const SizedBox(width: 10),
+          _swapButton('拒绝', const Color(0xFF546E7A), () => _answerSwap(false)),
+          const SizedBox(width: 8),
+          _swapButton('同意', const Color(0xFF3A2C10), () => _answerSwap(true)),
+        ],
+      ),
+    );
+  }
+
+  Widget _swapButton(String label, Color color, VoidCallback onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: 74,
+        height: 32,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: const Color(0x88D4AF37)),
+        ),
+        child: Text(label,
+            style: const TextStyle(
+                color: Color(0xFFF0E3C2), fontSize: 13, fontWeight: FontWeight.w700)),
       ),
     );
   }

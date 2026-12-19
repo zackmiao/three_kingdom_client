@@ -9,11 +9,11 @@ class AppConfig {
   /// 产品名（显示在窗口标题、关于页与安装包脚本里）
   static const String appName = '三国杀 · 局域网对战';
 
-  /// 对外显示的版本号（与 pubspec.yaml 的 version 前半段保持一致：1.1.0+1）
-  static const String version = '1.1.0';
+  /// 对外显示的版本号（与 pubspec.yaml 的 version 前半段保持一致：1.3.2+1）
+  static const String version = '1.3.2';
 
-  /// 构建号（pubspec.yaml 里 `+` 之后的部分）
-  static const int buildNumber = 2;
+  /// 构建号（必须与 pubspec.yaml 里 `version: 1.3.2+N` 的 `+N` 保持一致，发布脚本读的是 pubspec）
+  static const int buildNumber = 1;
 
   /// GitHub 仓库所有者 / 仓库名：改成你自己的仓库后自动更新才会生效
   static const String githubOwner = 'zackmiao';
@@ -27,7 +27,7 @@ class AppConfig {
   static String get releasesPage =>
       'https://github.com/$githubOwner/$githubRepo/releases';
 
-  /// 完整版本串：v1.0.0
+  /// 完整版本串：v1.3.2
   static String get displayVersion => 'v$version';
 
   /// 默认服务端端口（客户端连接页提示用）

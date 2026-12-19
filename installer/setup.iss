@@ -7,7 +7,7 @@
 #define AppName "三国杀 · 局域网对战"
 ; 版本号由 build_release.bat 通过 /DAppVersion=x.y.z 传入；单独编译时用下面的默认值
 #ifndef AppVersion
-  #define AppVersion "1.1.0"
+  #define AppVersion "1.3.2"
 #endif
 #define AppPublisher "ThreeKingdom"
 #define AppExeName "game\three_kingdom_client.exe"
@@ -71,7 +71,7 @@ Name: "{group}\卸载 {#AppName}"; Filename: "{uninstallexe}"
 
 [Run]
 ; 安装完成后自动启动游戏
-Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}\game"; Description: "立即启动 {#AppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}\game"; Description: "立即启动 {#AppName}"; Flags: nowait postinstall
 
 [UninstallDelete]
 ; 清理运行日志与更新缓存

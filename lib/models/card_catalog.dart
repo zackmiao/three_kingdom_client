@@ -38,6 +38,8 @@ class CardCatalog {
     'WU_GU_FENG_DENG': CardInfo('五谷丰登', '锦囊牌', '亮出等同存活人数的牌，按顺序各取一张', trickColor),
     'HUO_GONG': CardInfo('火攻', '锦囊牌', '目标展示一张手牌，你弃同花色牌对其造成 1 点火焰伤害', trickColor),
     'TIE_SUO_LIAN_HUAN': CardInfo('铁索连环', '锦囊牌', '横置或重置角色；也可重铸（弃置后摸一张）', trickColor),
+    'QI_ZHENG_XIANG_SHENG': CardInfo(
+        '奇正相生', '锦囊牌', '暗选奇兵（目标未出【杀】则受 1 点伤害）或正兵（目标未出【闪】则获得其一张牌）', trickColor),
 
     // ===== 延时锦囊 =====
     'LE_BU_SI_SHU': CardInfo('乐不思蜀', '延时锦囊', '判定牌非红桃则跳过出牌阶段', delayColor),
@@ -53,6 +55,12 @@ class CardCatalog {
     'REN_WANG_DUN': CardInfo('仁王盾', '装备牌', '黑色【杀】对你无效', equipColor),
     'BAI_YIN_SHI_ZI': CardInfo('白银狮子', '装备牌', '受到大于 1 的伤害时，锁定为 1 点', equipColor),
     'TENG_JIA': CardInfo('藤甲', '装备牌', '普通【杀】【南蛮】【万箭】无效；火焰伤害 +1', equipColor),
+    'HAN_BING_JIAN': CardInfo('寒冰剑', '装备牌', '攻击范围 2，造成伤害时可防止之，改为弃置目标两张牌', equipColor),
+    'CI_XIONG_SHUANG_GU_JIAN': CardInfo('雌雄双股剑', '装备牌', '攻击范围 2，对异性角色使用【杀】时对方需弃一张牌', equipColor),
+    'FANG_TIAN_HUA_JI': CardInfo('方天画戟', '装备牌', '攻击范围 4，使用最后一张手牌【杀】时可额外指定至多两个目标', equipColor),
+    'QI_LIN_GONG': CardInfo('麒麟弓', '装备牌', '攻击范围 5，造成伤害时可弃置目标一匹马', equipColor),
+    'GU_DING_DAO': CardInfo('古锭刀', '装备牌', '攻击范围 2，目标无手牌时【杀】伤害 +1', equipColor),
+    'ZHU_QUE_YU_SHAN': CardInfo('朱雀羽扇', '装备牌', '攻击范围 4，可将普通【杀】当【火杀】使用', equipColor),
     'DEFENSIVE_HORSE': CardInfo('+1马', '装备牌', '其他角色计算与你的距离 +1', equipColor),
     'OFFENSIVE_HORSE': CardInfo('-1马', '装备牌', '你计算与其他角色的距离 -1', equipColor),
   };
@@ -69,6 +77,19 @@ class CardCatalog {
 
   /// 牌面素材键：坐骑按「马名」取专属图，其余按 typeKey
   static String artKey(String typeKey, String name) => _horseArt[name] ?? typeKey;
+
+  /// 是否为装备牌（武器 / 防具 / 坐骑）。
+  ///
+  /// 装备牌无需指定场上目标：点击后直接高亮【确定】，确定即装备到自己装备区。
+  /// 这里用「目录分类 + 命名兜底」判断，新增装备牌无需再改任何判定表。
+  static bool isEquip(String typeKey) {
+    if (typeKey.isEmpty) return false;
+    final info = _map[typeKey];
+    if (info != null && info.category == '装备牌') return true;
+    return typeKey.endsWith('HORSE') ||
+        typeKey.contains('ARMOR') ||
+        _horseArt.containsKey(typeKey);
+  }
 
   /// 全部牌（用于牌库 / 牌面自检页面）
   static List<MapEntry<String, CardInfo>> get allEntries => _map.entries.toList();

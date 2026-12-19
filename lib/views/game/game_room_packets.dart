@@ -1,8 +1,83 @@
 // ignore_for_file: prefer_const_constructors, prefer_const_literals_to_create_immutables, prefer_const_declarations, unnecessary_brace_in_string_interps
 part of '../game_room_screen.dart';
 
+/// 转化牌名（服务端下发的是繁体牌名）→ 牌型 key，用于播放正确的牌种音效。
+///
+/// 与 [AudioService.playCard] 的语音表配套：把红桃【桃】当【杀】打出时，
+/// 语音喊「杀」、音效放「普杀」，两者都必须看转化后的牌名。
+const Map<String, String> _convertedTypeKeys = <String, String>{
+  '殺': 'SHA',
+  '杀': 'SHA',
+  '雷殺': 'THUNDER_SHA',
+  '雷杀': 'THUNDER_SHA',
+  '火殺': 'FIRE_SHA',
+  '火杀': 'FIRE_SHA',
+  '閃': 'SHAN',
+  '闪': 'SHAN',
+  '桃': 'TAO',
+  '酒': 'JIU',
+  '無懈可擊': 'WU_XIE_KE_JI',
+  '无懈可击': 'WU_XIE_KE_JI',
+};
+
 extension _GameRoomPacketsExt on _GameRoomScreenState {
   // ==================== 网络 ====================
+
+  /// 「弹窗白名单」最后一道闸：只看选项文案是否在描述**具体的牌**。
+  ///
+  /// 通用正则（`0 = xxx，1 = yyy`）原本会无条件弹中央选项框，把「手牌 · ♠5 杀」
+  /// 这类选牌交互也变成列表弹窗，与底部提示重叠。现在的规则是：
+  /// - 选项里只要出现「手牌 / 装备 / 【」，说明这是**选牌**交互 → 一律不弹中央框，
+  ///   交给底部手牌区 + 装备区 + 场上目标点选（原生交互流）；
+  /// - 纯文字分支（不发动 / 凿险 / 戎备 …）→ 仍可走中央选项面板。
+  static bool _isCardPickPrompt(String data) {
+    for (final e in ChoicePromptDialog.options(data)) {
+      final String label = e.value;
+      if (label.contains('手牌') ||
+          label.contains('装备') ||
+          label.contains('【')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// 中央浮层白名单：只有这些**明确需要专用面板**的交互才允许弹中央浮层。
+  static const List<String> _centralPanelMarkers = <String>[
+    '【清正】', // 谋曹操 · 2×2 四花色网格面板（专属）
+    '【破军】', // 界徐盛 · 横排手牌/装备抽牌面板（专属）
+    '【顺手牵羊】', // 指定角色选牌
+    '【过河拆桥】', // 指定角色选牌
+    '【五谷丰登】', // 牌池选牌
+  ];
+
+  static bool _centralPanelAllowed(String data) {
+    for (final String m in _centralPanelMarkers) {
+      if (data.contains(m)) return true;
+    }
+    return false;
+  }
+
+
+  ///
+  /// 服务端一旦进入新阶段（新的 ASK_ACTION、回合翻篇、有人阵亡），上一阶段弹出的
+  /// 交互浮层就已经失效：它的应答早被 `ClientSession.doAsk` 的过期队列清掉了，
+  /// 玩家再点它只会得到一个「点了没反应」的假面板，并且挡住新阶段的操作。
+  ///
+  /// 保留项：
+  /// - `judge`：判定结果展示，自带 3.8s 自动关闭，与阶段无关；
+  /// - `settings`：玩家主动打开的面板，不该被对局推进打断；
+  /// - `game:over`：结算面板。
+  void _purgeStaleOverlays() {
+    final int removed = GlobalOverlays.instance.popAllExcept(const <String>[
+      'judge',
+      'settings',
+      'game:over',
+    ]);
+    if (removed > 0) {
+      debugPrint('[overlay] 阶段推进，清理过期交互浮层 $removed 层');
+    }
+  }
 
   void _handlePacket(Packet packet) {
     if (!mounted) return;
@@ -59,6 +134,14 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
         AudioService.instance.playSfx('judge');
         JudgeResultDialog.show(context, packet.data);
         _handleJudgeSeatHint(packet.data);
+        // 【闪电】只在「黑桃 2~9 判定生效、真的吃到 3 点雷电伤害」时响雷声；
+        // 出牌/放置/判定失效（移到下家）都不响，避免雷声滥用。
+        final judge = GameLogParser.judgeReport(packet.data);
+        if (judge != null &&
+            judge.trick.contains('闪电') &&
+            judge.effect.contains('判定生效')) {
+          AudioService.instance.playLightningStrike();
+        }
         break;
       case Command.CARD_PLAYED:
         _handleCardPlayed(packet.data);
@@ -75,6 +158,9 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
       case Command.WUXIE_ASK_CLOSE:
         _handleWuxieAskClose(packet.data);
         break;
+      case Command.SKILL_TARGET_LINE:
+        _handleSkillTargetLine(packet.data);
+        break;
       case Command.CARD_TRANSFER:
         _handleCardTransfer(packet.data);
         break;
@@ -90,13 +176,25 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
         _scrollToBottom();
         break;
       case Command.SYNC_STATE:
-        _parseState(packet.data);
+        // 必须整体包在 _refresh 里：_refresh 通过「变更前 / 变更后」的签名比对
+        // 决定是否 bump 手牌层与牌桌层的 ValueNotifier。若像以前那样让 _parseState
+        // 先就地改状态、内部再 _refresh(() {})，取快照时改动已经发生，
+        // 前后签名相同 → 手牌层不重建（表现为「有摸牌飞入特效但手牌区不刷新」）。
+        final int prevRound = _roundNo;
+        final int prevAlive = _aliveCount;
+        _refresh(() => _parseState(packet.data));
+        // 协议状态自动清理：回合翻篇或有人阵亡 → 上一阶段的交互浮层必然过期
+        if (_roundNo != prevRound || _aliveCount < prevAlive) {
+          _purgeStaleOverlays();
+        }
         break;
       case Command.ASK_ACTION:
         _refresh(() {
           _isMyTurn = true;
           _isResponding = false;
           _isConfirmAsk = false;
+          _isGuanShiFuDiscard = false;
+          _discardEquipKeys.clear();
           _isDiscardPhase = packet.data.contains("弃牌阶段");
           if (_isDiscardPhase) {
             final m = RegExp(r'请弃置\s*(\d+)\s*张').firstMatch(packet.data);
@@ -115,6 +213,9 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
           _huoGongShown = null;
           _huoGongExposeMine = false;
         });
+        // 进入新的出牌阶段：上一阶段的交互浮层（旧选项面板 / 旧选牌面板）已过期，
+        // 立即退场，避免栈里堆积没人能点掉的旧面板挡住新操作。
+        _purgeStaleOverlays();
         _startCountdown();
         break;
       case Command.ASK_RESPONSE:
@@ -122,9 +223,30 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
           _isResponding = true;
           _isDiscardPhase = false;
           _discardRequired = null;
+          _isGuanShiFuDiscard = false;
+          _discardEquipKeys.clear();
           _askPrompt = packet.data;
-          // 「0 = 放弃，1 = 发动」这类被动技能询问：走底部【发动】/【放弃】按钮
-          _isConfirmAsk = RegExp(r'0\s*=\s*放弃').hasMatch(packet.data);
+          // 【贯石斧】弃两张牌：完全复用弃牌阶段同一套多选状态机
+          // （手牌区点选 + 装备槽点选，凑够 2 张后底部【确定】亮起），
+          // 不再有任何独立的询问弹窗或特殊选牌弹窗。
+          // 只认提示文本本身以「【贯石斧】」开头/出现的正式询问：
+          // 【看破】的 ALLOW 牌名表里也会出现「贯石斧」三个字，此前 contains('贯石斧')
+          // 会把看破面板误判成贯石斧弃牌，底部串出「【贯石斧】请点亮两张牌……」。
+          if (packet.data.contains('【贯石斧】')) {
+            _isDiscardPhase = true;
+            _discardRequired = 2;
+            _isGuanShiFuDiscard = true;
+          }
+          // 被动技能的「是否发动」询问：底部直接给【确定】/【取消】两颗按钮，
+          // 提示语里统一用「点【确定】…点【取消】…」表述，不再出现 0 = / 1 = 之类的协议编号。
+          _isConfirmAsk = packet.data.contains('点【确定】') ||
+              RegExp(r'0\s*=\s*放弃').hasMatch(packet.data);
+          // 数量询问（`[[COUNT:min-max]]`）：默认值取上界，例如【奸雄】开局默认选满 2 个【治世】
+          final countRange =
+              RegExp(r'\[\[COUNT:(\d+)-(\d+)\]\]').firstMatch(packet.data);
+          if (countRange != null) {
+            _countValue = int.tryParse(countRange.group(2)!) ?? 0;
+          }
           _selectedIndices.clear();
           _selectedTargetIds.clear();
           _isZhangBaMode = false;
@@ -137,8 +259,228 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
         });
         _startCountdown();
 
-        if (ChoicePromptDialog.matches(packet.data) && !_isConfirmAsk) {
-          ChoicePromptDialog.show(context, packet.data, (v) => _sendResponse(v));
+        if (packet.data.contains('【谋弈】')) {
+          // 铁骑·谋弈：古风二选一面板（直取敌营=红 / 扰阵疲敌=蓝），双方同时选择、互不可见
+          _refresh(() => _isConfirmAsk = false);
+          _openChoice(
+            title: '谋弈',
+            twoColumn: true,
+            hint: '双方同时选择，选项不同即谋弈成功',
+            options: const [
+              AncientChoiceOption(key: '0', label: '直取敌营', cost: '红 · 成功获得对方一张牌'),
+              AncientChoiceOption(key: '1', label: '扰阵疲敌', cost: '蓝 · 成功摸两张牌'),
+            ],
+            onPick: (k) => _sendResponse(k),
+          );
+        } else if (packet.data.contains('分配|') &&
+            (packet.data.contains('【遗计】') ||
+                packet.data.contains('【遗计·濒死】'))) {
+          // 【遗计】分牌：服务端把「可分配的牌 + 其他存活角色」编码进提示，
+          // 客户端用古风选项面板依次完成「选牌 → 选接收者」，回包 YIJI:i:t:...
+          _refresh(() => _isConfirmAsk = false);
+          _startYiJiDistribute(packet.data);
+        } else if (packet.data.contains('【破降】') && packet.data.contains('|')) {
+          // 【破降】选牌：手牌与装备区的牌都由服务端列成候选（"手牌 · ♠5 杀" / "装备 · 青釭剑"），
+          // 回包是下标；走古风选项面板，不另写弹窗。
+          _refresh(() => _isConfirmAsk = false);
+          final rawCards =
+              packet.data.substring(packet.data.indexOf('|') + 1);
+          final cards = rawCards
+              .split('~')
+              .map((s) => s.trim())
+              .where((s) => s.isNotEmpty)
+              .toList();
+          if (cards.isNotEmpty) {
+            _openChoice(
+              title: '破降 · 选择要交出的牌',
+              hint: '交给其他角色后你摸 3 张牌（本回合不计上限），再移去所有【绝】并失去 1 点体力',
+              twoColumn: true,
+              options: [
+                for (var i = 0; i < cards.length; i++)
+                  AncientChoiceOption(key: '$i', label: cards[i]),
+              ],
+              onPick: (k) => _sendResponse(k),
+            );
+          }
+        } else if (packet.data.contains('【破军】') && packet.data.contains('|')) {
+          // 【破军】扣置：专属「手牌背面 + 装备明牌」横排面板，可多选、带实时进度，
+          // 绝不走纯文字按钮列表。
+          _refresh(() => _isConfirmAsk = false);
+          PoJunPickDialog.show(context, packet.data, _sendResponse);
+        } else if (packet.data.contains('【清正】') && packet.data.contains('|')) {
+          // 【清正】第二步：服务端下发目标的完整手牌（按花色分组，'|' 之后为
+          // 「SPADE=SHA:7,TAO:3|HEART=|CLUB=|DIAMOND=」），弹出专属四宫格看牌面板。
+          _refresh(() => _isConfirmAsk = false);
+          final String text = packet.data;
+          final String rawGroups = text.substring(text.indexOf('|') + 1);
+          final String targetName =
+              RegExp(r'观看 (.+?) 的手牌').firstMatch(text)?.group(1) ?? '目标';
+          final Map<String, List<QingZhengCardInfo>> groups =
+              <String, List<QingZhengCardInfo>>{};
+          for (final String seg in rawGroups.split('|')) {
+            final String s = seg.trim();
+            if (s.isEmpty) continue;
+            final int eq = s.indexOf('=');
+            if (eq <= 0) continue;
+            final String suit = s.substring(0, eq).trim().toUpperCase();
+            final String body = s.substring(eq + 1).trim();
+            final List<QingZhengCardInfo> cards = <QingZhengCardInfo>[];
+            for (final String item in body.split(',')) {
+              final String t = item.trim();
+              if (t.isEmpty) continue;
+              final int colon = t.indexOf(':');
+              if (colon <= 0) continue;
+              cards.add(QingZhengCardInfo(
+                t.substring(0, colon).trim(),
+                t.substring(colon + 1).trim(),
+              ));
+            }
+            groups[suit] = cards;
+          }
+          GlobalOverlays.instance
+              .push<String>(
+                (BuildContext c) => QingZhengWatchDialog(
+                  targetName: targetName,
+                  groups: groups,
+                  onClose: (String? v) => GlobalOverlays.instance.pop<String>(v),
+                ),
+                name: 'qingzheng:watch',
+              )
+              .then((String? v) {
+            if (!mounted) return;
+            // 被「阶段推进清理」收掉时会拿到 null：这条询问已经过期，
+            // 绝不能再回包（否则空应答会被塞进下一次 ask 的队列里）。
+            if (_askPrompt == null || !_askPrompt!.contains('【清正】')) return;
+            // 点【取消】回空串：服务端据此跳过弃置与伤害（清正已发动，治世照常询问）
+            _sendResponse(v ?? '');
+          });
+        } else if (packet.data.contains('【看破】') &&
+            packet.data.contains('|LIMIT:')) {
+          // 谋诸葛亮【看破】：单次批量牌名声明（每轮只发 1 次请求），复用公共原语
+          // CardNameDeclareOverlay（基本牌 + 锦囊网格、同名可叠 ×N、上轮已记录牌名压暗锁定）。
+          // 回传 typeKey 列表（逗号分隔，重复牌名重复出现；取消回空串 = 本轮不记录）。
+          _refresh(() => _isConfirmAsk = false);
+          int limit = 4;
+          List<String> locked = <String>[];
+          Set<String>? allowed;
+          for (final seg in packet.data.split('|')) {
+            if (seg.startsWith('LIMIT:')) {
+              limit = int.tryParse(seg.substring(6).trim()) ?? limit;
+            } else if (seg.startsWith('LOCK:')) {
+              final v = seg.substring(5).trim();
+              locked = v.isEmpty
+                  ? <String>[]
+                  : v
+                      .split(',')
+                      .map((e) => e.trim())
+                      .where((e) => e.isNotEmpty)
+                      .toList();
+            } else if (seg.startsWith('ALLOW:')) {
+              final v = seg.substring(6).trim();
+              allowed = v.isEmpty
+                  ? <String>{}
+                  : v
+                      .split(',')
+                      .map((e) => e.trim())
+                      .where((e) => e.isNotEmpty)
+                      .toSet();
+            }
+          }
+          CardNameDeclareOverlay.open(
+            limit: limit,
+            lockedNames: locked,
+            allowedNames: allowed,
+            title: '看破 · 声明牌名',
+            subtitle: '本轮其他角色使用同名实体牌时，可移去一条记录、摸 1 张牌并令此牌无效',
+          ).then((List<String>? picked) {
+            if (!mounted) return;
+            if (_askPrompt == null || !_askPrompt!.contains('【看破】')) return;
+            _sendResponse(picked == null ? '' : picked.join(','));
+          });
+        } else if (packet.data.contains('【观星】') &&
+            packet.data.contains('|ORDER:')) {
+          // 谋诸葛亮【观星】：单次控顶排序，复用公共原语 StarOrderOverlay
+          // （牌堆顶 / 星 两行拖拽）；回传 `topOrder|starOrder`（cardId 逗号串，首项 = 最上），
+          // 取消回空串 = 星全部留在武将牌上。
+          _refresh(() => _isConfirmAsk = false);
+          final int oi = packet.data.indexOf('|ORDER:');
+          final String idRaw = oi < 0 ? '' : packet.data.substring(oi + 7).trim();
+          final List<int> wantIds = idRaw
+              .split(',')
+              .map((t) => int.tryParse(t.trim()))
+              .whereType<int>()
+              .toList();
+          final Map<int, CardModel> byId = <int, CardModel>{
+            for (final c in _starCards) c.cardId: c,
+          };
+          final List<CardModel> cards = <CardModel>[
+            for (final id in wantIds)
+              if (byId[id] != null) byId[id]!,
+          ];
+          if (cards.isEmpty) cards.addAll(_starCards);
+          StarOrderOverlay.open(
+            cards: cards,
+            title: '观星 · 置顶排序',
+            subtitle: '将任意张【星】置于牌堆顶并排序（先选的排在牌堆顶）',
+          ).then((StarOrderResult? r) {
+            if (!mounted) return;
+            if (_askPrompt == null || !_askPrompt!.contains('【观星】')) return;
+            if (r == null) {
+              _sendResponse('');
+              return;
+            }
+            _sendResponse('${r.topOrder.join(',')}|${r.starOrder.join(',')}');
+          });
+        } else if (packet.data.contains('【定汉】') && packet.data.contains('|')) {
+          // 【定汉②】牌名选择：服务端把候选牌名用 ~ 编码在 '|' 之后，回包是下标。
+          // 走古风选项面板（与谋弈/遗计同一套 AncientChoiceOverlay），不另写弹窗。
+          _refresh(() => _isConfirmAsk = false);
+          final rawNames =
+              packet.data.substring(packet.data.indexOf('|') + 1);
+          final names = rawNames
+              .split('~')
+              .map((s) => s.trim())
+              .where((s) => s.isNotEmpty)
+              .toList();
+          if (names.isNotEmpty) {
+            _openChoice(
+              title: packet.data.contains('移出') ? '定汉 · 移出牌名' : '定汉 · 记录牌名',
+              hint: '选中的牌名本局生效，之后可用【定汉②】再调整',
+              twoColumn: true,
+              options: [
+                for (var i = 0; i < names.length; i++)
+                  AncientChoiceOption(key: '$i', label: names[i]),
+              ],
+              onPick: (k) => _sendResponse(k),
+            );
+          }
+        } else if (ChoicePromptDialog.matches(packet.data) &&
+            !_isConfirmAsk &&
+            // 【贯石斧】强命弃牌是「手牌区 + 装备区直接点选 2 张」的交互，
+            // 严禁路由到中央 AncientChoiceOverlay 列表弹窗（会与底部提示同时出现）
+            !_isGuanShiFuDiscard &&
+            !packet.data.contains('贯石斧') &&
+            // 专属面板优先：这些提示里也会带 `0 = …` 之类的字样，但必须走各自的
+            // 专属浮层（【清正】四花色网格 / 【谋弈】二选一 / 【遗计】分牌 /
+            // 【破降】选牌 / 【定汉】牌名），绝不能被通用正则吞成纯文字列表。
+            !packet.data.contains('【清正】') &&
+            !packet.data.contains('【谋弈】') &&
+            !packet.data.contains('【遗计】') &&
+            !packet.data.contains('【破降】') &&
+            !packet.data.contains('【破军】') &&
+            !packet.data.contains('【定汉】') &&
+            // 【看破】/【观星】的牌名/星列表已走上方 AncientChoiceOverlay 专属分支
+            !packet.data.contains('【看破】') &&
+            !packet.data.contains('【观星】') &&
+            // 【颂威】只做全场播报与标记刷新，玩家侧没有可选项：任何带「【颂威】」的
+            // 询问都不允许掉进中央旧式列表框（选人一律走场上头像高亮点选）。
+            !packet.data.contains('【颂威】') &&
+            // 弹窗白名单：选牌类交互（选项里出现「手牌 / 装备 / 【」）一律不弹中央框，
+            // 改走底部手牌区 + 装备区 + 场上目标点选 + 底部【确定】的原生交互流。
+            (_centralPanelAllowed(packet.data) || !_isCardPickPrompt(packet.data))) {
+          // 选择性技能统一走底部横排古风按钮条（第十二批任务⑤）：
+          // 不再弹中央列表，玩家视线始终留在手牌区上方。
+          _showBottomOptions(packet.data);
         } else if (packet.data.contains("【火攻】请弃置")) {
           // 火攻第二步（我是使用者）：中央并排展示目标亮出的那张牌 + 底部真实手牌只留同花色
           final token = packet.data.split('|');
@@ -239,11 +581,26 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
 
     _lastCardPlayedAt = DateTime.now();
     // 最近一次出牌者：伤害播报按「当前回合行动者的战绩」统计时需要它
-    // 出牌语音：杀 / 闪 / 桃 / 酒 / 各锦囊都有对应语音
-    AudioService.instance.playCard(cardName);
+    //
+    // 出牌语音 / 牌种音效一律按「转化后的最终牌」播报：
+    // 把红桃【桃】当【杀】打出去，应该喊「杀」，而不是喊「桃」。
+    final String effectiveName =
+        (convertedName != null && convertedName.isNotEmpty)
+            ? convertedName
+            : cardName;
+    final String effectiveTypeKey = (convertedName != null &&
+            convertedName.isNotEmpty)
+        ? (_convertedTypeKeys[convertedName] ??
+            CardCatalog.typeKeyOfName(convertedName) ??
+            (typeKeyRaw.isEmpty
+                ? (CardCatalog.typeKeyOfName(cardName) ?? '')
+                : typeKeyRaw))
+        : (typeKeyRaw.isEmpty
+            ? (CardCatalog.typeKeyOfName(cardName) ?? '')
+            : typeKeyRaw);
+    AudioService.instance.playCard(effectiveName);
     // 牌种音效（普杀 / 雷杀 / 火杀 / 加血 / 闪电 / 装备），与语音并行播放
-    AudioService.instance.playTypeSound(
-        typeKeyRaw.isEmpty ? (CardCatalog.typeKeyOfName(cardName) ?? '') : typeKeyRaw);
+    AudioService.instance.playTypeSound(effectiveTypeKey);
     final played = PlayedCard(
       name: cardName,
       typeKey: typeKeyRaw.isEmpty ? CardCatalog.typeKeyOfName(cardName) : typeKeyRaw,
@@ -445,6 +802,23 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
     _refresh(() => _flying.add(f));
   }
 
+  /// 选择性技能询问 → 底部横排古风按钮条。
+  /// 选项来自服务端提示里的 `0 = xxx，1 = yyy` 形式；点选后立刻回传 key。
+  void _showBottomOptions(String prompt) {
+    final opts = ChoicePromptDialog.options(prompt);
+    if (opts.length < 2) return;
+    _refresh(() {
+      _bottomOptionTitle = ChoicePromptDialog.titleOf(prompt);
+      _bottomOptionHint = '点选一项后立即结算';
+      _bottomOptions = <AncientChoiceOption>[
+        for (final e in opts) AncientChoiceOption(key: e.key, label: e.value),
+      ];
+      // 选项来自服务端询问：回包统一走 _sendResponse
+      _bottomOptionPick = null;
+      _bottomOptionCancel = null;
+    });
+  }
+
   /// 判定结果落到席位的醒目提示：
   /// 【乐不思蜀】生效 → 红色「跳过出牌」；【兵粮寸断】生效 → 红色「跳过摸牌」；
   /// 【八卦阵】红色 → 青色「八卦抵消」。
@@ -487,6 +861,18 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
       );
     });
   }
+  /// 技能指定目标的光效线：`技能名|来源ID|来源名|目标ID|目标名`。
+  /// 【武圣】【协力】这类不经过实体牌的技能，用与【杀】相同的贝塞尔光效连线 1.2 秒。
+  void _handleSkillTargetLine(String data) {
+    final seg = data.split('|');
+    if (seg.length < 5) return;
+    final skill = seg[0].trim();
+    final fromId = seg[1].trim().isEmpty ? _findPlayerIdByName(seg[2].trim()) : seg[1].trim();
+    final toId = seg[3].trim().isEmpty ? _findPlayerIdByName(seg[4].trim()) : seg[3].trim();
+    if (fromId == null || toId == null || fromId.isEmpty || toId.isEmpty) return;
+    _showSkillLine(skill.isEmpty ? '技能' : skill, fromId, toId);
+  }
+
   /// 【解围】等观看类技能：仅自己收到的目标手牌，点一张即回传序号。
   /// 通用技能特效：`类型|目标玩家ID|技能名`。
   /// 目前只处理 `IMMUNE`（伤害免疫）——义绝等免伤技能拦截成功时下发。
@@ -524,37 +910,22 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
       });
     }
     if (cards.isEmpty) return;
-    showDialog<int>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) {
-        final double screenH = MediaQuery.sizeOf(ctx).height;
-        // 安全区：浮层底部永远停在「操作栏 + 手牌区」上方（30% 屏高 + 12px），
-        // 内容过多时内部滚动，绝不压住自己的手牌与血量装备区
-        return Padding(
-          padding: EdgeInsets.only(
-              left: 24, right: 24, top: 48, bottom: screenH * 0.30 + 12),
-          child: AlertDialog(
-        backgroundColor: const Color(0xFF2B2118),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: Color(0x88FFC94D)),
-        ),
-        title: Text('【解围】$targetName 的手牌',
-            style: const TextStyle(color: Color(0xFFFFD54F), fontSize: 16)),
-        content: SizedBox(
-          width: 640,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: screenH * 0.42),
-            child: SingleChildScrollView(
-              child: Wrap(
+    // 全局浮层（非路由弹窗）：固定安全区尺寸，单一滚动区，牌桌零重建
+    GlobalOverlays.instance.push<int>(
+      (ctx) => OverlayShell(
+        title: '解围 · $targetName 的手牌',
+        subtitle: '点击一张牌弃置，或选择放弃',
+        width: 720,
+        height: 440,
+        child: SingleChildScrollView(
+          child: Wrap(
             spacing: 10,
             runSpacing: 10,
             children: [
               for (var i = 0; i < cards.length; i++)
                 GestureDetector(
                   key: ValueKey('show-hand-$i-${cards[i]['cardId']}'),
-                  onTap: () => Navigator.of(ctx).pop(i),
+                  onTap: () => GlobalOverlays.instance.pop<int>(i),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -570,25 +941,25 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
                         showIndex: false,
                       ),
                       const SizedBox(height: 4),
-                      Text('$i', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                      Text('$i',
+                          style: const TextStyle(
+                              color: kOverlayMuted, fontSize: 11)),
                     ],
                   ),
                 ),
             ],
-              ),
-            ),
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(-1),
-            child: const Text('放弃', style: TextStyle(color: Colors.white54)),
+        actions: <Widget>[
+          OverlayButton(
+            label: '放弃',
+            onTap: () => GlobalOverlays.instance.pop<int>(-1),
           ),
         ],
-          ),
-        );
-      },
-    ).then((pick) {
+      ),
+      barrierDismissible: false,
+      name: 'show:hand',
+    ).then((int? pick) {
       if (!mounted) return;
       _sendResponse(pick == null || pick < 0 ? 'PASS' : '$pick');
     });

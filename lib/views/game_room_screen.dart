@@ -15,15 +15,23 @@ import '../network/command.dart';
 import '../network/packet.dart';
 import '../network/socket_service.dart';
 import '../services/audio_service.dart';
+import '../services/feature_flags.dart';
 import '../services/user_service.dart';
 import 'components/action_prompt_bar.dart';
+import 'components/bottom_option_bar.dart';
 import 'components/ancient_choice_overlay.dart';
+import 'components/rank_badge.dart';
 import 'components/battle_log_view.dart';
 import 'components/card_face.dart';
+import 'components/card_name_declare_overlay.dart';
+import 'components/star_order_overlay.dart';
 import 'components/center_stage_view.dart';
 import 'components/game_background.dart';
+import 'components/equip_strip.dart';
+import 'components/global_overlay.dart';
 import 'components/hand_card_area.dart';
 import 'components/skill_conversion_overlay.dart';
+import 'components/skill_conversion_spec.dart';
 import 'components/table_seat_card.dart';
 import 'components/target_arrow_painter.dart';
 import 'components/wugu_stage.dart';
@@ -31,6 +39,8 @@ import 'dialogs/choice_prompt_dialog.dart';
 import 'dialogs/judge_result_dialog.dart';
 import 'dialogs/lucky_card_dialog.dart';
 import 'dialogs/pindian_dialog.dart';
+import 'dialogs/po_jun_pick_dialog.dart';
+import 'dialogs/qing_zheng_watch_dialog.dart';
 import 'dialogs/settings_dialog.dart';
 import 'components/damage_immune_overlay.dart';
 import 'dialogs/target_zone_dialog.dart';
@@ -100,10 +110,31 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   String _armor = "无";
   String _defHorse = "无";
   String _offHorse = "无";
+
+  // 已装备牌的原始花色/点数（服务端 EQUIP 段第 3、4 列），
+  // 用于主将卡底部「⚔ ♣A 诸葛连弩 1」式的紧凑装备条。
+  final Map<String, String> _equipSuit = <String, String>{};
+  final Map<String, String> _equipPoint = <String, String>{};
   List<String> _judgeAreaCards = [];
   List<PlayerMark> _myMarks = [];
 
+  /// 【克己】本阶段的发动次数以服务端公开标记「克己 X」为准（MarkDisplay 下发），
+  /// 客户端不再保留本地掩码，避免回合判定错误导致选项被永久置灰。
+
   /// 【火攻】第二步：需要弃置的同花色（suitKey）。为 null 表示当前不是火攻弃牌步骤。
+  /// 【克己】本地掩码仅参与状态签名去重；真正的次数以服务端「克己 X」标记为准。
+  final int _keJiUsedMask = 0;
+
+  /// 【天妒】阳面选定的普通锦囊牌型（null 表示还没选 / 当前走阴面判定）。
+  String? _tianDuTrick;
+
+  /// 【遗计】分牌的临时状态：待分配的牌、可接收的角色、已做出的选择。
+  List<List<String>> _yiJiCards = const <List<String>>[];
+  List<List<String>> _yiJiOthers = const <List<String>>[];
+  final List<String> _yiJiAnswer = <String>[];
+  bool _yiJiSingle = false;
+  String? _yiJiForcedTarget;
+
   String? _huoGongDiscardSuit;
   /// 【火攻】中被展示的那张牌（在中央结算台并排展示，带「XX 火攻展示」水印）
   Map<String, String>? _huoGongShown;
@@ -126,6 +157,29 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   Map<String, List<SkillModel>> _oppSkills = {};
 
   final Set<int> _selectedIndices = {};
+
+  /// 「星」牌区（观星 / 看破 等技能放在武将牌上的牌）：服务端 SYNC_STATE 的 STAR 段下发，
+  /// 在手牌区侧边展示，与手牌一样点选 → 底部【确定】使用 / 打出。
+  List<CardModel> _starCards = <CardModel>[];
+  final Set<int> _selectedStarIndices = <int>{};
+  /// 「星」扩展栏默认收起；点右侧【观星】技能按钮才平滑滑入展开，再点 / 结束操作收回。
+  bool _starExpanded = false;
+
+  /// 「星」牌能否像手牌一样点选使用 / 打出：
+  /// 与手牌共用的出牌 / 响应链路，只在当前不是「选择类 / 弃牌类」流程时放开，
+  /// 避免和 弃牌阶段、贯石斧、丈八蛇矛、仁德、制衡、除害、火攻 等选择规则打架。
+  bool get _starUsableNow =>
+      _askPrompt != null &&
+      _wuxieAskId == null &&
+      _activeSkill == null &&
+      !_isDiscardPhase &&
+      !_isGuanShiFuDiscard &&
+      !_isZhangBaMode &&
+      !_isRenDeMode &&
+      !_isZhiHengMode &&
+      !_isChuHaiMode &&
+      !_huoGongExposeMine &&
+      _huoGongDiscardSuit == null;
   final Set<String> _selectedTargetIds = {};
 
   /// 中央结算区当前展示的牌（支持同时展示，如【杀】与【闪】）
@@ -133,6 +187,31 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   String? _activeCardSourceId;
   List<String> _activeCardTargetIds = [];
   List<String> _activeCardTargetNames = [];
+
+  /// 技能指定目标的光效线（【武圣】【协力】等不经过实体牌的技能）：
+  /// 来源/目标席位 ID + 技能名，1.2 秒后自动淡出，与【杀】共用同一套贝塞尔光效。
+  String? _skillLineFromId;
+  String? _skillLineToId;
+  String _skillLineName = '';
+  int _skillLineGen = 0;
+
+  void _showSkillLine(String skillName, String fromId, String toId) {
+    if (fromId.isEmpty || toId.isEmpty || fromId == toId) return;
+    final int gen = ++_skillLineGen;
+    _refresh(() {
+      _skillLineName = skillName;
+      _skillLineFromId = fromId;
+      _skillLineToId = toId;
+    });
+    Timer(const Duration(milliseconds: 1200), () {
+      if (!mounted || gen != _skillLineGen) return;
+      _refresh(() {
+        _skillLineFromId = null;
+        _skillLineToId = null;
+        _skillLineName = '';
+      });
+    });
+  }
   Timer? _cardDisplayTimer;
   /// 中央结算牌生命周期清扫器：每张牌最多在中央停留 3000ms，到点自动淡出移除
   Timer? _cardSweepTimer;
@@ -174,17 +253,48 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   final List<_ImmuneFx> _immuneFx = <_ImmuneFx>[];
   int _immuneSeq = 0;
 
-  /// 拖动/选中【杀】时鼠标的舞台坐标（用于画动态准星线）
-  Offset? _aimPos;
+  /// 拖拽指示线的起点（舞台坐标）与当前正在拖拽的牌。
+  /// 只有「按住卡牌向外拖动」时才非空——单纯点击选中不再画线（只抬起高亮 + 目标跳剑）。
+  final ValueNotifier<Offset?> _aimFromVN = ValueNotifier<Offset?>(null);
+  /// 拖拽过程中指针的舞台坐标（每帧更新，只重绘准星线图层，绝不 setState）。
+  final ValueNotifier<Offset?> _aimPosVN = ValueNotifier<Offset?>(null);
+  CardModel? _dragCard;
 
-  /// 当前选中的【杀】类牌（普通杀/火杀/雷杀），没有则返回 null
-  CardModel? _aimShaCard() {
-    for (final c in _handCards) {
-      if (_selectedIndices.contains(c.index) && _isShaNature(c.typeKey)) {
-        return c;
-      }
-    }
-    return null;
+  /// 牌桌层 / 手牌层 / 提示条层的局部刷新开关。
+  /// 打开转化面板、切换选中手牌、古风选择层弹出时，只让受影响的那一层重建，
+  /// 不再整棵 GameRoomScreen 重绘（此前每次 setState 都会重建全部 TableSeatCard）。
+  final ValueNotifier<int> _boardRev = ValueNotifier<int>(0);
+  final ValueNotifier<int> _handRev = ValueNotifier<int>(0);
+  final ValueNotifier<int> _promptRev = ValueNotifier<int>(0);
+
+  /// 全局坐标 → 战局舞台坐标（ScaledStage 内部空间）
+  Offset? _toStage(Offset global) {
+    final box = _stageKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return null;
+    return box.globalToLocal(global);
+  }
+
+  /// 按住卡牌开始拖拽：记录牌与起点（手牌区中心），不 setState。
+  void _beginCardDrag(CardModel card) {
+    _dragCard = card;
+    final from = _stageCenterOf(_handKey);
+    _aimFromVN.value = from;
+    _aimPosVN.value = from;
+  }
+
+  /// 拖拽移动：只写 ValueNotifier，仅准星线图层重绘。
+  void _updateCardDrag(Offset global) {
+    if (_dragCard == null) return;
+    final p = _toStage(global);
+    if (p == null) return;
+    _aimPosVN.value = p;
+  }
+
+  /// 拖拽结束（无论是否命中目标）：收回卡牌、隐藏指示线。
+  void _endCardDrag() {
+    _dragCard = null;
+    _aimFromVN.value = null;
+    _aimPosVN.value = null;
   }
 
   /// 群体锦囊横幅（南蛮入侵 / 万箭齐发）
@@ -221,6 +331,10 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   bool _isChuHaiMode = false;
   String? _activeSkill; // 谋攻篇主动技：武圣 / 乱击 / 突袭 / 国色 / 明策 / 反间 / 据守 ...
 
+  /// 非选择类（确认型）技能的「选中待确认」态：
+  /// 点技能按钮只高亮并点亮底部【确定】，再点【确定】才真正发包，避免一碰就发动（防误触）。
+  String? _pendingSkill;
+
   /// 技能转化浮层当前声明的牌名下标（0=殺 1=雷殺 2=火殺）。
   int _conversionOption = 0;
   /// 【据守】：本阶段被选中要弃置的装备槽（WEAPON/ARMOR/OFFENSIVE_HORSE/DEFENSIVE_HORSE）。
@@ -232,13 +346,38 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   /// 被【放逐】废除的装备栏（WEAPON/ARMOR/OFFENSIVE_HORSE/DEFENSIVE_HORSE）。
   final Set<String> _abolishedSlots = <String>{};
 
-  /// 当前声明的转化牌名（手牌铭牌与底部提示共用）。
-  /// 【武圣】只能声明 殺/雷殺/火殺；【龙胆】常规为 殺/閃，积著强化后为任意基本牌。
-  bool get _isConverting => _activeSkill == '武圣' || _activeSkill == '龙胆';
+  /// 当前激活的转化规范（武圣 / 龙胆）：由 ConversionRegistry 统一提供，
+  /// 界面里不再硬编码任何武将的转化规则。
+  ConversionSpec? get _conversionSpec {
+    final spec = ConversionRegistry.bySkillName(_activeSkill);
+    if (spec == null || spec.passive) return null;
+    return spec;
+  }
+
+  /// 是否处于「主动转化」状态（武圣 / 龙胆）。
+  bool get _isConverting => _conversionSpec != null;
+
+  /// 转化引擎的输入局面：灰化判定、是否需要选目标，全部由它推导。
+  ConversionState get _conversionState => ConversionState(
+        responding: _isResponding || _inResponseAsk,
+        shaUsable: _shaUsable,
+        wineUsed: _wineUsedThisTurn,
+        upgraded: _longDanUpgraded,
+        charge: _chargeCount,
+        responseKey: _longDanDeclared,
+        usageLimitExempt: _wuShengLockActive,
+      );
+
+  /// 当前可声明牌型（引擎输出）：武圣 3 项；龙胆按局面 1~6 项。
+  List<ConversionOption> get _conversionOptionList {
+    final spec = _conversionSpec;
+    if (spec == null) return const <ConversionOption>[];
+    return spec.declaredOptions(_conversionState);
+  }
 
   /// 双模式分流：可声明牌型 ≥2 → 中央古风面板（模式一）；唯一 → 不弹面板，
   /// 直接用底部提示 + 手牌下半部分铭牌（模式二）。
-  bool get _conversionNeedsPanel => _conversionOptions.length > 1;
+  bool get _conversionNeedsPanel => _conversionOptionList.length > 1;
 
   /// 当前是否处于「服务端要求打出一张牌」的被动响应（求闪/求杀/濒死求桃）。
   /// 只看询问文案，避免依赖可能被倒计时清掉的 _isResponding。
@@ -265,11 +404,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   }
 
   /// 转化声明为【桃】/【酒】时是自用牌：目标恒为自己，不进入选目标流程。
-  bool get _conversionSelfTarget {
-    if (!_isConverting) return false;
-    final label = _conversionLabel;
-    return label == '桃' || label == '酒';
-  }
+  bool get _conversionSelfTarget =>
+      _isConverting && (_conversionDeclared?.selfUse ?? false);
 
   /// 【积著】协力成功期间【龙胆】升级为「基本牌→任意基本牌」。
   /// 服务端以 `LONGDANUP:1` 下发（武将卡徽章统一叫「协力成功」，不再带后缀）。
@@ -280,56 +416,66 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       _longDanUpgradedFlag ||
       _myMarks.any((m) => m.name.contains('协力成功'));
 
+  /// 谋关羽【武圣②】：已锁定【武圣】目标，且本阶段对其出杀未满 3 张
+  /// → 对其出杀不受次数限制（服务端 doWuShengWithHand 里 `unlimited || locked` 同一口径）。
+  /// 锁定信息来自服务端标记：自己身上的「武圣 n/3」（targets 为被锁定者），
+  /// 以及被锁定者身上的「武圣目标」。
+  bool get _wuShengLockActive {
+    if (_activeSkill != '武圣') return false;
+    var used = 0;
+    var locked = false;
+    for (final m in _myMarks) {
+      if (m.name != '武圣') continue;
+      used = int.tryParse(m.count.split('/').first.trim()) ?? 0;
+      locked = m.targets.any((t) => t.trim().isNotEmpty);
+      break;
+    }
+    if (!locked) {
+      for (final o in _opponents) {
+        for (final m in PlayerMark.parseList(o.marks)) {
+          if (m.name.startsWith('武圣目标')) {
+            locked = true;
+            break;
+          }
+        }
+        if (locked) break;
+      }
+    }
+    if (!locked) return false;
+    return used < 3;
+  }
+
   // 出牌/饮酒次数（服务端 SHAUSED/SHAOK/WINEUSED 下发）：
   // 次数用尽时转化面板里的【殺】类与【酒】选项必须置灰不可选，
   // 否则玩家会反复触发服务端拒绝（m16221 P1.2）。
   bool _shaUsable = true;
   bool _wineUsedThisTurn = false;
 
-  List<String> get _conversionOptions {
-    if (_activeSkill != '龙胆') {
-      // 武圣：普通/雷/火杀；次数用尽时整组都不可用（由调用方据 _conversionBlocked 置灰）
-      return const <String>['殺', '雷殺', '火殺'];
-    }
-    if (_longDanUpgraded) {
-      // 积著强化：基本牌 → 任意基本牌（6 选 1），次数用尽的项照样列出但灰化
-      return const <String>['殺', '雷殺', '火殺', '閃', '桃', '酒'];
-    }
-    // 常规【龙胆】：可声明牌型由「当前询问文案」决定，而不是由 _isResponding 决定
-    // （倒计时超时/状态刷新曾把 _isResponding 清成 false，导致求【闪】时误显示【殺】并要求选目标）。
-    switch (_longDanDeclared) {
-      case 'SHAN':
-        return const <String>['閃'];
-      case 'TAO':
-        return const <String>['桃'];
-      case 'SHA':
-        return const <String>['殺'];
-    }
-    return const <String>['殺'];
-  }
+  /// 座位信息（服务端下发）：自己在 1~N 号位中的位置、参与人数。
+  /// 牌桌拓扑用它算「上家在右、下家在左」，武将框旁用它标注「N 号位」。
+  int _mySeat = 1;
+  int _seatCount = 0;
 
-  /// 该声明牌型当前是否被次数限制锁住（true = 置灰不可选）
-  bool _conversionOptionLocked(String label) {
-    if (_isResponding) return false; // 响应期「打出」不计入使用次数
-    if (label == '酒') return _wineUsedThisTurn;
-    if (label == '殺' || label == '雷殺' || label == '火殺') return !_shaUsable;
-    return false;
-  }
+  List<String> get _conversionOptions =>
+      _conversionOptionList.map((o) => o.label).toList(growable: false);
+
+  /// 当前声明项（下标越界或该项被次数锁住时，由引擎回落到第一个可用项）。
+  ConversionOption? get _conversionDeclared =>
+      _conversionSpec?.optionAt(_conversionOption, _conversionState);
+
+  /// 该声明牌型当前是否被次数限制锁住（true = 置灰不可选）。
+  bool _conversionOptionLocked(String label) =>
+      _conversionSpec?.lockedLabel(label, _conversionState) ?? false;
 
   /// 面板里是否还有可选项（全锁时禁用确认并提示）
   bool get _conversionAllLocked =>
-      _conversionOptions.every((o) => _conversionOptionLocked(o));
+      _conversionOptionList.every((o) => _conversionOptionLocked(o.label));
 
-  String get _conversionLabel {
-    final opts = _conversionOptions;
-    final i = _conversionOption.clamp(0, opts.length - 1);
-    if (!_conversionOptionLocked(opts[i])) return opts[i];
-    // 当前选项已被次数限制锁住时，自动落到第一个可选项
-    for (final o in opts) {
-      if (!_conversionOptionLocked(o)) return o;
-    }
-    return opts[i];
-  }
+  String get _conversionLabel => _conversionDeclared?.label ?? '';
+
+  /// 当前声明牌是否「无需指定目标」：閃 / 桃 / 酒 / 無懈可擊 一律不拉红线，
+  /// 点选源牌后直接亮起【确定】打出 / 使用（谋赵云响应求【闪】误拉红线的根因修复）。
+  bool get _conversionNeedsTarget => _conversionDeclared?.needsTarget ?? false;
 
   /// 通用【蓄力点】当前点数（从「蓄力 1/3」标记里读）。
   int get _chargeCount {
@@ -348,6 +494,46 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   bool _isMyTurn = false;
   String? _askPrompt;
 
+  /// 选择性技能的底部横排按钮条（选项 + 取消 + 倒计时）。
+  /// 非空时在底部提示条正上方渲染，替代中央 AncientChoiceOverlay 列表；
+  /// 【谋弈】与谋曹丕专属面板仍走各自的中央面板。
+  List<AncientChoiceOption> _bottomOptions = const <AncientChoiceOption>[];
+  String _bottomOptionTitle = '';
+  String _bottomOptionHint = '';
+
+  /// 客户端本地发起的选项（如【克己】【篡权】）：选中/取消后回调本地逻辑；
+  /// 为 null 时表示选项来自服务端询问，回包统一走 `_sendResponse(key)`。
+  ValueChanged<String>? _bottomOptionPick;
+  VoidCallback? _bottomOptionCancel;
+
+  /// 数量选择器的当前值（仅在 `_promptCountRange != null` 时使用）。
+  int _countValue = 0;
+
+  /// 提示文案里的机读数量范围标记 `[[COUNT:min-max]]`：
+  /// 服务端在需要「本次要几个」的询问后追加该标记，客户端解析后
+  /// 在【确定】左侧渲染 [-][数字][+] 调节器，并把标记从人类可见文案中剥掉。
+  (int, int)? get _promptCountRange {
+    final p = _askPrompt;
+    if (p == null) return null;
+    final m = RegExp(r'\[\[COUNT:(\d+)-(\d+)\]\]').firstMatch(p);
+    if (m == null) return null;
+    final a = int.tryParse(m.group(1)!);
+    final b = int.tryParse(m.group(2)!);
+    if (a == null || b == null || b < a) return null;
+    return (a, b);
+  }
+
+  /// 剥掉机读标记后的提示文案（给玩家看的那一份）。
+  String get _askPromptText =>
+      (_askPrompt ?? '').replaceAll(RegExp(r'\s*\[\[COUNT:\d+-\d+\]\]'), '').trim();
+
+  /// 濒死救援「还需几张【桃】」：由服务端提示文案 `还需 N 张【桃】` 解析，非求桃时为 0。
+  int get _dyingNeed {
+    final m = RegExp(r'还需\s*(\d+)\s*张【桃】').firstMatch(_askPromptText);
+    if (m == null) return 0;
+    return int.tryParse(m.group(1)!) ?? 0;
+  }
+
   /// 本次询问是「是否发动某技能」（`0 = 放弃，1 = 发动`）：用底部提示栏的
   /// 【发动】/【放弃】按钮直接应答，不弹选项框
   bool _isConfirmAsk = false;
@@ -356,13 +542,30 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
 
   /// 弃牌阶段「需要弃置的精确张数」（服务端下发 `请弃置 X 张手牌`）
   int? _discardRequired;
+
+  /// 【贯石斧】：复用弃牌阶段的多选状态机（`_isDiscardPhase` = true、`_discardRequired` = 2），
+  /// 额外允许把「除【贯石斧】外的其它已装备牌」一起点亮。
+  bool _isGuanShiFuDiscard = false;
+
+  /// 贯石斧多选时被点亮的装备槽（WEAPON/ARMOR/OFFENSIVE_HORSE/DEFENSIVE_HORSE）。
+  final Set<String> _discardEquipKeys = <String>{};
+
+  /// 傅佥【破降】摸到的 3 张牌（cardId）：手牌区右下角贴「破降」角标，回合结束清空。
+  Set<int> _poJiangBadgeIds = <int>{};
+
+  /// 发完 `POJIANG` 后的下一次 `CARDS:` 同步，用它做差集找出刚摸到的 3 张。
+  bool _pendingPoJiangBadge = false;
+
+  /// 角标所属回合（`_turnPlayerId`）：回合切换时清空角标。
+  String _poJiangBadgeTurn = '';
   bool _isDead = false;
 
   // 倒计时用 ValueNotifier 承载：秒数变化只通知订阅它的极小部件（顶部细进度条 / 提示条），
   // 不再走 setState 触发整张牌桌与手牌区重建（m17219 第 1 项）。
     final ValueNotifier<int> _secondsVN = ValueNotifier<int>(0);
-  // 牌桌内的古风选项面板（Stack 叠加层，见 _openChoice）：只让这一层重建
-  final ValueNotifier<Widget?> _choiceLayer = ValueNotifier<Widget?>(null);
+  // 局内所有交互浮层（古风选项 / 检视手牌 / 五谷选牌 / 判定 / 拼点 / 设置 / 结算…）
+  // 统一走 GlobalOverlays + 顶层 GlobalOverlayLayer：不新建路由、不 setState 牌桌。
+  // 全局浮层挂载点已上移到 main.dart 的 MaterialApp.builder（大厅/房间/对局共用）
   int get _secondsLeft => _secondsVN.value;
   set _secondsLeft(int v) => _secondsVN.value = v;
   int _countdownTotal = 25;
@@ -421,6 +624,28 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     AudioService.instance.playBgm('classic');
     // 预加载牌局常用音效：技能/按钮点击时零 IO 同步发声，避免交互卡顿
     AudioService.instance.preloadGameplay();
+    // 静默预热：点击/技能等短音效提前初始化播放通道并落盘到本地缓存，
+    // 首次点击技能按钮只剩一次同步 PlaySoundW，不再在 UI 线程解包资源 + 写盘。
+    AudioService.instance.warmSfx(
+      const ['click', 'skill', 'play', 'draw', 'judge', 'turn'],
+    );
+    // 首帧后把常用牌面预解码进 Flutter 图片缓存：第一次打开技能/选择浮层
+    // 或首次出牌时不再现场解码 PNG（首帧卡顿源之一）。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final BuildContext? ctx = _stageKey.currentContext;
+      if (ctx == null) return;
+      const List<String> warmArt = <String>[
+        'assets/cards/SHA.png',
+        'assets/cards/SHAN.png',
+        'assets/cards/TAO.png',
+        'assets/cards/JIU.png',
+        'assets/cards/WU_XIE_KE_JI.png',
+        'assets/cards/SHAN_DIAN.png',
+      ];
+      for (final String asset in warmArt) {
+        precacheImage(AssetImage(asset), ctx);
+      }
+    });
     // 选将界面已销毁、牌桌已挂载：通知服务端可以开始发牌与开局询问
     _socket.sendPacket(Packet(
       command: Command.DRAFT_READY,
@@ -444,7 +669,248 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   }
 
   /// 供拆分到 part 文件里的扩展方法安全触发重建（扩展方法内直接调 setState 会触发 protected 警告）。
-  void _refresh(VoidCallback fn) => setState(fn);
+  ///
+  /// 局部刷新：变更前后各取一次「牌桌 / 手牌」特征串，只有真正变化的那一层才重建。
+  /// 打开转化面板、切换声明项、弹出古风选择层等只影响提示条与手牌的操作，
+  /// 不会再连累整张牌桌（全部 TableSeatCard）重绘。
+  void _refresh(VoidCallback fn) {
+    final boardBefore = _boardSignature();
+    final handBefore = _handSignature();
+    setState(fn);
+    if (_boardSignature() != boardBefore) _boardRev.value++;
+    if (_handSignature() != handBefore) _handRev.value++;
+    _promptRev.value++; // 提示条极轻量：任何状态变化都允许重建
+  }
+
+  /// 牌桌层重建特征串：_buildBoard 读取的全部状态（席位/中央结算/选目标/特效标记）。
+  String _boardSignature() {
+    final sb = StringBuffer()
+      ..write(_turnPlayerId)
+      ..write('|')
+      ..write(_currentPhaseName)
+      ..write('|')
+      ..write(_gameMode)
+      ..write('|')
+      ..write(_roundNo)
+      ..write('|')
+      ..write(_aliveCount)
+      ..write('|')
+      ..write(_attackRange)
+      ..write('|')
+      ..write(_activeSkill)
+      ..write('|')
+      ..write(_activeNature)
+      ..write('|')
+      ..write(_activeCardSourceId)
+      ..write('|')
+      ..write(_activeCardTargetIds.join(','))
+      ..write('|')
+      ..write(_skillLineFromId)
+      ..write('|')
+      ..write(_skillLineToId)
+      ..write('|')
+      ..write(_selectedTargetIds.join(','))
+      ..write('|')
+      ..write(_selectedIndices.join(','))
+      ..write('|')
+      ..write(_isZhangBaMode)
+      ..write(_isRenDeMode)
+      ..write(_isChuHaiMode)
+      ..write(_isResponding)
+      ..write(_isDiscardPhase)
+      ..write('|')
+      ..write(_askPrompt)
+      ..write('|')
+      ..write(_waitingSeatId)
+      ..write('|')
+      ..write(_waitingForDodge)
+      ..write('|')
+      ..write(_wuxieTargetId)
+      ..write(_wuxieBadgeState)
+      ..write(_wuxieTrickName)
+      ..write(_wuxieStampVisible)
+      ..write('|')
+      ..write(_dodgedStamp)
+      ..write('|')
+      ..write(_aoeBanner)
+      ..write('|')
+      ..write(_hitSeats.join(','))
+      ..write('|')
+      ..write(_yiJueCancelled.join(','))
+      ..write('|')
+      ..write(_roleMarks.toString())
+      ..write('|')
+      ..write(_shownCards.length)
+      ..write(':')
+      ..write(_shownCards.map((c) => c.name).join(','))
+      ..write('|')
+      ..write(_huoGongShown)
+      ..write(_huoGongTargetName)
+      ..write('|')
+      ..write(_handCards.length)
+      ..write(':')
+      ..write(_handCards.map((c) => '${c.index}${c.typeKey}').join(','))
+      ..write('|')
+      ..write(_weapon)
+      ..write(_armor)
+      ..write(_defHorse)
+      ..write(_offHorse)
+      ..write('|')
+      ..write(_hp)
+      ..write('/')
+      ..write(_maxHp)
+      ..write('|')
+      ..write(_myArmor)
+      ..write('|')
+      ..write(_myMarks.map((m) => '${m.name}${m.count}${m.desc}').join(','))
+      ..write('|')
+      ..write(_skills.map((s) => s.name).join(','))
+      ..write('|')
+      ..write(_isDead)
+      ..write(_myFlipped)
+      ..write(_wineBonus)
+      ..write(_myFaction)
+      ..write(_myExileCount)
+      ..write('|')
+      ..write(_wuguPhase)
+      ..write(_wuguPickerId)
+      ..write(_wuguSlots.length)
+      ..write('|')
+      ..write(_keJiUsedMask);
+    for (final o in _opponents) {
+      sb
+        ..write(';')
+        ..write(o.id)
+        ..write(o.name)
+        ..write(o.hero)
+        ..write(o.hp)
+        ..write('/')
+        ..write(o.maxHp)
+        ..write(o.handCount)
+        ..write(o.equips)
+        ..write(o.judges)
+        ..write(o.marks)
+        ..write(o.role)
+        ..write(o.alive)
+        ..write(o.distance)
+        ..write(o.armor)
+        ..write(o.flipped)
+        ..write(o.wineBonus)
+        ..write(o.faction)
+        ..write(o.shield)
+        ..write(o.exileCount)
+        ..write(o.dying);
+    }
+    return sb.toString();
+  }
+
+  /// 手牌层 / 右侧武将装备栏的重建特征串。
+  String _handSignature() {
+    return <Object?>[
+      _handCards.length,
+      _handCards.map((c) => '${c.index}:${c.typeKey}:${c.asTransformed}').join(','),
+      _selectedIndices.join(','),
+      _starCards.map((c) => '${c.index}:${c.typeKey}').join(','),
+      _selectedStarIndices.join(','),
+      _starExpanded,
+      _maxHandCards,
+      _askPrompt,
+      _isResponding,
+      _isDiscardPhase,
+      _discardRequired,
+      _isConfirmAsk,
+      _wuxieAskId,
+      _activeSkill,
+      _conversionOption,
+      _conversionLabel,
+      _conversionNeedsPanel,
+      _conversionAllLocked,
+      _chargeCount,
+      _isZhangBaMode,
+      _isRenDeMode,
+      _isZhiHengMode,
+      _isChuHaiMode,
+      _juShouEquips.join(','),
+      _isGuanShiFuDiscard,
+      _discardEquipKeys.join(','),
+      _lieGongNormalizesSha,
+      _shaUsable,
+      _wineUsedThisTurn,
+      _skills.map((s) => s.name).join(','),
+      _weapon,
+      _armor,
+      _defHorse,
+      _offHorse,
+      _abolishedSlots.join(','),
+      _selectedTargetIds.join(','),
+      _myMarks.map((m) => '${m.name}${m.count}').join(','),
+      _hp,
+      _maxHp,
+      _myArmor,
+      _isDead,
+      _myFlipped,
+      _myFaction,
+      _myExileCount,
+      _heroName,
+      _myRole,
+      _myRoleCn,
+      _gameMode,
+      _turnPlayerId,
+      _currentPhaseName,
+      _countdownTotal,
+      _hitSeats.join(','),
+      _waitingSeatId,
+      _wuxieTargetId,
+      _wuxieBadgeState,
+      _wuxieTrickName,
+      _judgeAreaCards.join(','),
+      _huoGongDiscardSuit,
+      _huoGongExposeMine,
+      _keJiUsedMask,
+      _tianDuTrick,
+    ].join('|');
+  }
+
+  /// 是否处于「正在给手牌 / 转化牌指定目标」的状态（牌桌、提示条、主视角武将卡共用）。
+  ///
+  /// 统一口径：只要当前声明的转化牌名是 閃 / 桃 / 酒 / 無懈可擊，一律判定为无需选目标
+  /// （needsTarget = false），点选源牌后直接亮起【确定】打出 / 使用，绝不拉红线。
+  bool _computeTargetSelecting() {
+    // 【天妒】印全局锦囊（无中生有 / 桃园 / 五谷 / 南蛮 / 万箭）时不需要点角色，
+    // 否则会造成全员「跳动宝剑」的误导高亮。
+    if (_activeSkill == '天妒' && !_tianDuNeedsTarget) return false;
+    final declaredNoTarget = _isConverting && !_conversionNeedsTarget;
+    final respondingNow = _isResponding || _inResponseAsk;
+    return _isChuHaiMode ||
+        _isZhangBaMode ||
+        _isRenDeMode ||
+        (_activeSkill != null &&
+            !declaredNoTarget &&
+            !_conversionSelfTarget &&
+            !respondingNow) ||
+        (_askPrompt != null && _askPrompt!.contains('【选择目标】')) ||
+        (_selectedIndices.isNotEmpty &&
+            !respondingNow &&
+            !_isDiscardPhase &&
+            !declaredNoTarget &&
+            _handCards.any((c) =>
+                _selectedIndices.contains(c.index) &&
+                (_isCardRequiringTarget(c) || c.typeKey == 'TIE_SUO_LIAN_HUAN'))) ||
+        // 「星」牌（观星 / 看破 等）被选中且需要目标时，同样进入选目标态
+        (_selectedStarIndices.isNotEmpty &&
+            !respondingNow &&
+            !_isDiscardPhase &&
+            !declaredNoTarget &&
+            _starCards.any((c) =>
+                _selectedStarIndices.contains(c.index) &&
+                (_isCardRequiringTarget(c) || c.typeKey == 'TIE_SUO_LIAN_HUAN')));
+  }
+
+  // ===== 局部刷新图层（实例只创建一次：父层重建时 Flutter 直接跳过这些子树）=====
+  late final Widget _boardLayer = _BoardLayer(this);
+  late final Widget _bottomLayer = _BottomLayer(this);
+  late final Widget _promptLayer = _PromptLayer(this);
+  late final Widget _conversionLayerWidget = _ConversionLayer(this);
 
   @override
   void dispose() {
@@ -453,7 +919,13 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     _cardSweepTimer?.cancel();
     _countdownTimer?.cancel();
     _secondsVN.dispose();
-    _choiceLayer.dispose();
+    _aimFromVN.dispose();
+    _aimPosVN.dispose();
+    _boardRev.dispose();
+    _handRev.dispose();
+    _promptRev.dispose();
+    // 对局结束时清空所有未完成的浮层（未 await 的 Future 统一收到 null）
+    GlobalOverlays.instance.clearAll();
     _wuguCloseTimer?.cancel();
     _waitingTimer?.cancel();
     _wuxieAskTimer?.cancel();
@@ -470,25 +942,18 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   bool get _lieGongNormalizesSha =>
       _skills.any((s) => s.name == '烈弓') && (_weapon.isEmpty || _weapon == '无');
 
+  /// 【方天画戟】（攻击范围 4）：当此【杀】是你最后一张手牌时，
+  /// 可额外指定至多 2 名目标（总共最多 3 名），按座次依次结算。
+  bool get _fangTianMultiTarget =>
+      _weapon == '方天画戟' &&
+      _handCards.length == 1 &&
+      _selectedIndices.isNotEmpty &&
+      _handCards.any((c) =>
+          _selectedIndices.contains(c.index) && isShaTypeKey(c.typeKey));
+
   @override
   Widget build(BuildContext context) {
-    final hasZhangBa = _weapon.contains('丈八蛇矛');
-    final hasRenDe = _skills.any((s) => s.name == '仁德');
-    final hasZhiHeng = _skills.any((s) => s.name == '制衡');
-    final hasChuHai = _skills.any((s) => s.name == '除害');
     final isDrunk = _myMarks.any((m) => m.name.contains('酒'));
-
-    final isTargetSelecting = _isChuHaiMode ||
-        _isZhangBaMode ||
-        _isRenDeMode ||
-        // 【桃】【酒】转化是自用牌、被动响应是「打出」牌：都不进入选目标态
-        (_activeSkill != null && !_conversionSelfTarget && !_inResponseAsk) ||
-        (_askPrompt != null && _askPrompt!.contains('【选择目标】')) ||
-        (_selectedIndices.isNotEmpty &&
-            !_isResponding &&
-            !_isDiscardPhase &&
-            _handCards.any((c) => _selectedIndices.contains(c.index) &&
-                (_isCardRequiringTarget(c) || c.typeKey == 'TIE_SUO_LIAN_HUAN')));
 
     return Scaffold(
       key: _scaffoldKey,
@@ -497,83 +962,178 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       // 窗口放大（尤其全屏）时整体等比放大，键盘区/卡牌/字号一起变大
       body: ScaledStage(
         extraScale: AppSettings.instance.uiScale,
-        child: MouseRegion(
-          onHover: _aimShaCard() == null
-              ? null
-              : (e) => setState(() => _aimPos = e.localPosition),
-          onExit: (_) {
-            if (_aimPos != null) setState(() => _aimPos = null);
-          },
-          child: Stack(
+        // 说明：这里刻意不再挂 MouseRegion.onHover —— 指示线只在「按住卡牌拖拽」时出现，
+        // 单纯点击/悬停选中【杀】只会抬起高亮 + 目标席位跳剑，不再跟随鼠标画红线。
+        child: Stack(
             key: _stageKey,
-          children: [
-            const GameBackground(),
-            LayoutBuilder(
-              builder: (context, stageBox) {
-                // 底部（提示栏 + 手牌/武将区）占 33%~35%：手牌饱满舒展，且给
-                // 左下工具栏 / 右下武将卡留足高度（此前压缩到 27% 时两侧溢出的根因）
-                final bottomH = stageBox.maxHeight.isFinite
-                    ? (stageBox.maxHeight * 0.34).clamp(262.0, 392.0).toDouble()
-                    : 320.0;
-                // 牌桌层单独隔离重绘
-                return RepaintBoundary(
-                  child: Column(
-                    children: [
-                      const SizedBox(height: 46),
-                      Expanded(
-                        child: RepaintBoundary(
-                          child: _buildBoard(isTargetSelecting),
+            children: [
+              const GameBackground(),
+              LayoutBuilder(
+                builder: (context, stageBox) {
+                  // 底部手牌区占屏高约 26%：手牌尺寸再收紧后底部操作区继续保持紧凑，
+                  // 把高度让给牌桌视野（提示条是悬浮图层，不吃这块高度）。
+                  final bottomH = stageBox.maxHeight.isFinite
+                      ? (stageBox.maxHeight * 0.26).clamp(212.0, 312.0).toDouble()
+                      : 252.0;
+                  return RepaintBoundary(
+                    child: Stack(
+                      children: [
+                        Column(
+                          children: [
+                            const SizedBox(height: 46),
+                            Expanded(child: _boardLayer),
+                            SizedBox(height: bottomH, child: _bottomLayer),
+                          ],
                         ),
-                      ),
-                      _buildBottomBar(hasZhangBa, hasRenDe, hasZhiHeng,
-                          hasChuHai, height: bottomH),
-                    ],
-                  ),
-                );
-              },
-            ),
-            // 左上：身份局势
-            Positioned(left: 12, top: 8, child: _buildIdentityPanel()),
-            // 右上：牌堆 / 轮次 / 倒计时
-            Positioned(right: 12, top: 8, child: _buildStatusCapsule(isDrunk)),
-            // 特效层
-            ..._buildEffects(),
-            // 技能转化浮层（通用组件 SkillConversionOverlay）：无极淡上下暗角 + 悬浮排版
-            // 双模式分流：可声明牌型 ≥2 才弹中央面板；唯一可声明时直接用手牌上的铭牌（模式二）
-            if (_isConverting && _conversionNeedsPanel && _selectedIndices.isEmpty)
-              const Positioned.fill(child: ConversionVignette()),
-            if (_isConverting && _conversionNeedsPanel)
-              Positioned.fill(
-                child: Align(
-                  alignment: const Alignment(0, -0.34),
-                  child: SkillConversionOverlay(
-                    title: _activeSkill!,
-                    options: _conversionOptions,
-                    selectedIndex: _conversionOption,
-                    collapsed: _selectedIndices.isNotEmpty,
-                    // 次数用尽的声明项灰化并加锁（杀/雷杀/火杀 用尽、酒已喝过）
-                    lockedOptions: _conversionOptions
-                        .where(_conversionOptionLocked)
-                        .toSet(),
-                    onSelect: (i) => _refresh(() => _conversionOption = i),
-                    onCancel: () => _refresh(() {
-                      _activeSkill = null;
-                      _selectedIndices.clear();
-                      _selectedTargetIds.clear();
-                    }),
-                  ),
-                ),
+                        // 提示条：悬浮在手牌区正上方的独立图层（永不挤压手牌）
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: bottomH - 6,
+                          child: _promptLayer,
+                        ),
+                      ],
+                    ),
+                  );
+                },
               ),
-            // 古风选项面板：牌桌安全区内的 Stack 轻量叠加层（无路由/无动画，零延迟瞬开）
-            ValueListenableBuilder<Widget?>(
-              valueListenable: _choiceLayer,
-              builder: (context, layer, _) =>
-                  layer ?? const SizedBox.shrink(),
-            ),
-          ],
+              // 左上：身份局势
+              Positioned(left: 12, top: 8, child: _buildIdentityPanel()),
+              // 右上：牌堆 / 轮次 / 倒计时
+              Positioned(right: 12, top: 8, child: _buildStatusCapsule(isDrunk)),
+              // 特效层
+              ..._buildEffects(),
+              // 准星线：仅在按住卡牌拖拽时出现，只重绘这一层
+              Positioned.fill(child: IgnorePointer(child: _buildAimLayer())),
+              // 技能转化浮层（通用组件 SkillConversionOverlay）
+              // 双模式分流：可声明牌型 ≥2 才弹中央面板；唯一可声明时直接用手牌上的铭牌（模式二）
+              Positioned.fill(child: _conversionLayerWidget),
+              // 全局交互浮层已统一挂载在 App 根节点（main.dart 的 MaterialApp.builder），
+              // 这里不再重复挂载，否则同一份 GlobalOverlays 会被两个图层各画一遍。
+            ],
           ),
-        ),
       ),
     );
   }
+}
+
+/// 牌桌层：只在 _boardRev 变化时重建（鼠标移动 / 秒数跳动 / 面板开合都不再重绘席位）。
+class _BoardLayer extends StatefulWidget {
+  final _GameRoomScreenState host;
+  const _BoardLayer(this.host);
+  @override
+  State<_BoardLayer> createState() => _BoardLayerState();
+}
+
+class _BoardLayerState extends State<_BoardLayer> {
+  @override
+  void initState() {
+    super.initState();
+    widget.host._boardRev.addListener(_tick);
+  }
+
+  void _tick() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    widget.host._boardRev.removeListener(_tick);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+        child: widget.host._buildBoard(widget.host._computeTargetSelecting()),
+      );
+}
+
+/// 手牌区 + 左下工具栏 + 右下武将/装备区：只在手牌特征串变化时重建。
+class _BottomLayer extends StatefulWidget {
+  final _GameRoomScreenState host;
+  const _BottomLayer(this.host);
+  @override
+  State<_BottomLayer> createState() => _BottomLayerState();
+}
+
+class _BottomLayerState extends State<_BottomLayer> {
+  @override
+  void initState() {
+    super.initState();
+    widget.host._handRev.addListener(_tick);
+  }
+
+  void _tick() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    widget.host._handRev.removeListener(_tick);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.host._buildBottomBar();
+}
+
+/// 悬浮提示条层：倒计时秒数 / 提示文案变化只重建这一条。
+class _PromptLayer extends StatefulWidget {
+  final _GameRoomScreenState host;
+  const _PromptLayer(this.host);
+  @override
+  State<_PromptLayer> createState() => _PromptLayerState();
+}
+
+class _PromptLayerState extends State<_PromptLayer> {
+  late final Listenable _deps =
+      Listenable.merge(<Listenable>[widget.host._promptRev, widget.host._secondsVN]);
+
+  @override
+  void initState() {
+    super.initState();
+    _deps.addListener(_tick);
+  }
+
+  void _tick() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _deps.removeListener(_tick);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.host._buildPromptBar();
+}
+
+/// 技能转化浮层（中央古风面板 + 无极暗角）：只在手牌特征串变化时重建。
+class _ConversionLayer extends StatefulWidget {
+  final _GameRoomScreenState host;
+  const _ConversionLayer(this.host);
+  @override
+  State<_ConversionLayer> createState() => _ConversionLayerState();
+}
+
+class _ConversionLayerState extends State<_ConversionLayer> {
+  @override
+  void initState() {
+    super.initState();
+    widget.host._handRev.addListener(_tick);
+  }
+
+  void _tick() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    widget.host._handRev.removeListener(_tick);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.host._buildConversionLayer();
 }

@@ -37,7 +37,16 @@ class ScaledStage extends StatelessWidget {
       // 约束无界（例如被放进滚动视图）时不做缩放，直接交给子级布局
       if (!c.hasBoundedWidth || !c.hasBoundedHeight) return child;
       final double extra = extraScale.clamp(0.85, 1.15);
-      final double s = stageScaleOf(c) * extra;
+      // Windows 显示缩放（125% / 150% / 200%）会让 Flutter 的「逻辑分辨率」比
+      // 物理分辨率小一圈：1500×940 的窗口在 150% 缩放下只有 1000×627 逻辑像素，
+      // 于是 s≈0.67，整个界面（字号、牌面、按钮）都被压小 —— 这就是"UI 偏小"的根因。
+      // 这里按 devicePixelRatio 补偿回来并夹在 1.0~1.4：
+      //   dpr=1.00（100%）→ 不补偿，与原来完全一致；
+      //   dpr=1.50（150%）→ 补偿 1.4 倍，视觉尺寸回到 100% 缩放的观感；
+      //   dpr≥1.75（175%以上）→ 封顶 1.4，避免一屏只放得下三张牌。
+      final double dpr = MediaQuery.maybeOf(context)?.devicePixelRatio ?? 1.0;
+      final double dpiBoost = dpr.clamp(1.0, 1.4);
+      final double s = stageScaleOf(c) * extra * dpiBoost;
       if ((s - 1.0).abs() < 0.002) return SizedBox.expand(child: child);
       // 关键：子级逻辑尺寸 = 父级尺寸 / s，再整体缩放 s 倍，
       // 两个轴都恰好铺满，任何宽高比下都不会出现黑边或留白。

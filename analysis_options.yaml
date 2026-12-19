@@ -28,6 +28,9 @@ linter:
   rules:
     # avoid_print: false  # Uncomment to disable the `avoid_print` rule
     # prefer_single_quotes: true  # Uncomment to enable the `prefer_single_quotes` rule
+    # OverlayShell 的调用约定是「标题 → 正文 → 按钮」，正文（child）刻意写在 actions
+    # 之前以符合阅读顺序；该规则只约束参数书写顺序，不影响性能与正确性。
+    sort_child_properties_last: false
 
 # Additional information about this file can be found at
 # https://dart.dev/guides/language/analysis-options

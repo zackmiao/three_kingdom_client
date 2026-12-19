@@ -2,41 +2,70 @@ import '../models/skill_rarity.dart';
 
 /// 技能品阶的客户端权威表（服务端 SKILLS 段会带品阶；图鉴等静态页面用这张表）。
 ///
-/// 与服务端 `com.threekingdom.skill.SkillRarity` 的分配保持一致：
-/// - 谋关羽【武圣】稀有、【义绝】普通
-/// - 谋曹仁【据守】【解围】稀有
-/// - 地主特权【飞扬】【跋扈】传说
-/// - 司马昭全套高阶
+/// 全库统一口径（与需求红线一致）：
+/// - 只允许【普通 common】与【稀有 rare】两档；
+/// - 唯一例外：地主专属锁定技【飞扬】【跋扈】= 史诗 epic；
+/// - 任何武将都不得再出现 罕见 / 传说 品阶。
 class SkillRarityTable {
   SkillRarityTable._();
 
   static const Map<String, Map<String, SkillRarity>> _byHero = {
     '谋关羽': {'武圣': SkillRarity.rare, '义绝': SkillRarity.common},
     '谋曹仁': {'据守': SkillRarity.rare, '解围': SkillRarity.rare},
-    '谋曹丕': {'行殇': SkillRarity.rare, '放逐': SkillRarity.rare, '颂威': SkillRarity.common},
-  '谋张飞': {'咆哮': SkillRarity.rare, '协击': SkillRarity.common},
-  '谋赵云': {'龙胆': SkillRarity.rare, '积著': SkillRarity.common},
+    '谋曹丕': {
+      '行殇': SkillRarity.rare,
+      '放逐': SkillRarity.rare,
+      '颂威': SkillRarity.common,
+    },
+    '谋张飞': {'咆哮': SkillRarity.rare, '协击': SkillRarity.common},
+    '谋赵云': {'龙胆': SkillRarity.rare, '积著': SkillRarity.common},
+    '谋黄忠': {'烈弓': SkillRarity.rare},
+    '谋吕蒙': {
+      '克己': SkillRarity.rare,
+      '渡江': SkillRarity.rare,
+      '夺荆': SkillRarity.rare,
+    },
+    '谋马超': {'马术': SkillRarity.common, '铁骑': SkillRarity.rare},
+    '谋郭嘉': {'天妒': SkillRarity.rare, '遗计': SkillRarity.rare},
+    '神荀彧': {
+      '天佐': SkillRarity.rare,
+      '灵策': SkillRarity.rare,
+      '定汉': SkillRarity.rare,
+    },
+    '谋曹操': {
+      '奸雄': SkillRarity.common,
+      '清正': SkillRarity.rare,
+      '护驾': SkillRarity.common,
+    },
+    '傅佥': {'破降': SkillRarity.rare, '绝勇': SkillRarity.rare},
+    '界徐盛': {'破军': SkillRarity.rare},
+    '谋诸葛亮': {
+      '火计': SkillRarity.rare,
+      '看破': SkillRarity.rare,
+      '观星': SkillRarity.rare,
+      '空城': SkillRarity.common,
+    },
     '司马昭': {
-      '镇主': SkillRarity.legendary,
-      '昭然': SkillRarity.epic,
-      '篡权': SkillRarity.legendary,
-      '挟征': SkillRarity.legendary,
-      '弑龙': SkillRarity.epic,
-      '推弑': SkillRarity.epic,
-      '筹伐': SkillRarity.uncommon,
-      '成务': SkillRarity.epic,
-      '朽政': SkillRarity.uncommon,
+      '镇主': SkillRarity.rare,
+      '昭然': SkillRarity.common,
+      '篡权': SkillRarity.rare,
+      '挟征': SkillRarity.rare,
+      '弑龙': SkillRarity.common,
+      '推弑': SkillRarity.common,
+      '筹伐': SkillRarity.common,
+      '成务': SkillRarity.common,
+      '朽政': SkillRarity.common,
       '掌政': SkillRarity.rare,
       '谦吞': SkillRarity.rare,
       '怠攻': SkillRarity.rare,
-      '昭心': SkillRarity.epic,
+      '昭心': SkillRarity.common,
     },
   };
 
-  /// 地主专属锁定技（谋曹仁/谋关羽等也可能出现，按技能名兜底）。
+  /// 地主专属锁定技（谋曹仁/谋关羽等也可能出现，按技能名兜底）——全库唯一的史诗例外。
   static const Map<String, SkillRarity> _bySkill = {
-    '飞扬': SkillRarity.legendary,
-    '跋扈': SkillRarity.legendary,
+    '飞扬': SkillRarity.epic,
+    '跋扈': SkillRarity.epic,
   };
 
   /// 查询某武将某技能的品阶；未配置按普通。

@@ -20,6 +20,9 @@ class HandCardArea extends StatefulWidget {
   final Function(Offset globalPosition, CardModel card)? onCardDragging;
   final VoidCallback? onCardDragEnd;
 
+  /// 按住卡牌开始拖拽（Draggable 真正起拖时触发）：用于画目标指示线。
+  final ValueChanged<CardModel>? onCardDragStart;
+
   /// 返回 false 的牌会被置暗（当前询问下不能用来响应的牌）。
   final bool Function(CardModel card)? isPlayable;
 
@@ -47,6 +50,17 @@ class HandCardArea extends StatefulWidget {
   /// 判断某张手牌是否被被动转化（返回 false 的牌不贴铭牌）。
   final bool Function(CardModel card)? passiveConversionTest;
 
+  /// 带「不限手牌上限」角标的牌（cardId 集合，如傅佥【破降】摸到的 3 张）：
+  /// 卡面右下角贴一枚小巧的专属角标，回合结束时由上层清空集合自动消失。
+  final Set<int>? limitFreeCardIds;
+
+  /// 上面那枚角标的文字（如「破降」）。
+  final String? limitFreeLabel;
+
+  /// 「星」扩展栏里的牌（谋诸葛亮【观星】/【看破】）：除交互与普通手牌完全一致外，
+  /// 右上角贴一枚醒目的「星」字金底铭牌，一眼区分。
+  final bool starBadge;
+
   const HandCardArea({
     super.key,
     required this.handCards,
@@ -56,6 +70,7 @@ class HandCardArea extends StatefulWidget {
     this.enabled = true,
     this.onCardDragging,
     this.onCardDragEnd,
+    this.onCardDragStart,
     this.isPlayable,
     this.shaBonus = false,
     this.onSlideSelect,
@@ -63,6 +78,9 @@ class HandCardArea extends StatefulWidget {
     this.conversionBadge,
     this.passiveConversionLabel,
     this.passiveConversionSource,
+    this.limitFreeCardIds,
+    this.limitFreeLabel,
+    this.starBadge = false,
     this.passiveConversionTest,
   });
 
@@ -78,7 +96,7 @@ class HandCardArea extends StatefulWidget {
 
   /// 悬停/选中时的放大倍数与上浮距离
   static const double hoverScale = 1.1;
-  static const double hoverRise = 22;
+  static const double hoverRise = 16;
 
   @override
   State<HandCardArea> createState() => _HandCardAreaState();
@@ -91,6 +109,14 @@ class _HandCardAreaState extends State<HandCardArea> {
       c.typeKey == 'SHA' ||
       c.typeKey == 'FIRE_SHA' ||
       c.typeKey == 'THUNDER_SHA';
+
+  /// 该手牌是否带「不限手牌上限」角标（如傅佥【破降】摸到的 3 张），返回徽标文字。
+  String? _limitFreeLabelOf(CardModel card) {
+    final Set<int>? ids = widget.limitFreeCardIds;
+    final String? label = widget.limitFreeLabel;
+    if (ids == null || label == null || label.isEmpty) return null;
+    return ids.contains(card.cardId) ? label : null;
+  }
 
   /// 卡牌本体 + 所有悬浮角标（外框尺寸恒定，角标不参与排版）
   Widget _cardView(CardModel card, bool isSelected, bool playable, double unit) {
@@ -129,7 +155,22 @@ class _HandCardAreaState extends State<HandCardArea> {
       );
     }
 
+    final String? limitFreeLabel = _limitFreeLabelOf(card);
     final badges = <Widget>[
+      // 手牌特殊标识（【观星】的「星」、【破降】的不限手牌上限等）：
+      // 统一收口到同一个 Positioned 锚点（左上角 3,3）+ 同一个徽章组件，
+      // 保证不同技能的特殊手牌标识位置与视觉完全一致。
+      if (widget.starBadge || limitFreeLabel != null)
+        Positioned(
+          left: 3,
+          top: 3,
+          child: IgnorePointer(
+            child: _HandCornerBadge(
+              text: widget.starBadge ? '星' : limitFreeLabel!,
+              unit: unit,
+            ),
+          ),
+        ),
       // 酒：伤害+1（右上角悬浮，不挤占牌名与插画）
       if (showShaBonus)
         Positioned(
@@ -189,6 +230,8 @@ class _HandCardAreaState extends State<HandCardArea> {
             ),
           ),
         ),
+      // 「不限手牌上限」专属角标（傅佥【破降】摸到的 3 张）：已与「星」收口到
+      // 同一个左上角锚点 + `_HandCornerBadge` 渲染（见 badges 开头），此处不再单独绘制。
       // 技能转化铭牌：贴在选中手牌卡面正中央（阶段二收起中央选项后的唯一指示）
       if (isSelected && widget.conversionLabel != null)
         Positioned.fill(
@@ -297,6 +340,7 @@ class _HandCardAreaState extends State<HandCardArea> {
                       },
                       child: Draggable<CardModel>(
                         data: cards[i],
+                        onDragStarted: () => widget.onCardDragStart?.call(cards[i]),
                         feedback: Material(
                           color: Colors.transparent,
                           child: Opacity(
@@ -511,6 +555,43 @@ class _ConversionBottomBadge extends StatelessWidget {
           height: 1.0,
           color: const Color(0xFF3E2A16),
           shadows: const [Shadow(color: Color(0x66FFF6DD), blurRadius: 2)],
+        ),
+      ),
+    );
+  }
+}
+
+/// 手牌左上角的技能专属徽章（【观星】的「星」、【破降】的不限手牌上限…）。
+///
+/// 全项目统一：**所有技能特殊手牌标识**都走这一个组件、这一个锚点（左上角 3,3），
+/// 新增技能标识请直接复用，不要再自写 Positioned + Container。
+class _HandCornerBadge extends StatelessWidget {
+  final String text;
+  final double unit;
+
+  const _HandCornerBadge({required this.text, required this.unit});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 4 * unit, vertical: 1 * unit),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFFFFE082), Color(0xFFC08A00)],
+        ),
+        borderRadius: BorderRadius.circular(3 * unit),
+        border: Border.all(color: const Color(0xFFFFF3C4), width: 1),
+        boxShadow: const [
+          BoxShadow(color: Color(0x99FFC107), blurRadius: 6),
+        ],
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: const Color(0xFF4A3200),
+          fontSize: 10 * unit,
+          fontWeight: FontWeight.w900,
+          height: 1.05,
         ),
       ),
     );

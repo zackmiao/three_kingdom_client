@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../models/hero_model.dart';
+import '../../services/hero_video.dart';
 
 /// 武将名 -> assets/heroes 下的文件名（ASCII，避免中文路径在打包/各平台上的兼容问题）
 const Map<String, String> heroAssetIds = {
@@ -24,13 +25,25 @@ const Map<String, String> heroAssetIds = {
   '谋曹仁': 'mou_caoren',
   '谋于禁': 'mou_yujin',
   '谋贾诩': 'mou_jiaxu',
+  '谋郭嘉': 'mou_guojia',
+  '神荀彧': 'shen_xunyu',
   '谋马超': 'mou_machao',
   '谋曹丕': 'mou_caopi',
   '谋张角': 'mou_zhangjiao',
+  '谋吕蒙': 'mou_lvmeng',
+  '傅佥': 'fuqian',
+  '界徐盛': 'jiexusheng',
+  // 使命前（火计/看破）用基础立绘；使命成功（觉醒）后切到第二形态立绘，
+  // 由 TableSeatCard 按公开标记「观星」切换（两张图已按手杀原画顺序对调）。
+  '谋诸葛亮': 'mou_zhugeliang_2',
+  '谋诸葛亮·觉醒': 'mou_zhugeliang',
 };
 
 /// 武将将面立绘。找不到图片时退化为势力色渐变 + 姓名首字。
-class HeroPortrait extends StatelessWidget {
+///
+/// 若 `assets/heroes/<id>.mp4` 存在（见 [HeroVideoSupport]），右下角显示 ▶ 角标，
+/// 点击/长按立绘即用系统播放器播放该视频（Windows 端唯一零依赖的 mp4 方案）。
+class HeroPortrait extends StatefulWidget {
   final String hero;
   final BoxFit fit;
   final bool showFallbackText;
@@ -42,8 +55,23 @@ class HeroPortrait extends StatelessWidget {
     this.showFallbackText = true,
   });
 
+  @override
+  State<HeroPortrait> createState() => _HeroPortraitState();
+}
+
+class _HeroPortraitState extends State<HeroPortrait> {
+  @override
+  void initState() {
+    super.initState();
+    HeroVideoSupport.ensureLoaded().then((_) {
+      if (!mounted) return;
+      final id = heroAssetIds[widget.hero];
+      if (id != null && HeroVideoSupport.has(id)) setState(() {});
+    });
+  }
+
   Widget _fallback() {
-    final color = HeroModel.forceColor(_forceOf(hero));
+    final color = HeroModel.forceColor(_forceOf(widget.hero));
     return Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -52,10 +80,12 @@ class HeroPortrait extends StatelessWidget {
           colors: [color.withValues(alpha: 0.85), Colors.black87],
         ),
       ),
-      child: showFallbackText
+      child: widget.showFallbackText
           ? Center(
               child: Text(
-                hero.isNotEmpty ? hero.substring(hero.length - 1) : '武',
+                widget.hero.isNotEmpty
+                    ? widget.hero.substring(widget.hero.length - 1)
+                    : '武',
                 style: const TextStyle(
                     fontSize: 26, fontWeight: FontWeight.bold, color: Colors.white70),
               ),
@@ -64,15 +94,61 @@ class HeroPortrait extends StatelessWidget {
     );
   }
 
+  Future<void> _play() async {
+    final id = heroAssetIds[widget.hero];
+    if (id == null) return;
+    final ok = await HeroVideoSupport.open(HeroVideoSupport.keyOf(id));
+    if (!ok && mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('该武将的视频文件不存在或系统播放器无法打开')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final id = heroAssetIds[hero];
+    final id = heroAssetIds[widget.hero];
     if (id == null) return _fallback();
-    return Image.asset(
+    final portrait = Image.asset(
       'assets/heroes/$id.jpg',
-      fit: fit,
+      fit: widget.fit,
       alignment: Alignment.topCenter,
       errorBuilder: (context, error, stack) => _fallback(),
+    );
+    if (!HeroVideoSupport.has(id)) return portrait;
+    return GestureDetector(
+      onTap: _play,
+      onLongPress: _play,
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          Positioned.fill(child: portrait),
+          Positioned(
+            right: 6,
+            bottom: 6,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: const Color(0xCC0C0905),
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(color: const Color(0x99D4AF37)),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.play_arrow, size: 12, color: Color(0xFFFFD54F)),
+                  SizedBox(width: 2),
+                  Text('MP4',
+                      style: TextStyle(
+                          color: Color(0xFFFFD54F),
+                          fontSize: 9,
+                          fontWeight: FontWeight.w800)),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 

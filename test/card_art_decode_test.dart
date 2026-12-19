@@ -32,8 +32,13 @@ void main() {
 
       final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
       final frame = await codec.getNextFrame();
+      // 素材来源已换成 QSanguosha 官方原画（200×290），旧的本地重绘是 200×281；
+      // 这里只锁定「同一张卡面的比例」与「不小于 200 宽」，不锁死像素高度。
       expect(frame.image.width, 200, reason: '$key 宽度异常');
-      expect(frame.image.height, 281, reason: '$key 高度异常');
+      expect(frame.image.height, inInclusiveRange(275, 300),
+          reason: '$key 高度异常');
+      expect(frame.image.width / frame.image.height, closeTo(200 / 290, 0.035),
+          reason: '$key 卡面比例异常（应为 200:290 竖版）');
       frame.image.dispose();
       codec.dispose();
     });

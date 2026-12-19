@@ -59,34 +59,39 @@ extension _GameRoomStateExt on _GameRoomScreenState {
       _askPrompt = null;
       _isResponding = false;
     });
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF262732),
-        title: const Text('🏆 对局结算',
-            style: TextStyle(color: Colors.amberAccent, fontSize: 20, fontWeight: FontWeight.bold)),
-        content: SingleChildScrollView(
-          child: Text(detail, style: const TextStyle(color: Colors.white, fontSize: 15, height: 1.5)),
+    GlobalOverlays.instance.push<void>(
+      (ctx) => OverlayShell(
+        title: '对局结算',
+        subtitle: '本局已结束',
+        width: 640,
+        height: 460,
+        child: SingleChildScrollView(
+          child: Text(
+            detail,
+            style: const TextStyle(
+                color: kOverlayText, fontSize: 15, height: 1.5),
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
+        actions: <Widget>[
+          OverlayButton(
+            label: '退出到大厅',
+            onTap: () {
+              GlobalOverlays.instance.pop<void>();
               _safeExitToLobby();
             },
-            child: const Text('退出到大厅', style: TextStyle(color: Colors.white54)),
           ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.amber[800]),
-            onPressed: () {
-              Navigator.of(ctx).pop();
+          OverlayButton(
+            label: '返回房间',
+            primary: true,
+            onTap: () {
+              GlobalOverlays.instance.pop<void>();
               _backToRoom();
             },
-            child: const Text('返回房间', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
           ),
         ],
       ),
+      barrierDismissible: false,
+      name: 'game:over',
     );
   }
 
@@ -566,6 +571,8 @@ extension _GameRoomStateExt on _GameRoomScreenState {
         _armor = "无";
         _defHorse = "无";
         _offHorse = "无";
+        _equipSuit.clear();
+        _equipPoint.clear();
         if (eqStr.isNotEmpty) {
           for (String eq in eqStr.split(',')) {
             final ep = eq.split(':');
@@ -574,6 +581,10 @@ extension _GameRoomStateExt on _GameRoomScreenState {
               if (ep[0] == 'ARMOR') _armor = ep[1];
               if (ep[0] == 'DEFENSIVE_HORSE') _defHorse = ep[1];
               if (ep[0] == 'OFFENSIVE_HORSE') _offHorse = ep[1];
+              if (ep.length >= 4) {
+                _equipSuit[ep[0]] = ep[2];
+                _equipPoint[ep[0]] = ep[3];
+              }
             }
           }
         }
@@ -598,6 +609,7 @@ extension _GameRoomStateExt on _GameRoomScreenState {
       }
       if (part.startsWith('CARDS:')) {
         final cardsContent = part.substring(6).trim();
+        final prevIds = _handCards.map((c) => c.cardId).toSet();
         _handCards = cardsContent.isEmpty
             ? []
             : cardsContent
@@ -605,11 +617,38 @@ extension _GameRoomStateExt on _GameRoomScreenState {
                 .map((t) => CardModel.parse(t))
                 .whereType<CardModel>()
                 .toList();
+        // 傅佥【破降】：刚发动过就取差集，把新摸到的牌打上「不计上限」角标
+        if (_pendingPoJiangBadge) {
+          _pendingPoJiangBadge = false;
+          _poJiangBadgeIds = _handCards
+              .where((c) => !prevIds.contains(c.cardId))
+              .map((c) => c.cardId)
+              .toSet();
+        } else {
+          final nowIds = _handCards.map((c) => c.cardId).toSet();
+          _poJiangBadgeIds = _poJiangBadgeIds.where(nowIds.contains).toSet();
+        }
         // 设置里开了「手牌自动排序」就按点数从大到小（A 最大）重排
         if (AppSettings.instance.autoSortHand) {
           _handCards.sort((a, b) => b.pointValue.compareTo(a.pointValue));
         }
       }
+      if (part.startsWith('STAR:')) {
+        final starContent = part.substring(5).trim();
+        _starCards = starContent.isEmpty
+            ? <CardModel>[]
+            : starContent
+                .split(';')
+                .map((t) => CardModel.parse(t))
+                .whereType<CardModel>()
+                .toList();
+        // 选中的星牌若已不在「星」里，清掉过期选中，避免确定键发空指令
+        final Set<int> aliveIdx = _starCards.map((c) => c.index).toSet();
+        _selectedStarIndices.removeWhere((i) => !aliveIdx.contains(i));
+        // 「星」全部用完 / 被移走后，扩展栏自动收回
+        if (_starCards.isEmpty) _starExpanded = false;
+      }
+
       if (part.startsWith('TURN:')) _turnPlayerId = part.substring(5);
       if (part.startsWith('PHASE:')) {
         final nextPhase = part.substring(6);
@@ -666,6 +705,9 @@ extension _GameRoomStateExt on _GameRoomScreenState {
       }
       if (part.startsWith('SHAOK:')) _shaUsable = part.substring(6).trim() == '1';
       if (part.startsWith('WINEUSED:')) _wineUsedThisTurn = part.substring(9).trim() == '1';
+      // 座位：自己在 1~N 号位中的位置，牌桌据此把上家摆到右边、下家摆到左边
+      if (part.startsWith('SEAT:')) _mySeat = int.tryParse(part.substring(5).trim()) ?? 1;
+      if (part.startsWith('SEATN:')) _seatCount = int.tryParse(part.substring(6).trim()) ?? 0;
       if (part.startsWith('EXILE:')) _myExileCount = int.tryParse(part.substring(6)) ?? 0;
       if (part.startsWith('YIJUECANCEL:')) {
         // 义绝：本回合被保护的角色，谋关羽不能对其使用任何牌
@@ -709,8 +751,11 @@ extension _GameRoomStateExt on _GameRoomScreenState {
         AudioService.instance.playSfx('turn');
         AudioService.instance.playVoice('wodehuibe');
       }
+      // 回合切换即清除【破降】的「不计上限」角标（本回合有效）
+      if (_poJiangBadgeTurn != _turnPlayerId) _poJiangBadgeIds = <int>{};
     }
-    _refresh(() {});
+    // 注意：刷新由调用方 _refresh(() => _parseState(...)) 统一负责，
+    // 这里不能再自己 _refresh，否则签名比对发生在改动之后，等于永远检测不到变化。
 
     // 摸牌 / 装备的滑动动画（首帧同步不播，避免开局一堆牌乱飞）
     if (_hasSynced) {

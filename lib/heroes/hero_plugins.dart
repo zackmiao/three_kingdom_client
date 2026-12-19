@@ -1,7 +1,12 @@
+import '../services/feature_flags.dart';
 import 'hero_plugin.dart';
 import 'moucaocao/moucaocao_plugin.dart';
 import 'mouguanyu/mouguanyu_plugin.dart';
 import 'mouhuangzhong/mouhuangzhong_plugin.dart';
+import 'moulvmeng/moulvmeng_plugin.dart';
+import 'moumachao/moumachao_plugin.dart';
+import 'mouguojia/mouguojia_plugin.dart';
+import 'shenxunyu/shenxunyu_plugin.dart';
 import 'moucaoren/moucaoren_plugin.dart';
 import 'moucaopi/moucaopi_plugin.dart';
 import 'mouyujin/mouyujin_plugin.dart';
@@ -9,6 +14,9 @@ import 'mouzhangfei/mouzhangfei_plugin.dart';
 import 'mouzhaoyun/mouzhaoyun_plugin.dart';
 import 'simazhao/simazhao_plugin.dart';
 import 'zhouchu/zhouchu_plugin.dart';
+import 'fuqian/fuqian_plugin.dart';
+import 'jiexusheng/jiexusheng_plugin.dart';
+import 'mouzhugeliang/mouzhugeliang_plugin.dart';
 
 /// 武将客户端插件注册表（与服务端 `com.threekingdom.hero` 一一对应）。
 ///
@@ -33,8 +41,15 @@ class HeroPlugins {
       mouCaoPiPlugin,
       mouGuanYuPlugin,
       mouHuangZhongPlugin,
-    mouCaoRenPlugin,
+      mouLvMengPlugin,
+      mouMaChaoPlugin,
+      mouGuoJiaPlugin,
+      shenXunYuPlugin,
+      mouCaoRenPlugin,
       mouZhaoYunPlugin,
+  fuQianPlugin,
+      jieXuShengPlugin,
+      mouZhugeLiangPlugin,
     ]) {
       _registry[p.name] = p;
     }
@@ -47,15 +62,22 @@ class HeroPlugins {
   }
 
   /// 按武将名取插件（未插件化的武将返回 null）。
+  ///
+  /// 模块开关：`config/feature_flags.json` 里把 `hero.<武将名>` 设为 false，
+  /// 该武将的客户端插件（档案 / 技能说明 / 标记样式）即视为未启用，
+  /// 图鉴、选将、提示等入口都不会拿到它，但不影响其他武将。
   static HeroPlugin? of(String heroName) {
     _ensureLoaded();
+    if (!FeatureFlags.instance.isEnabled('hero.$heroName')) return null;
     return _registry[heroName];
   }
 
-  /// 已插件化的全部武将。
+  /// 已插件化且已启用的全部武将。
   static List<HeroPlugin> all() {
     _ensureLoaded();
-    return _registry.values.toList();
+    return _registry.values
+        .where((p) => FeatureFlags.instance.isEnabled('hero.${p.name}'))
+        .toList();
   }
 
   /// 武将的专属提示（无则返回 null）。

@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../models/hero_model.dart';
 import '../models/hero_tier.dart';
-import '../models/skill_rarity.dart';
 import '../heroes/skill_rarity_table.dart';
 import 'components/hero_portrait.dart';
+import 'components/rank_badge.dart';
 
 /// 武将图鉴：按强度分级展示（BOSS / 强 / 中 / 弱 / 废物），而不是按扩展包。
 /// 为后续的「自制武将」「BOSS 武将」预留了档位（见 [HeroTiers.overrides]）。
@@ -287,36 +287,30 @@ class _HeroCard extends StatelessWidget {
                             for (final s in hero.skills)
                               Builder(builder: (_) {
                                 final rar = SkillRarityTable.of(hero.name, s.name);
-                                return Chip(
-                                  label: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(s.name,
+                                return Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: s.isActive
+                                            ? const Color(0xCC8A5A12)
+                                            : const Color(0xFF2F3140),
+                                        borderRadius:
+                                            BorderRadius.circular(4),
+                                        border: Border.all(
+                                            color: const Color(0x55D8B45A)),
+                                      ),
+                                      child: Text(s.name,
                                           style: const TextStyle(
-                                              fontSize: 11, color: Colors.white)),
-                                      if (rar != SkillRarity.common) ...[
-                                        const SizedBox(width: 3),
-                                        Text('[${rar.label}]',
-                                            style: TextStyle(
-                                                fontSize: 9,
-                                                fontWeight: FontWeight.w900,
-                                                color: rar.highlight)),
-                                      ],
-                                    ],
-                                  ),
-                                  backgroundColor: s.isActive
-                                      ? Colors.amber.shade800
-                                      : const Color(0xFF2F3140),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(16),
-                                    side: BorderSide(
-                                        color: rar == SkillRarity.common
-                                            ? Colors.transparent
-                                            : rar.color,
-                                        width: rar == SkillRarity.common ? 0 : 1.2),
-                                  ),
-                                  padding: EdgeInsets.zero,
-                                  visualDensity: VisualDensity.compact,
+                                              fontSize: 11.5,
+                                              color: Colors.white)),
+                                    ),
+                                    const SizedBox(width: 5),
+                                    // 品阶徽章：选将/图鉴/技能详情三处统一用同一枚古风牌匾
+                                    RankBadge(rarity: rar, compact: true),
+                                  ],
                                 );
                               }),
                           ],
@@ -338,7 +332,13 @@ class _HeroCard extends StatelessWidget {
                           padding: const EdgeInsets.only(bottom: 10),
                           child: Builder(builder: (_) {
                             final rar = SkillRarityTable.of(hero.name, s.name);
-                            return RichText(
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                // 品阶徽章（古风牌匾）
+                                RankBadge(rarity: rar, compact: true),
+                                const SizedBox(height: 4),
+                                RichText(
                               text: TextSpan(
                                 style: const TextStyle(
                                     fontSize: 12.5, height: 1.45),
@@ -350,20 +350,14 @@ class _HeroCard extends StatelessWidget {
                                         color: Colors.amberAccent,
                                         fontWeight: FontWeight.bold),
                                   ),
-                                  if (rar != SkillRarity.common)
-                                    TextSpan(
-                                      text: '[${rar.label}] ',
-                                      style: TextStyle(
-                                          color: rar.highlight,
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w900),
-                                    ),
                                   TextSpan(
                                       text: s.desc,
                                       style: const TextStyle(
                                           color: Colors.white70)),
                                 ],
                               ),
+                            ),
+                              ],
                             );
                           }),
                         ),

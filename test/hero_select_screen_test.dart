@@ -90,13 +90,13 @@ void main() {
     expect(find.text('谋吕布 对 我'), findsOneWidget);
     expect(find.text('响应 · 谋曹丕'), findsOneWidget);
 
-    // 两张牌面尺寸一致（128×180）
+    // 两张牌面尺寸一致（跟随 CenterStageView 的标准牌面尺寸，5:7）
     final sizes = tester
         .widgetList<CardFace>(find.byType(CardFace))
         .map((c) => '${c.width}x${c.height}')
         .toList();
     expect(sizes.length, 2);
-    expect(sizes.toSet(), {'128.0x180.0'});
+    expect(sizes.toSet(), {'${CenterStageView.cardW}x${CenterStageView.cardH}'});
   });
 
   testWidgets('中央结算区：最多同时展示 5 张，最早的向左淡出后移除', (tester) async {

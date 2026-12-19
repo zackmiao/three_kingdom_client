@@ -5,6 +5,8 @@
 /// 2. 给合法目标显示「跳动宝剑」提示。
 library;
 
+import 'card_catalog.dart';
+
 /// 一名角色的目标判定上下文。
 class TargetContext {
   final String id;
@@ -68,6 +70,9 @@ const Set<String> noTargetCards = {
 bool cardNeedsTarget(String typeKey) {
   if (noTargetCards.contains(typeKey)) return false;
   if (typeKey.isEmpty || typeKey == 'NONE') return false;
+  // 所有装备牌（含新增的武器 / 防具 / 坐骑）一律不需要选目标：
+  // 点击即高亮选中，点【确定】直接把牌装进自己的装备区。
+  if (CardCatalog.isEquip(typeKey)) return false;
   return true;
 }
 

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../models/card_model.dart';
 import '../components/card_face.dart';
+import '../components/global_overlay.dart';
 
 class PinDianDialog {
   static void show(
@@ -9,91 +10,70 @@ class PinDianDialog {
     List<CardModel> handCards,
     Function(int selectedIndex) onSelected,
   ) {
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) {
-        return Dialog(
-          backgroundColor: Colors.transparent,
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 820),
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0xFF241B10), Color(0xFF120C07)],
-              ),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: const Color(0x99FFC94D), width: 1.6),
-              boxShadow: const [BoxShadow(color: Colors.black87, blurRadius: 22)],
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.flash_on, color: Colors.amberAccent, size: 20),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        prompt.isEmpty ? '【拼点】请选择一张手牌参与拼点' : prompt,
-                        style: const TextStyle(
-                            color: Color(0xFFFFC94D),
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
+    // 全局浮层（非路由 Dialog）
+    GlobalOverlays.instance.push<void>(
+      (ctx) {
+        return OverlayShell(
+          title: '拼点',
+          subtitle: '请挑选一张手牌参与拼点（点数大者胜）',
+          width: 860,
+          height: 340,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (prompt.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Text(prompt,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: kOverlayGold,
+                          fontSize: 13,
+                          fontWeight: FontWeight.bold)),
                 ),
-                const SizedBox(height: 4),
-                const Text('请挑选一张手牌参与拼点（点数大者胜）',
-                    style: TextStyle(color: Colors.white38, fontSize: 10.5)),
-                const SizedBox(height: 12),
-                SizedBox(
-                  height: 176,
-                  child: Scrollbar(
-                    thumbVisibility: true,
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Row(
-                        children: handCards.map((card) {
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 10),
-                            child: MouseRegion(
-                              cursor: SystemMouseCursors.click,
-                              child: GestureDetector(
-                                onTap: () {
-                                  Navigator.of(ctx).pop();
-                                  onSelected(card.index);
-                                },
-                                child: CardFace(
-                                  typeKey: card.typeKey,
-                                  name: card.name,
-                                  suitSymbol: card.suitSymbol,
-                                  points: card.points,
-                                  isRed: card.isRed,
-                                  index: card.index,
-                                  showIndex: false,
-                                  width: 114,
-                                  height: 160,
-                                ),
+              Expanded(
+                child: Scrollbar(
+                  thumbVisibility: true,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      children: handCards.map((card) {
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 10),
+                          child: MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: GestureDetector(
+                              onTap: () {
+                                GlobalOverlays.instance.pop<void>();
+                                onSelected(card.index);
+                              },
+                              child: CardFace(
+                                typeKey: card.typeKey,
+                                name: card.name,
+                                suitSymbol: card.suitSymbol,
+                                points: card.points,
+                                isRed: card.isRed,
+                                index: card.index,
+                                showIndex: false,
+                                width: 114,
+                                height: 160,
                               ),
                             ),
-                          );
-                        }).toList(),
-                      ),
+                          ),
+                        );
+                      }).toList(),
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         );
       },
+      barrierDismissible: false,
+      name: 'pindian',
     );
   }
 }

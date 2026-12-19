@@ -5,6 +5,7 @@ import '../../models/card_model.dart';
 import '../../models/hero_model.dart';
 import '../../models/player_mark.dart';
 import 'hero_portrait.dart';
+import 'equip_strip.dart';
 import 'player_mark_badge.dart';
 
 /// 经典《三国杀》风格的武将卡：
@@ -17,7 +18,14 @@ class TableSeatCard extends StatelessWidget {
   final int hp;
   final int maxHp;
   final int handCount;
-  final String equips; // 逗号分隔的装备名（可为空项）
+  final String equips; // 槽位:牌名:花色:点数（逗号分隔）；主视角走 equipOverlay
+  /// 主视角专用：交互式装备浓缩条（可点选），画在卡片内部 Stack 的底部；
+  /// 传入后不再用 equips 文本渲染（自己/对手共用同一套 [EquipStrip] 样式）。
+  final Widget? equipOverlay;
+
+  /// 主视角传入 equipOverlay 时，装备栏实际渲染的行数（0 = 无装备栏不占位）。
+  /// 席位卡据此把左下角的手牌数菱形、昵称与距离角标整体上移，避免被装备条压住。
+  final int equipRowCount;
   final List<String> judges;
   final List<String> marks;
 
@@ -73,6 +81,10 @@ class TableSeatCard extends StatelessWidget {
   /// 斗地主地主专属锁定技标签（如 ['飞扬','跋扈']），非地主传空。
   final List<String> lordTags;
 
+  /// 通过觉醒/使命获得的衍生技名称（如谋吕蒙觉醒获得的『夺荆』），
+  /// 渲染在身份角标正下方的古风小铭牌上；空列表则不显示。
+  final List<String> gainedSkills;
+
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final Function(CardModel droppedCard, String targetId)? onCardDropped;
@@ -87,6 +99,8 @@ class TableSeatCard extends StatelessWidget {
     required this.maxHp,
     required this.handCount,
     required this.equips,
+    this.equipOverlay,
+    this.equipRowCount = 0,
     required this.judges,
     required this.marks,
     this.markList = const <PlayerMark>[],
@@ -117,17 +131,70 @@ class TableSeatCard extends StatelessWidget {
     this.wuxieBadge = '',
     this.wuxieTrick = '',
     this.lordTags = const [],
+    this.gainedSkills = const [],
     this.onTap,
     this.onLongPress,
     this.onCardDropped,
   });
 
-  static const double w = 150;
-  static const double cardH = 200;
+  // 对面将面：按官方参考图适度缩小（仍保持 3:4 竖版标准比例），
+  // 把更多空间让给中央出牌结算台与手牌区。
+  static const double w = 126;
+  static const double cardH = 168;
   static const double bubbleH = 22;
   static const double h = cardH + bubbleH;
 
   static const List<String> _cnNums = ['一', '二', '三', '四', '五', '六', '七', '八'];
+
+  /// 衍生技白名单：只有这些技能是通过觉醒/使命「后获得」的，
+  /// 才会以铭牌形式挂在身份角标下方（避免把初始技能也重复展示）。
+  /// 谋诸葛亮使命成功后获得【观星】【空城】，服务端会分别撒布公开标记。
+  static const Set<String> gainedSkillNames = {'渡江', '观星', '空城'};
+
+  /// 觉醒技铭牌：只认服务端公开标记（MarkDisplay 对已觉醒的谋吕蒙撒布一条「渡江」标记），
+  /// 白名单过滤保证角标下方只出现觉醒技名，不会出现【克己】这类基础技或【夺荆】这类衍生技。
+  List<String> get _gainedTags {
+    final List<String> out = <String>[];
+    for (final s in gainedSkills) {
+      if (gainedSkillNames.contains(s) && !out.contains(s)) out.add(s);
+    }
+    for (final m in markList) {
+      if (gainedSkillNames.contains(m.name) && !out.contains(m.name)) {
+        out.add(m.name);
+      }
+    }
+    return out;
+  }
+
+  /// 转换技名单：这些技能在身份角标下方用「黑白双色铭牌」展示当前阳 / 阴状态。
+  static const Set<String> conversionSkillNames = {'天妒', '怠攻', '掠命'};
+
+  /// 转换技铭牌：服务端把状态撒布成「技能名·阳 / 技能名·阴」标记，
+  /// 这里解析出「纯技能名 + 是否阳态」，与觉醒技共用同一行技能栏。
+  List<_ConversionTag> get _conversionTags {
+    final List<_ConversionTag> out = <_ConversionTag>[];
+    for (final m in markList) {
+      final String n = m.name;
+      final int dot = n.lastIndexOf('·');
+      if (dot <= 0) continue;
+      final String skill = n.substring(0, dot);
+      if (!conversionSkillNames.contains(skill)) continue;
+      final String state = n.substring(dot + 1);
+      if (state != '阳' && state != '阴') continue;
+      if (out.any((t) => t.name == skill)) continue;
+      out.add(_ConversionTag(name: skill, yang: state == '阳'));
+    }
+    return out;
+  }
+
+  /// 转换技状态标记不参与「普通状态长条」展示（已经挪到身份下方铭牌）。
+  static bool isConversionMark(String markName) {
+    final int dot = markName.lastIndexOf('·');
+    if (dot <= 0) return false;
+    final String state = markName.substring(dot + 1);
+    return (state == '阳' || state == '阴') &&
+        conversionSkillNames.contains(markName.substring(0, dot));
+  }
 
   Color _roleColor() {
     if (role == "HIDDEN" && roleMark.isNotEmpty) {
@@ -392,35 +459,68 @@ class TableSeatCard extends StatelessWidget {
     );
   }
 
-  /// 统一解析装备栏：
-  /// 服务端对手下发 `WEAPON:青釭剑,ARMOR:八卦阵,DEFENSIVE_HORSE:的卢`，
-  /// 自己的席位卡传的是 `武器名,防具名,+1马,-1马` 的裸名字。
-  List<String> _equipSlots() {
-    final out = List<String>.filled(4, '');
-    if (equips.trim().isEmpty) return out;
-    var sequential = 0;
-    for (final raw in equips.split(',')) {
-      final p = raw.trim();
-      if (p.isEmpty || p == '无') continue;
-      final colon = p.indexOf(':');
-      if (colon > 0) {
-        final slot = p.substring(0, colon).trim().toUpperCase();
-        final value = p.substring(colon + 1).trim();
-        if (value.isEmpty || value == '无') continue;
-        final idx = switch (slot) {
-          'WEAPON' => 0,
-          'ARMOR' => 1,
-          'DEFENSIVE_HORSE' => 2,
-          'OFFENSIVE_HORSE' => 3,
-          _ => -1,
-        };
-        if (idx >= 0) out[idx] = value;
-      } else {
-        if (sequential < 4) out[sequential] = p;
-        sequential++;
+  /// 统一解析装备栏（与主视角同一套 [EquipStrip] 行模型）：
+  /// 服务端下发 `WEAPON:青釭剑:CLUB:A,ARMOR:八卦阵:SPADE:2,…`（4 段）；
+  /// 兼容旧格式 `WEAPON:青釭剑` 与裸名字顺序（武器、防具、+1 马、-1 马）。
+  List<EquipStripRow> _equipRows() {
+    const Map<String, String> icons = <String, String>{
+      'WEAPON': '⚔',
+      'ARMOR': '🛡',
+      'DEFENSIVE_HORSE': '🐴',
+      'OFFENSIVE_HORSE': '🐎',
+    };
+    const List<String> order = <String>[
+      'WEAPON',
+      'ARMOR',
+      'DEFENSIVE_HORSE',
+      'OFFENSIVE_HORSE',
+    ];
+    final Map<String, List<String>> parsed = <String, List<String>>{};
+    if (equips.trim().isNotEmpty) {
+      var sequential = 0;
+      for (final raw in equips.split(',')) {
+        final p = raw.trim();
+        if (p.isEmpty || p == '无') continue;
+        final parts = p.split(':');
+        String slot;
+        String name;
+        String suit = '';
+        String point = '';
+        if (parts.length >= 2) {
+          slot = parts[0].trim().toUpperCase();
+          name = parts[1].trim();
+          if (parts.length >= 3) suit = parts[2].trim().toUpperCase();
+          if (parts.length >= 4) point = parts[3].trim();
+        } else {
+          slot = sequential < order.length ? order[sequential] : '';
+          name = p;
+          sequential++;
+        }
+        if (name.isEmpty || name == '无' || !icons.containsKey(slot)) continue;
+        parsed[slot] = <String>[name, suit, point];
       }
     }
-    return out;
+    final List<EquipStripRow> rows = <EquipStripRow>[];
+    for (final slot in order) {
+      final v = parsed[slot];
+      if (v == null) continue;
+      final String symbol = switch (v[1]) {
+        'SPADE' => '♠',
+        'HEART' => '♥',
+        'CLUB' => '♣',
+        'DIAMOND' => '♦',
+        _ => '',
+      };
+      rows.add(EquipStripRow(
+        icon: icons[slot]!,
+        slotKey: slot,
+        name: v[0],
+        suitSymbol: symbol,
+        point: v[2],
+        isRed: v[1] == 'HEART' || v[1] == 'DIAMOND',
+      ));
+    }
+    return rows;
   }
 
   /// 标记徽章：社=金色、弑=赤红、颂=紫、酒=暗红、烈弓=青，其余沿用棕色
@@ -522,45 +622,6 @@ class TableSeatCard extends StatelessWidget {
     );
   }
 
-  Widget _equipLabel(double k) {
-    final slots = _equipSlots();
-    const icons = ['⚔', '🛡', '🐴', '🐎'];
-    const tips = ['武器', '+1 马', '-1 马', '防具'];
-    final shown = <Widget>[];
-    for (var i = 0; i < 4; i++) {
-      if (slots[i].isEmpty) continue;
-      shown.add(Tooltip(
-        message: '${tips[i]}：${slots[i]}',
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(icons[i], style: TextStyle(fontSize: 9 * k)),
-          const SizedBox(width: 1),
-          Text(slots[i],
-              style: TextStyle(
-                  fontSize: 8.5 * k,
-                  color: const Color(0xFFFFE0B2),
-                  fontWeight: FontWeight.w600)),
-        ]),
-      ));
-    }
-    if (shown.isEmpty) {
-      return Text('— 无装备 —',
-          style: TextStyle(fontSize: 8 * k, color: Colors.white24));
-    }
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      alignment: Alignment.centerLeft,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < shown.length; i++) ...[
-            if (i > 0) SizedBox(width: 5 * k),
-            shown[i],
-          ],
-        ],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final isChained = marks.contains("铁索连环※") ||
@@ -586,7 +647,13 @@ class TableSeatCard extends StatelessWidget {
     final double stripW = 24 * k;
     final double diamondSize = 20 * k;
     final double diamondLeft = stripW + 3;
-    final double diamondBottom = 22 * k;
+    // 装备栏（自己/对手同一套 EquipStrip，画在卡片底部内侧）实际占用的高度：
+    // 手牌数菱形、昵称、距离角标一律抬到装备栏上方的安全区，互不遮挡。
+    final int equipRows =
+        equipOverlay != null ? equipRowCount : _equipRows().length;
+    final double equipBandH =
+        equipRows == 0 ? 0.0 : EquipStrip.heightFor(equipRows, k);
+    final double diamondBottom = 22 * k + equipBandH;
     // 名字左边界必须让开左下角的菱形手牌数，否则会被压住开头几个字
     final double nameLeft = diamondLeft + diamondSize + 4;
     final double statusLeft = stripW + 2;
@@ -691,7 +758,14 @@ class TableSeatCard extends StatelessWidget {
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          HeroPortrait(hero: hero),
+                          // 谋诸葛亮使命成功：服务端在获得【观星】后撒布公开标记「观星」，
+                          // 这里据此切换到第二形态（使命成功）立绘。
+                          HeroPortrait(
+                            hero: (hero == '谋诸葛亮' &&
+                                    markList.any((m) => m.name == '观星'))
+                                ? '谋诸葛亮·觉醒'
+                                : hero,
+                          ),
                           // 底部渐变，压住名字
                           Positioned(
                             left: 0,
@@ -757,6 +831,22 @@ class TableSeatCard extends StatelessWidget {
                     ),
                   ),
                 ),
+                // 觉醒 / 使命获得的衍生技 + 转换技阴阳态：身份角标正下方的古风小铭牌
+                // （只写纯技能名；转换技按阳=白底黑字 / 阴=黑底白字渲染，与移动版一致）
+                if (_gainedTags.isNotEmpty || _conversionTags.isNotEmpty)
+                  Positioned(
+                    right: 2 * k,
+                    top: (isChained ? 44 : 25) * k,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        for (final s in _gainedTags.take(2))
+                          _GainedSkillTag(text: s, scale: k),
+                        for (final t in _conversionTags.take(2))
+                          _ConversionSkillTag(tag: t, scale: k),
+                      ],
+                    ),
+                  ),
                 // 手牌数菱形（左下）
                 Positioned(
                   left: diamondLeft,
@@ -974,7 +1064,10 @@ class TableSeatCard extends StatelessWidget {
                   ),
                 ),
                 // 状态标记：立绘中下部的古风长条徽章（只显示名称+数量，点击弹出详情）
-                if (markList.isNotEmpty)
+                // 觉醒获得的衍生技已经在身份角标下方单独成铭牌，这里不再重复出徽章
+                if (markList.any((m) =>
+                    !gainedSkillNames.contains(m.name) &&
+                    !isConversionMark(m.name)))
                   Positioned(
                     left: stripW + 5 * k,
                     right: 5 * k,
@@ -984,7 +1077,9 @@ class TableSeatCard extends StatelessWidget {
                       spacing: 3 * k,
                       runSpacing: 2.5 * k,
                       children: [
-                        for (final m in markList)
+                        for (final m in markList.where((m) =>
+                            !gainedSkillNames.contains(m.name) &&
+                            !isConversionMark(m.name)))
                           PlayerMarkBadge(
                             key: ValueKey('mark-badge-$id-${m.name}'),
                             mark: m,
@@ -994,32 +1089,25 @@ class TableSeatCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                // 底部条：装备 + 座次
-                Positioned(
-                  left: stripW,
-                  right: 0,
-                  bottom: 0,
-                  child: Container(
-                    height: 20 * k,
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    color: Colors.black.withValues(alpha: 0.72),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: DefaultTextStyle(
-                            style: TextStyle(fontSize: 8 * k, color: Colors.white70),
-                            child: _equipLabel(k),
-                          ),
-                        ),
-                        Text(seatChar,
-                            style: TextStyle(
-                                fontSize: 9 * k,
-                                color: const Color(0xFFFFD54F),
-                                fontWeight: FontWeight.bold)),
-                      ],
+                // 装备栏：主视角传入交互式 equipOverlay（_buildEquipOverlay），
+                // 对手用同一套 EquipStrip 渲染在卡片底部内侧（覆盖原画下沿，不再另起一条压住下方胶囊）
+                if (equipOverlay != null)
+                  equipOverlay!
+                else
+                  Positioned(
+                    left: stripW,
+                    right: 0,
+                    bottom: 0,
+                    child: EquipStrip(
+                      scale: k,
+                      rows: _equipRows(),
+                      trailing: Text(seatChar,
+                          style: TextStyle(
+                              fontSize: 9 * k,
+                              color: const Color(0xFFFFD54F),
+                              fontWeight: FontWeight.bold)),
                     ),
                   ),
-                ),
                 // 阵亡
                 // 阵亡（濒死阶段不算阵亡，卡面由 isDying 单独写「濒死」）
                 if (!alive && !isDying)
@@ -1286,7 +1374,96 @@ class _WuxieBadge extends StatelessWidget {
   }
 }
 
-/// 斗地主地主专属技能小标签（飞扬 / 跋扈），挂在武将卡左侧竖排。
+/// 觉醒/使命获得的衍生技小铭牌（如『夺荆』）：比地主标签更窄，玉青底 + 描金边，
+/// 挂在身份角标正下方，只显示技能名，不遮挡头像与血条。
+class _GainedSkillTag extends StatelessWidget {
+  const _GainedSkillTag({required this.text, this.scale = 1.0});
+
+  final String text;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: EdgeInsets.only(bottom: 3 * scale),
+      padding: EdgeInsets.symmetric(horizontal: 4 * scale, vertical: 1.4 * scale),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFF2E6B5A), Color(0xFF123B31)],
+        ),
+        borderRadius: BorderRadius.circular(3 * scale),
+        border: Border.all(color: const Color(0xFFE0C36A), width: 0.8),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF3DD68C).withValues(alpha: 0.35),
+            blurRadius: 5 * scale,
+            spreadRadius: 0.4,
+          ),
+        ],
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: const Color(0xFFF3E9C4),
+          fontSize: 8.5 * scale,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 0.3,
+          height: 1.05,
+        ),
+      ),
+    );
+  }
+}
+/// 转换技状态铭牌数据：纯技能名 + 当前是否阳态。
+class _ConversionTag {
+  const _ConversionTag({required this.name, required this.yang});
+  final String name;
+  final bool yang;
+}
+
+/// 转换技「黑白双色」铭牌（《三国杀移动版》【成略】同款）：
+/// 阳态 = 米白底 + 深墨细边 + 黑色粗体；阴态 = 深墨黑底 + 银灰细边 + 白色粗体。
+class _ConversionSkillTag extends StatelessWidget {
+  const _ConversionSkillTag({required this.tag, this.scale = 1.0});
+
+  final _ConversionTag tag;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool yang = tag.yang;
+    final Color bg = yang ? const Color(0xFFF4EBD7) : const Color(0xFF0E0E10);
+    final Color fg = yang ? const Color(0xFF14100A) : const Color(0xFFF7F4EC);
+    final Color border = yang ? const Color(0xFF2A2016) : const Color(0xFF9E9E9E);
+    return Container(
+      margin: EdgeInsets.only(bottom: 3 * scale),
+      padding: EdgeInsets.symmetric(horizontal: 4 * scale, vertical: 1.4 * scale),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(3 * scale),
+        border: Border.all(color: border, width: 0.8),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.45),
+            blurRadius: 4 * scale,
+            spreadRadius: 0.2,
+          ),
+        ],
+      ),
+      child: Text(
+        tag.name,
+        style: TextStyle(
+          color: fg,
+          fontSize: 8.5 * scale,
+          fontWeight: FontWeight.w900,
+          letterSpacing: 0.4,
+          height: 1.05,
+        ),
+      ),
+    );
+  }
+}
+
 class _LordTag extends StatelessWidget {
   const _LordTag({required this.text, this.scale = 1.0});
 

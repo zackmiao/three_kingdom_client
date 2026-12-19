@@ -111,7 +111,8 @@ class AudioService {
     // 出牌瞬间播放会导致「被【闪】躲开 / 被免疫 / 护甲吸满」时也响。
     'TAO': <String>['07【音效】加血'],
     'JIU': <String>['07【音效】加血'],
-    'SHAN_DIAN': <String>['09【音效】闪电'],
+    // 【闪电】不在这里：出牌/放置时应保持安静，只有「黑桃 2~9 判定生效、
+    // 真的吃到 3 点雷电伤害」才播雷声，见 playLightningStrike()。
   };
 
   /// 装备牌 typeKey（用 10【音效】装备）
@@ -156,6 +157,12 @@ class AudioService {
   String? _bgmAlias;
 
   bool get enabled => _enabled;
+
+  /// 音频引擎是否已就绪（纯内存字段读取，**不会**碰 winmm/MCI，可在 build 里安全调用）。
+  bool get ready => _ready;
+
+  /// 当前是否有背景音乐在播（同样是纯字段读取）。
+  bool get bgmPlaying => _bgmAlias != null;
 
   /// 关掉声音（设置里可以留个开关）
   void setEnabled(bool value) => _enabled = value;
@@ -222,11 +229,30 @@ class AudioService {
     final settings = AppSettings.instance;
     if (!settings.sfxEnabled || settings.sfxVolume <= 0) return;
     if (volume * settings.sfxVolume < 0.06) return;
+    // 快路径：路径已预热 → 不 await、不碰 IO，直接同步 PlaySoundW。
+    // （此前每次 playSfx 都先 await init() 再 await _ensureAsset()，首次点击时
+    //   会在主线程做资源解包 + 写盘 + Directory.createSync，导致技能按钮首点卡顿。）
+    final String? cached = _paths['$_sfxDir/$name.wav'];
+    if (cached != null && _ready) {
+      _playWinmm(cached);
+      return;
+    }
     await init();
     if (!_ready) return;
     final path = await _ensureAsset('$_sfxDir/$name.wav', 'sfx_$name.wav');
     if (path == null) return;
     _playWinmm(path);
+  }
+
+  /// 预热「点击 / 技能」等短音效：提前初始化播放通道并把 wav 落到本地缓存，
+  /// 保证进入牌桌后的第一次点击只是一次同步 PlaySoundW，不在 UI 线程做 IO。
+  Future<void> warmSfx(Iterable<String> names) async {
+    if (!_enabled) return;
+    await init();
+    if (!_ready) return;
+    for (final name in names) {
+      await _ensureAsset('$_sfxDir/$name.wav', 'sfx_$name.wav');
+    }
   }
 
   // ---------------------------------------------------------------- mp3 通道
@@ -370,11 +396,34 @@ class AudioService {
 
   String _pick(List<String> list) => list[_random.nextInt(list.length)];
 
+  /// 繁体牌名 → 简体牌名归一。
+  ///
+  /// 服务端广播的转化牌名用的是繁体（殺 / 雷殺 / 火殺 / 閃 / 無懈可擊 …），
+  /// 而语音表 [_cardVoiceNum] 是按简体索引的（`01【男】杀.mp3`）。
+  /// 逐字替换比维护一张全量对照表更耐用，新牌名也不用再改这里。
+  static String normalizeCardName(String raw) {
+    if (raw.isEmpty) return raw;
+    const Map<String, String> map = <String, String>{
+      '殺': '杀', '閃': '闪', '無': '无', '擊': '击', '橋': '桥', '順': '顺',
+      '牽': '牵', '樂': '乐', '糧': '粮', '斷': '断', '蠻': '蛮', '萬': '万',
+      '齊': '齐', '園': '园', '義': '义', '鐵': '铁', '連': '连', '環': '环',
+      '穀': '谷', '豐': '丰', '決': '决', '電': '电', '過': '过', '陰': '阴',
+      '陽': '阳', '馬': '马', '鳥': '鸟', '龍': '龙', '機': '机', '術': '术',
+      '竊': '窃', '備': '备', '將': '将', '軍': '军', '強': '强', '襲': '袭',
+    };
+    final StringBuffer sb = StringBuffer();
+    for (final int code in raw.runes) {
+      final String ch = String.fromCharCode(code);
+      sb.write(map[ch] ?? ch);
+    }
+    return sb.toString();
+  }
+
   /// 卡牌语音：按牌名播报「杀 / 闪 / 桃…」的中文喊话（无桃的语音，改用加血音效）
   Future<void> playCardVoice(String cardName, {bool female = false}) async {
     final settings = AppSettings.instance;
     if (!settings.voiceEnabled || settings.voiceVolume <= 0) return;
-    final name = cardName.trim();
+    final name = normalizeCardName(cardName.trim());
     final num = _cardVoiceNum[name];
     final String rel;
     if (num != null) {
@@ -403,6 +452,11 @@ class AudioService {
   /// 受到伤害（自残音效）
   Future<void> playHurt() =>
       playHandle('卡牌音效/08【音效】自残.mp3', volume: 0.8);
+
+  /// 【闪电】判定命中（黑桃 2~9 判定生效，目标真的吃到 3 点雷电伤害）。
+  /// 出牌、放置、判定失效（移至下家）都不调用它。
+  Future<void> playLightningStrike() =>
+      playHandle('卡牌音效/09【音效】闪电.mp3', volume: 0.95);
 
   /// 护甲 / 防具吸收伤害：按属性区分雷盾 / 火盾 / 普通盾破
   Future<void> playShieldAbsorb({String nature = 'NORMAL', bool broken = false}) async {
@@ -455,6 +509,11 @@ class AudioService {
   }
 
   /// 背景音乐（循环）。[key] 见 [bgmTracks]，传 null 停止。
+  ///
+  /// 全局严格单实例：MCI 的别名一旦 open 就占住设备，只把字段置空而不 close，
+  /// 会留下「幽灵 BGM」——关掉音乐再打开时新旧两条别名同时响，就是双轨混响。
+  /// 因此每次开启前一律 [_closeAllBgm]（stop + close 全部旧句柄），
+  /// 并用 [_bgmToken] 作废掉那些「await 回来时已经过时」的并发开启。
   Future<void> playBgm(String? key) async {
     final settings = AppSettings.instance;
     final track = key == null ? null : bgmTracks[key];
@@ -465,22 +524,53 @@ class AudioService {
     await init();
     if (!_ready || _mci == null) return;
     if (_bgmAlias != null && _currentBgmKey == key) return;
-    stopBgm();
+    final int token = ++_bgmToken;
+    _closeAllBgm();
     final fileName = _handleFileNames.putIfAbsent(
         'bgm:$key', () => 'bgm${_handleFileNames.length}.mp3');
     final path = await _ensureAsset('$_handleDir/背景音乐/$track.mp3', fileName);
     if (path == null) return;
+    // 期间可能又被 stopBgm() 或另一次 playBgm() 抢先，直接放弃本次开启
+    if (token != _bgmToken) return;
     final alias = 'tkbgm${_aliasSeq++}';
     if (_mciSend('open "$path" type mpegvideo alias $alias') != 0) return;
+    if (token != _bgmToken) {
+      _mciSend('stop $alias');
+      _mciSend('close $alias');
+      return;
+    }
+    _bgmOpenAliases.add(alias);
     _mciSend(
         'setaudio $alias volume to ${(settings.bgmVolume.clamp(0.0, 1.0) * 1000).round()}');
     if (_mciSend('play $alias repeat') != 0) {
+      _mciSend('stop $alias');
       _mciSend('close $alias');
+      _bgmOpenAliases.remove(alias);
       return;
     }
     _bgmAlias = alias;
     _currentBgmKey = key;
     _lastBgmKey = key;
+  }
+
+  /// 仍处于 open 状态的 BGM 别名（用于彻底释放，避免双轨）。
+  final Set<String> _bgmOpenAliases = <String>{};
+
+  /// 每次 play/stop 自增，用于作废过时的异步开启。
+  int _bgmToken = 0;
+
+  /// 停掉并 close 所有已知的 BGM 句柄（含历史泄漏的），保证全局只剩一条。
+  void _closeAllBgm() {
+    final targets = <String>{..._bgmOpenAliases};
+    final current = _bgmAlias;
+    if (current != null) targets.add(current);
+    for (final alias in targets) {
+      _mciSend('stop $alias');
+      _mciSend('close $alias');
+    }
+    _bgmOpenAliases.clear();
+    _bgmAlias = null;
+    _currentBgmKey = null;
   }
 
   String? _currentBgmKey;
@@ -509,13 +599,8 @@ class AudioService {
   }
 
   void stopBgm() {
-    final alias = _bgmAlias;
-    if (alias != null) {
-      _mciSend('stop $alias');
-      _mciSend('close $alias');
-    }
-    _bgmAlias = null;
-    _currentBgmKey = null;
+    _bgmToken++; // 作废所有仍在 await 中的开启请求
+    _closeAllBgm();
   }
 
   // ---------------------------------------------------------------- 兼容接口

@@ -6,6 +6,18 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
 
   /// 底部提示栏要显示的文案：弃牌阶段动态显示「已选 Y / X 张」。
   String get _displayPrompt {
+    // 傅佥【破降】：原生点选，底部提示随选择进度实时更新
+    if (_activeSkill == '破降') {
+      final int n = _selectedIndices.length + _discardEquipKeys.length;
+      final int t = _selectedTargetIds.length;
+      return '【破降】请选择 1 张牌和 1 名其他角色，点击【确定】发动【破降】'
+          '（已选 $n / 1 张牌，目标${t == 0 ? '未选' : '已选'}）';
+    }
+    if (_isGuanShiFuDiscard) {
+      final int n = _selectedIndices.length + _discardEquipKeys.length;
+      return '【贯石斧】请点亮两张牌（手牌或除【贯石斧】以外的装备牌）'
+          '令此【杀】强制命中：已选 $n / 2 张';
+    }
     if (_isDiscardPhase && _discardRequired != null) {
       return '【弃牌阶段】你的手牌超过上限，请弃置 $_discardRequired 张手牌（已选 ${_selectedIndices.length} / $_discardRequired 张）';
     }
@@ -39,14 +51,46 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       }
       return '选择 1 名角色，作为【$target】的目标';
     }
+    if (_activeSkill == '天妒' && _tianDuTrick != null) {
+      final String trick = _tianDuTrickName(_tianDuTrick!);
+      final String tail = _tianDuNeedsTarget ? '，再点选目标角色' : '';
+      return '【天妒·阳】请选择 2 张手牌弃置，视为使用【$trick】'
+          '（已选 ${_selectedIndices.length} / 2 张$tail）';
+    }
     if (_activeSkill == '据守') {
       final n = _selectedIndices.length + _juShouEquips.length;
       return '【据守】请选择 0 ~ 2 张手牌或装备牌弃置并翻面（已选 $n / 2 张）';
     }
-    if (_activeSkill == '解围') {
-      return '你可发动解围：消耗 1 点护甲，选择一名有手牌的其他角色，观看并获得其一张手牌';
+    if (_activeSkill == '清正') {
+      final int need = 3 - _zhiShiCount;
+      final int picked = _qingZhengSelectedSuits.length;
+      final String tail =
+          _selectedTargetIds.isEmpty ? '，再点选一名有手牌的其他角色' : '';
+      return '【清正】请勾选要弃置的 $need 种花色的全部手牌'
+          '（已选 $picked / $need 种）$tail';
     }
-    return _askPrompt ?? '';
+    if (_activeSkill == '解围') {
+      return _pureTargetHint('解围', '消耗 1 点护甲，观看并获得其一张手牌');
+    }
+    if (_activeSkill == '行殇') {
+      return _pureTargetHint('行殇', '进入消耗「颂」为目标选择效果');
+    }
+    if (_activeSkill == '放逐') {
+      return _pureTargetHint('放逐', '进入消耗「颂」对其发动放逐');
+    }
+    if (_activeSkill == '火计') {
+      return _pureTargetHint(
+          '火计', '对其同势力角色各造成 1 点火焰伤害（同势力角色数越多收益越大）');
+    }
+    return _askPromptText;
+  }
+
+  /// 纯选目标技能提示（统一交互：先点亮目标，再点【确定】）。
+  String _pureTargetHint(String skill, String effect) {
+    final bool picked = _selectedTargetIds.isNotEmpty;
+    return picked
+        ? '【$skill】已选定 1 名目标，点【确定】$effect'
+        : '【$skill】请点击一名合法目标角色（点亮后点【确定】）';
   }
 
   /// 【铁索连环】重铸：两段连贯飞牌 —— 手中这张牌飞向牌桌中央（虚拟弃牌堆），
@@ -102,6 +146,12 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
 
   /// 当前选中的手牌类型（用于全卡牌目标合法性判定）
   String? _selectedSingleTypeKey() {
+    // 【天妒】阳面：目标合法性按「印出来的锦囊」判定，而不是按被弃置的源手牌
+    if (_activeSkill == '天妒' && _tianDuTrick != null) return _tianDuTrick;
+    // 「星」牌（观星 / 看破 放在武将牌上的牌）被选中时，按星牌的类型判目标
+    for (final c in _starCards) {
+      if (_selectedStarIndices.contains(c.index)) return c.typeKey;
+    }
     if (_selectedIndices.isEmpty) return null;
     for (final c in _handCards) {
       if (_selectedIndices.contains(c.index)) return c.typeKey;
@@ -114,6 +164,42 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     // 【无懈可击】并发询问（底部栏统一交互）：点【确定】= 打出无懈
     if (_wuxieAskId != null) {
       _answerWuXie(true);
+      return;
+    }
+
+    // 数量选择询问（提示里带 [[COUNT:min-max]]）：把 [-]数字[+] 的值回传即可
+    final countRange = _promptCountRange;
+    if (countRange != null) {
+      _sendResponse('${_countValue.clamp(countRange.$1, countRange.$2)}');
+      return;
+    }
+
+    // 非选择类（确认型）技能：选中高亮后必须再点【确定】才正式发动
+    if (_pendingSkill != null) {
+      final String skill = _pendingSkill!;
+      _sendResponse(skill == '扬威' ? 'YANGWEI' : 'LUANWU');
+      return;
+    }
+
+    // 「星」牌（观星 / 看破 放在武将牌上的牌）：与手牌同一套「点选 → 确定」流程，
+    // 发 STAR:<星下标>[:目标]；服务端把它临时放到手牌末尾，走同一条普通牌结算链路。
+    if (_selectedStarIndices.isNotEmpty) {
+      final int sIdx = _selectedStarIndices.first;
+      final CardModel? star = _starCards.cast<CardModel?>().firstWhere(
+            (c) => c != null && c.index == sIdx,
+            orElse: () => null,
+          );
+      if (star == null) {
+        _showToast('选中的「星」已经不在武将牌上了');
+        return;
+      }
+      final bool needsTarget = _isCardRequiringTarget(star);
+      if (needsTarget && _selectedTargetIds.isEmpty) {
+        _showToast('请先在上方席位点击一名目标角色！');
+        return;
+      }
+      _sendResponse(
+          'STAR:$sIdx${needsTarget ? ':${_selectedTargetIds.first}' : ''}');
       return;
     }
 
@@ -148,17 +234,17 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
             _showToast("【武圣】请选择一张手牌");
             return;
           }
+          if (_conversionAllLocked) {
+            _showToast('本回合的【杀】次数已用尽（锁定目标且对其出杀未满 3 张时可豁免）');
+            return;
+          }
           final wuShengCard = _handCards.firstWhere(
             (c) => c.index == list.first,
             orElse: () => _handCards.first,
           );
-          // 声明的杀类型：0=殺 1=雷殺 2=火殺（虚拟牌在服务端统一为无色）
-          final declaredSha = switch (_conversionOption) {
-            1 => 'THUNDER_SHA',
-            2 => 'FIRE_SHA',
-            _ => 'SHA',
-          };
-          if (_isResponding) {
+          // 声明的杀类型由 ConversionSpec.declaredOptions 统一给出（虚拟牌在服务端统一为无色）
+          final declaredSha = _conversionDeclared?.typeKey ?? 'SHA';
+          if (_isResponding || _inResponseAsk) {
             // 响应需要【杀】的询问（南蛮/决斗等）：直接回传转化指令
             _sendResponse('CONVERT:WUSHENG:${wuShengCard.cardId}:$declaredSha:');
             _refresh(() {
@@ -188,34 +274,64 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
             _conversionOption = 0;
           });
           return;
+        case '克己':
+          if (list.isEmpty) {
+            _showToast("【克己】请选择一张要弃置的手牌");
+            return;
+          }
+          final keJiCard = _handCards.firstWhere(
+            (c) => c.index == list.first,
+            orElse: () => _handCards.first,
+          );
+          _sendResponse('KEJI:1:${keJiCard.index}');
+          return;
+        case '天妒':
+          if (list.length != 2) {
+            _showToast("【天妒】需要恰好选择 2 张手牌");
+            return;
+          }
+          final String trick = (_tianDuTrick ?? '').isEmpty
+              ? 'WU_ZHONG_SHENG_YOU'
+              : _tianDuTrick!;
+          String targetPart = '';
+          if (tianDuTargetTricks.contains(trick)) {
+            if (_selectedTargetIds.isEmpty) {
+              _showToast("【天妒】请点选目标角色");
+              return;
+            }
+            targetPart = trick == 'TIE_SUO_LIAN_HUAN'
+                ? _selectedTargetIds.join(',')
+                : _selectedTargetIds.first;
+          }
+          _sendResponse(
+              'TIANDU:0:${list[0]},${list[1]}:$trick:$targetPart');
+          _refresh(() {
+            _activeSkill = null;
+            _tianDuTrick = null;
+            _selectedIndices.clear();
+            _selectedTargetIds.clear();
+          });
+          return;
         case '龙胆':
           if (list.isEmpty) {
             _showToast("【龙胆】请选择一张要转化的手牌");
+            return;
+          }
+          if (_conversionAllLocked) {
+            _showToast('本回合的使用次数已用尽，无法转化');
             return;
           }
           final longDanCard = _handCards.firstWhere(
             (c) => c.index == list.first,
             orElse: () => _handCards.first,
           );
-          // 声明牌名：
-          // ① 被动响应（求闪/求杀/濒死求桃）→ 由服务端询问文案锁定（_longDanDeclared），
-          //    绝不能按源牌反推，否则求【闪】时会误声明成【殺】并要求选目标；
-          // ② 出牌阶段 → 强化期用面板选项，常规期由源牌类型决定（闪→殺、杀→閃）。
-          final String declared;
-          if (_inResponseAsk && _longDanDeclared.isNotEmpty) {
-            declared = _longDanDeclared;
-          } else if (_longDanUpgraded) {
-            const upgradedLabels = <String>[
-              'SHA', 'THUNDER_SHA', 'FIRE_SHA', 'SHAN', 'TAO', 'JIU'
-            ];
-            declared =
-                upgradedLabels[_conversionOption.clamp(0, upgradedLabels.length - 1)];
-          } else {
-            final srcKey = longDanCard.typeKey.toUpperCase();
-            declared = srcKey == 'SHAN' ? 'SHA' : 'SHAN';
-          }
-          if (_inResponseAsk) {
-            // 响应需要【闪】的场合：杀→闪
+          // 声明牌名完全由 ConversionSpec 决定（响应期由询问文案锁定，出牌阶段按面板/源牌）：
+          // 绝不能按源牌反推，否则求【闪】时会误声明成【殺】并要求选目标。
+          final declared = _conversionDeclared?.typeKey ?? 'SHA';
+          final bool selfUse = _conversionDeclared?.selfUse ?? false;
+          final bool noTarget = !(_conversionDeclared?.needsTarget ?? true);
+          if (_isResponding || _inResponseAsk) {
+            // 响应需要【闪】/【杀】/【桃】的场合：直接回传转化指令
             _sendResponse(
                 'CONVERT:LONGDAN:${longDanCard.cardId}:$declared:');
             _refresh(() {
@@ -231,12 +347,12 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
             _showToast('【龙胆】把牌当【闪】只能在需要打出【闪】时使用');
             return;
           }
-          final bool selfUse = declared == 'TAO' || declared == 'JIU';
-          if (!selfUse && target == null) {
+          if (!selfUse && !noTarget && target == null) {
             _showToast('【龙胆】请指定一名目标');
             return;
           }
-          final String finalTarget = selfUse ? widget.playerId : (target ?? widget.playerId);
+          final String finalTarget =
+              (selfUse || noTarget) ? widget.playerId : (target ?? widget.playerId);
           // 与【武圣】统一走通用转化协议 USE_SKILL_CONVERT（LONGDAN|uid|声明|目标）
           _socket.sendPacket(Packet(
             command: Command.USE_SKILL_CONVERT,
@@ -286,12 +402,58 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
           }
           _sendResponse('FANJIAN:${list.first}:$target');
           return;
-        case '清正':
-          if (target == null) {
-            _showToast("【清正】请指定一名其他角色");
+        case '破降':
+          final int total = _selectedIndices.length + _discardEquipKeys.length;
+          if (total != 1) {
+            _showToast('【破降】请点亮 1 张牌（手牌或装备）');
             return;
           }
-          _sendResponse('QINGZHENG:${_skillParam ?? '0'}:$target');
+          if (_selectedTargetIds.length != 1) {
+            _showToast('【破降】请点选 1 名其他角色');
+            return;
+          }
+          final String cardToken = _selectedIndices.isNotEmpty
+              ? 'H${_selectedIndices.first}'
+              : 'E${_discardEquipKeys.first}';
+          // 摸到的 3 张要打「破降」角标：等下一次 CARDS: 同步时做差集
+          _pendingPoJiangBadge = true;
+          _poJiangBadgeTurn = _turnPlayerId;
+          _sendResponse('POJIANG:$cardToken:${_selectedTargetIds.first}');
+          _refresh(() {
+            _activeSkill = null;
+            _skillParam = null;
+            _selectedIndices.clear();
+            _selectedTargetIds.clear();
+            _discardEquipKeys.clear();
+          });
+          return;
+        case '清正':
+          final String? problem = _qingZhengProblem();
+          if (problem != null) {
+            _showToast(problem);
+            return;
+          }
+          final String suits = _qingZhengSelectedSuits.join(',');
+          _sendResponse('QINGZHENG:$suits:$target');
+          _refresh(() {
+            _activeSkill = null;
+            _selectedIndices.clear();
+            _selectedTargetIds.clear();
+            _skillParam = null;
+          });
+          return;
+        case '火计':
+          if (target == null) {
+            _showToast('【火计】请点选一名其他存活角色');
+            return;
+          }
+          _sendResponse('HUOJI:$target');
+          _refresh(() {
+            _activeSkill = null;
+            _selectedIndices.clear();
+            _selectedTargetIds.clear();
+            _skillParam = null;
+          });
           return;
         case '颂':
           if (target == null) {
@@ -393,6 +555,21 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
 
     final list = _selectedIndices.toList()..sort();
 
+    // 【贯石斧】：与弃牌阶段同一套多选状态机（手牌 + 其它装备合计 2 张），
+    // 回答格式 `H<i>,E<槽名>`，服务端统一解析；不再有独立弹窗或特殊选牌逻辑。
+    if (_isGuanShiFuDiscard) {
+      final tokens = <String>[
+        for (final i in list) 'H$i',
+        for (final k in _discardEquipKeys) 'E$k',
+      ];
+      if (tokens.length != 2) {
+        _showToast('【贯石斧】需恰好弃置 2 张牌，当前已选 ${tokens.length} 张');
+        return;
+      }
+      _sendResponse(tokens.join(','));
+      return;
+    }
+
     if (_isDiscardPhase) {
       final need = _discardRequired;
       if (need != null && list.length != need) {
@@ -409,10 +586,6 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
 
     if (_selectedIndices.isEmpty) return;
 
-    if (_askPrompt != null && _askPrompt!.contains("贯石斧")) {
-      _sendResponse(list.join(','));
-      return;
-    }
     if (_isZhangBaMode) {
       if (list.length != 2) {
         _showToast("【丈八蛇矛】请恰好选择两张手牌");
@@ -465,21 +638,54 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
         _sendResponse('TIESUO_RECAST:$cIdx');
       } else {
         _sendResponse('$cIdx:${_selectedTargetIds.join(",")}');
+        _optimisticPlay(cIdx);
       }
     } else if (_isCardRequiringTarget(card)) {
       if (_selectedTargetIds.isEmpty) {
         _showToast("请先在圆桌上点击指定目标！");
         return;
       }
-      _sendResponse('$cIdx:${_selectedTargetIds.first}');
+      // 【方天画戟】：最后一张手牌【杀】可同时指向最多 3 名目标（逗号分隔交给服务端）
+      _sendResponse(_fangTianMultiTarget
+          ? '$cIdx:${_selectedTargetIds.join(",")}'
+          : '$cIdx:${_selectedTargetIds.first}');
+      _optimisticPlay(cIdx);
     } else {
       _sendResponse(cIdx.toString());
+      _optimisticPlay(cIdx);
     }
+  }
+
+  /// 出牌瞬时离手：本地立刻把这张牌从手牌区移走，并抛一张飞向中央结算台，
+  /// 不等服务端把伤害/响应/结算链跑完。服务端随后的 SYNC_STATE 会以服务端手牌
+  /// 为准再覆盖一次，因此即使这一手被判定无效也不会残留。
+  void _optimisticPlay(int cardIndex) {
+    if (!FeatureFlags.instance.isFeatureEnabled('instant_play_hand')) return;
+    final int pos = _handCards.indexWhere((c) => c.index == cardIndex);
+    if (pos < 0) return;
+    final CardModel card = _handCards[pos];
+    _refresh(() {
+      _handCards.removeAt(pos);
+      _selectedIndices.clear();
+    });
+    _spawnFlight(
+      fromPos: _stageCenterOf(_handKey),
+      dest: 'center',
+      typeKey: card.typeKey,
+      name: card.name,
+      points: card.points,
+      isRed: card.suitKey == 'HEART' || card.suitKey == 'DIAMOND',
+      width: 84,
+      height: 118,
+    );
   }
 
   void _onCardDroppedToTarget(CardModel card, String targetId) {
     if (!_isMyTurn || _isResponding || _isDiscardPhase) return;
-    _sendResponse('${card.index}:$targetId');
+    final bool isStar = _starCards.any((CardModel c) => identical(c, card));
+    // 「星」牌走同一条出牌链路，只是协议前缀带 STAR（服务端把它临时视作手牌结算）
+    _sendResponse(isStar ? 'STAR:${card.index}:$targetId' : '${card.index}:$targetId');
+    if (!isStar) _optimisticPlay(card.index);
   }
 
   /// 结算音效：赢了放胜利语音，输了放败北
@@ -493,7 +699,9 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
   /// 把牌拖到出牌区：不需要指定目标的牌（装备、无中生有、南蛮…）直接打出，
   /// 需要目标的牌自动选中并提示去点/拖目标。
   void _playCardByDrop(CardModel card) {
+    final bool isStar = _starCards.any((CardModel c) => identical(c, card));
     if (_isDiscardPhase) {
+      if (isStar) return;
       _refresh(() => _selectedIndices
         ..clear()
         ..add(card.index));
@@ -505,10 +713,25 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       return;
     }
     if (_isCardRequiringTarget(card)) {
-      _refresh(() => _selectedIndices
-        ..clear()
-        ..add(card.index));
+      _refresh(() {
+        if (isStar) {
+          _selectedStarIndices
+            ..clear()
+            ..add(card.index);
+          _selectedIndices.clear();
+        } else {
+          _selectedIndices
+            ..clear()
+            ..add(card.index);
+          _selectedStarIndices.clear();
+        }
+      });
       _showToast('【${card.name}】需要目标：点圆桌上的角色，或把牌拖到他身上');
+      return;
+    }
+    if (isStar) {
+      // 星牌不弹设置里的拖拽确认，直接走 STAR 协议
+      _sendResponse('STAR:${card.index}');
       return;
     }
     if (AppSettings.instance.confirmDropPlay) {
@@ -518,33 +741,15 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     _sendResponse(card.index.toString());
   }
 
-  /// 设置里开了「拖拽出牌需要确认」时，弹一个轻量确认框
+  /// 设置里开了「拖拽出牌需要确认」时，弹一个轻量确认框（全局浮层，非路由）
   Future<void> _confirmDropPlay(CardModel card) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF241D16),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: const BorderSide(color: Color(0x66FFC107)),
-        ),
-        title: const Text('确认出牌',
-            style: TextStyle(fontSize: 16, color: Color(0xFFFFE0B2))),
-        content: Text('确定要打出【${card.name}${card.suitSymbol}${card.points}】吗？',
-            style: const TextStyle(fontSize: 13, color: Colors.white70)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('再想想', style: TextStyle(color: Colors.white54)),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('出牌',
-                style: TextStyle(color: Color(0xFFFFC107))),
-          ),
-        ],
-      ),
+    final bool? ok = await GlobalOverlays.instance.confirm(
+      title: '确认出牌',
+      message: '确定要打出【${card.name}${card.suitSymbol}${card.points}】吗？',
+      confirmText: '出牌',
+      cancelText: '再想想',
     );
+    if (!mounted) return;
     if (ok == true) _sendResponse(card.index.toString());
   }
 
@@ -686,10 +891,15 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       if (!mounted) return;
       action();
     });
+    // 必须显式 scheduleFrame：没有帧驱动时（对手思考、等待响应）postFrameCallback
+    // 会一直挂到下一次无关重绘才执行 —— 这就是「第一次点技能要卡一会才弹窗、
+    // 再点一次很快」的根因。补上这一行，回调必定在下一帧立刻执行。
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   /// 「纯选目标」技能：点击后不需要选手牌，直接点亮场上合法目标。
-  static const Set<String> pureTargetSkills = <String>{'解围', '行殇', '放逐'};
+  /// 谋诸葛亮【火计】出牌阶段限一次，只需指定一名其他存活角色。
+  static const Set<String> pureTargetSkills = <String>{'解围', '行殇', '放逐', '火计'};
 
   bool get _isPureSkillTargetMode =>
       _activeSkill != null && pureTargetSkills.contains(_activeSkill);
@@ -720,42 +930,41 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     }
   }
 
-  /// 点击目标武将卡 → 直接发动纯选目标技能（无需底部【确定】）。
+  /// 点击目标武将卡（纯选目标技能：解围 / 行殇 / 放逐）。
+  ///
+  /// 统一交互约定（防误触）：点击目标只进入「已选目标」高亮态并点亮底部【确定】，
+  /// 必须再点一次【确定】才由 `_onConfirmAction` 正式向服务端发包；
+  /// 再点同一名角色可取消选择。
   void onPureSkillTargetTap(String targetId) {
     final String? skill = _activeSkill;
     if (skill == null || !pureTargetSkills.contains(skill)) return;
     _refresh(() {
-      _activeSkill = null;
-      _selectedIndices.clear();
-      _selectedTargetIds.clear();
+      if (_selectedTargetIds.length == 1 && _selectedTargetIds.first == targetId) {
+        _selectedTargetIds.clear();
+      } else {
+        _selectedTargetIds
+          ..clear()
+          ..add(targetId);
+      }
     });
-    switch (skill) {
-      case '解围':
-        _sendResponse('JIEWEI:$targetId');
-        break;
-      case '行殇':
-        _refresh(() => _xingShangTargetId = targetId);
-        _showXingShangCost(targetId);
-        break;
-      case '放逐':
-        _showFangZhuCost(targetId);
-        break;
-      default:
-        break;
-    }
   }
 
   void _onSkillTap(String name) {
-    if (name == '扬威') {
-      _sendResponse('YANGWEI');
-      return;
-    }
-    if (name == '乱武') {
-      _sendResponse('LUANWU');
+    // 非选择类（确认型）技能：点技能只进入「高亮选中待确认」态并点亮底部【确定】，
+    // 必须再点一次【确定】才发包，避免手滑一碰就发动。
+    if (name == '扬威' || name == '乱武') {
+      _refresh(() {
+        final bool same = _pendingSkill == name;
+        _pendingSkill = same ? null : name;
+        _activeSkill = same ? null : name;
+        _askPrompt = same ? null : '【$name】';
+        _selectedIndices.clear();
+        _selectedTargetIds.clear();
+      });
       return;
     }
     if (name == '清正') {
-      _pickSuit();
+      _startQingZheng();
       return;
     }
     if (name == '颂') {
@@ -770,10 +979,57 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       _pickChengWuType();
       return;
     }
+    if (name == '克己') {
+      _pickKeJiOption();
+      return;
+    }
+    // 傅佥【破降】：原生点选 —— 技能按钮高亮后，直接在底部手牌区 / 装备区点亮 1 张牌，
+    // 再点选 1 名其他角色，底部【确定】即可发动；不再弹任何中央选择面板。
+    if (name == '破降') {
+      _refresh(() {
+        _activeSkill = '破降';
+        _skillParam = null;
+        // 只留一句占位提示，让底部提示条出现；具体文案由 _displayPrompt 动态生成
+        _askPrompt = '【破降】';
+        _isResponding = false;
+        _isConfirmAsk = false;
+        _selectedIndices.clear();
+        _selectedTargetIds.clear();
+        _discardEquipKeys.clear();
+      });
+      return;
+    }
+    if (name == '天妒') {
+      _pickTianDu();
+      return;
+    }
+    // 谋诸葛亮【观星】：技能按钮同时也是「星」扩展栏的展开 / 收起开关。
+    // 点一次 → 所有「星」牌从手牌区右侧平滑滑入（带醒目「星」标，可与手牌一样点选使用）；
+    // 再点一次 → 平滑收回右侧；打出/结算完之后由 _sendResponse 自动收起。
+    if (name == '观星') {
+      _refresh(() {
+        // 【观星】只是「星」牌扩展栏的查看开关：不进入 _activeSkill 状态，
+        // 否则会被当成一个待选目标的技能（亮红线 / 屏蔽手牌）。
+        _starExpanded = !_starExpanded;
+        _activeSkill = null;
+        _conversionOption = 0;
+        _selectedIndices.clear();
+        _selectedTargetIds.clear();
+        _isZhangBaMode = false;
+        _isRenDeMode = false;
+        _isZhiHengMode = false;
+        _isChuHaiMode = false;
+        if (!_starExpanded) _selectedStarIndices.clear();
+      });
+      return;
+    }
     // 纯选目标技能：不进入手牌选牌，直接点亮场上合法目标
     if (pureTargetSkills.contains(name)) {
       _refresh(() {
-        _activeSkill = _activeSkill == name ? null : name;
+        final bool same = _activeSkill == name;
+        _activeSkill = same ? null : name;
+        // 统一确认约定：点技能先进入选目标态并弹出底部提示条，选完目标再点【确定】发包
+        _askPrompt = same ? null : '【$name】';
         _conversionOption = 0;
         _selectedIndices.clear();
         _selectedTargetIds.clear();
@@ -797,40 +1053,317 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     });
   }
 
-  void _pickSuit() {
-    const suits = ['♠ 黑桃', '♥ 红桃', '♣ 草花', '♦ 方片'];
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF23242E),
-        title: const Text('【清正】选择一种花色',
-            style: TextStyle(color: Colors.amberAccent, fontSize: 15, fontWeight: FontWeight.bold)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: List.generate(suits.length, (i) {
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF343748)),
-                  onPressed: () {
-                    Navigator.of(ctx).pop();
-                    _refresh(() {
-                      _skillParam = '$i';
-                      _activeSkill = '清正';
-                      _selectedIndices.clear();
-                      _selectedTargetIds.clear();
-                    });
-                  },
-                  child: Text(suits[i], style: const TextStyle(color: Colors.white)),
-                ),
-              ),
-            );
-          }),
+  /// 【克己】本阶段是否已发动过：直接读服务端公开标记「克己 X」的说明文案。
+  /// 标记由 MarkDisplay 在每次状态同步时按回合重新生成（觉醒后每回合仅限一次），
+  /// 因此不会再出现「本地掩码永不重置 → 永久锁死」的问题。
+  bool _keJiUsed(int option) {
+    for (final m in _myMarks) {
+      if (m.name == '克己') {
+        final String d = m.desc;
+        // 觉醒后二选一：服务端只挂一个统一标记，两项同时锁
+        if (d.contains('已发动过一次')) return true;
+        // 觉醒前两项互不干扰：各自只锁自己那项
+        return option == 1 ? d.contains('弃牌叠甲') : d.contains('失血叠甲');
+      }
+    }
+    return false;
+  }
+
+  /// 【治世】标记数（谋曹操）：服务端公开标记「治世 N」，决定奸雄摸牌数与清正弃牌种数。
+  int get _zhiShiCount {
+    for (final m in _myMarks) {
+      if (m.name == '治世') {
+        final int? n = int.tryParse(m.count.split('/').first.trim());
+        if (n != null) return n;
+      }
+    }
+    return 0;
+  }
+
+  /// 选项是否不可点：护甲满 / 次数已用 / 没有可弃的手牌 / 体力不足。
+  bool _keJiLocked(int option) {
+    if (_myArmor >= 5) return true;
+    final bool awakened = _skills.any((s) => s.name == '夺荆');
+    if (awakened ? (_keJiUsed(1) || _keJiUsed(2)) : _keJiUsed(option)) return true;
+    if (option == 1 && _handCards.isEmpty) return true;
+    // 选项2（失去 1 点体力换 2 点护甲）：即使只剩 1 点体力也可发动——
+    // 先结算濒死（此时可以出【桃】自救），再拿到护甲。
+    return false;
+  }
+
+  /// 【克己】出牌阶段二选一（AncientChoiceOverlay，禁止自造居中弹窗）。
+  void _pickKeJiOption() {
+    final bool awakened = _skills.any((s) => s.name == '夺荆');
+    _openChoice(
+      title: '克己',
+      hint: awakened
+          ? '已觉醒：每回合出牌阶段仅限发动一项（护甲 $_myArmor / 5）'
+          : '未觉醒：两项各限一次（护甲 $_myArmor / 5）',
+      options: [
+        AncientChoiceOption(
+          key: '1',
+          label: '弃 1 手牌',
+          cost: '+1 护甲',
+          locked: _keJiLocked(1),
         ),
-      ),
+        AncientChoiceOption(
+          key: '2',
+          label: '失 1 体力',
+          cost: '+2 护甲',
+          locked: _keJiLocked(2),
+        ),
+      ],
+      onPick: (v) {
+        if (v == '1') {
+          _refresh(() {
+            _activeSkill = '克己';
+            _conversionOption = 0;
+            _selectedIndices.clear();
+            _selectedTargetIds.clear();
+          });
+          _showToast('【克己】请选择一张要弃置的手牌，然后点【确定】');
+          return;
+        }
+        _sendResponse('KEJI:2');
+      },
+      onCancel: () => _refresh(() => _activeSkill = null),
     );
+  }
+
+  // ==================== 谋郭嘉 ====================
+
+  /// 【天妒】当前是否阴面：读服务端公开标记「天妒·状态」的说明。
+  bool get _tianDuYin {
+    for (final m in _myMarks) {
+      if (m.name == '天妒·阴') return true;
+    }
+    return false;
+  }
+
+  /// 【天妒】阳面印出的锦囊里，哪些需要点选目标角色。
+  static const Set<String> tianDuTargetTricks = <String>{    'GUO_HE_CHAI_QIAO',
+    'SHUN_SHOU_QIAN_YANG',
+    'DUEL',
+    'HUO_GONG',
+    'TIE_SUO_LIAN_HUAN',
+  };
+
+  /// 【天妒】本阶段是否已发动：服务端在公开标记「天妒」的说明里追加「本回合已发动」。
+  bool get _tianDuUsed {
+    for (final m in _myMarks) {
+      if (m.name.startsWith('天妒·') && m.desc.contains('本回合已发动')) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool get _tianDuNeedsTarget => _activeSkill == '天妒' &&
+      _tianDuTrick != null &&
+      tianDuTargetTricks.contains(_tianDuTrick);
+
+  /// 【天妒】印出的锦囊中文名（提示栏用）。
+  String _tianDuTrickName(String key) {
+    switch (key) {
+      case 'WU_ZHONG_SHENG_YOU':
+        return '无中生有';
+      case 'GUO_HE_CHAI_QIAO':
+        return '过河拆桥';
+      case 'SHUN_SHOU_QIAN_YANG':
+        return '顺手牵羊';
+      case 'DUEL':
+        return '决斗';
+      case 'HUO_GONG':
+        return '火攻';
+      case 'TIE_SUO_LIAN_HUAN':
+        return '铁索连环';
+      case 'NAN_MAN_RU_QIN':
+        return '南蛮入侵';
+      case 'WAN_JIAN_QI_FA':
+        return '万箭齐发';
+      case 'TAO_YUAN_JIE_YI':
+        return '桃园结义';
+      case 'WU_GU_FENG_DENG':
+        return '五谷丰登';
+      default:
+        return key;
+    }
+  }
+
+  /// 【天妒】入口：阴面直接判定拿牌；阳面先选要印的普通锦囊。
+  void _pickTianDu() {
+    if (_tianDuYin) {
+      _sendResponse('TIANDU:1');
+      return;
+    }
+    _openChoice(
+      title: '天妒 · 阳',
+      hint: '弃置 2 张手牌，视为使用一张普通锦囊（虚拟锦囊可被【无懈可击】响应）',
+      twoColumn: true,
+      options: const [
+        AncientChoiceOption(key: 'WU_ZHONG_SHENG_YOU', label: '无中生有'),
+        AncientChoiceOption(key: 'GUO_HE_CHAI_QIAO', label: '过河拆桥'),
+        AncientChoiceOption(key: 'SHUN_SHOU_QIAN_YANG', label: '顺手牵羊'),
+        AncientChoiceOption(key: 'DUEL', label: '决斗'),
+        AncientChoiceOption(key: 'HUO_GONG', label: '火攻'),
+        AncientChoiceOption(key: 'TIE_SUO_LIAN_HUAN', label: '铁索连环'),
+        AncientChoiceOption(key: 'NAN_MAN_RU_QIN', label: '南蛮入侵'),
+        AncientChoiceOption(key: 'WAN_JIAN_QI_FA', label: '万箭齐发'),
+        AncientChoiceOption(key: 'TAO_YUAN_JIE_YI', label: '桃园结义'),
+        AncientChoiceOption(key: 'WU_GU_FENG_DENG', label: '五谷丰登'),
+      ],
+      onPick: (String v) {
+        _refresh(() {
+          _activeSkill = '天妒';
+          _tianDuTrick = v;
+          _selectedIndices.clear();
+          _selectedTargetIds.clear();
+        });
+        _showToast(
+          '【天妒】请选择 2 张手牌${_tianDuNeedsTarget ? '，并点选目标角色' : ''}，然后点【确定】',
+        );
+      },
+      onCancel: () => _refresh(() => _activeSkill = null),
+    );
+  }
+
+  /// 【遗计】分配：可分配的牌 / 其他存活角色（由服务端提示解析而来，状态挂在 screen 上）。
+  void _startYiJiDistribute(String prompt) {
+    final parts = prompt.split('|');
+    if (parts.length < 4) {
+      _sendResponse('YIJI:');
+      return;
+    }
+    final String mode = parts[1].trim();
+    _yiJiCards = parts[2]
+        .split(',')
+        .where((s) => s.contains('~'))
+        .map((s) => s.split('~'))
+        .toList();
+    _yiJiOthers = parts[3]
+        .split(',')
+        .where((s) => s.contains('~'))
+        .map((s) => s.split('~'))
+        .toList();
+    _yiJiSingle = mode == 'SINGLE';
+    _yiJiAnswer.clear();
+    _yiJiForcedTarget = null;
+    _yiJiStep(_yiJiSingle ? '【遗计·濒死】' : '【遗计】', _yiJiCards);
+  }
+
+  void _yiJiStep(String title, List<List<String>> remaining) {
+    if (remaining.isEmpty) {
+      _finishYiJi();
+      return;
+    }
+    _openChoice(
+      title: title,
+      hint: '选择要交给他人的牌；不想再给就点「结束分配」（其余自留）',
+      options: <AncientChoiceOption>[
+        for (final c in remaining)
+          AncientChoiceOption(key: c[0], label: c.length > 1 ? c[1] : c[0]),
+        if (_yiJiAnswer.isNotEmpty)
+          const AncientChoiceOption(key: 'DONE', label: '结束分配'),
+      ],
+      onPick: (String v) {
+        if (v == 'DONE') {
+          _finishYiJi();
+          return;
+        }
+        _yiJiPickReceiver(title, v, remaining);
+      },
+      onCancel: _finishYiJi,
+    );
+  }
+
+  void _yiJiPickReceiver(String title, String cardIdx, List<List<String>> remaining) {
+    String cardLabel = cardIdx;
+    for (final c in remaining) {
+      if (c[0] == cardIdx && c.length > 1) cardLabel = c[1];
+    }
+    _openChoice(
+      title: '$title · $cardLabel',
+      hint: _yiJiSingle ? '团战：两牌须交给同一名其他角色' : '可以交给任意一名其他存活角色，或自留',
+      options: <AncientChoiceOption>[
+        const AncientChoiceOption(key: '0', label: '自留'),
+        for (final o in _yiJiOthers)
+          if (!_yiJiSingle ||
+              _yiJiForcedTarget == null ||
+              _yiJiForcedTarget == o[0])
+            AncientChoiceOption(key: o[0], label: o.length > 1 ? o[1] : o[0]),
+      ],
+      onPick: (String t) {
+        _yiJiAnswer.add(cardIdx);
+        _yiJiAnswer.add(t);
+        if (t != '0' && _yiJiSingle) _yiJiForcedTarget = t;
+        final rest = remaining.where((c) => c[0] != cardIdx).toList();
+        _yiJiStep(title, rest);
+      },
+      onCancel: _finishYiJi,
+    );
+  }
+
+  void _finishYiJi() {
+    final sb = StringBuffer('YIJI:');
+    for (int i = 0; i + 1 < _yiJiAnswer.length; i += 2) {
+      sb.write('${_yiJiAnswer[i]}:${_yiJiAnswer[i + 1]}:');
+    }
+    final String text = sb.toString();
+    _refresh(() {
+      _yiJiCards = const <List<String>>[];
+      _yiJiOthers = const <List<String>>[];
+      _yiJiAnswer.clear();
+      _yiJiForcedTarget = null;
+    });
+    _sendResponse(text);
+  }
+
+  /// 【清正】第一步：在底部手牌区直接勾选要弃置的（3－治世）种花色的全部手牌，
+  /// 再点选一名有手牌的其他角色，最后点【确定】一次性提交（服务端校验后弃牌并下发看牌）。
+  void _startQingZheng() {
+    final int need = 3 - _zhiShiCount;
+    if (need <= 0) {
+      _showToast('【治世】已使需要弃置的花色数为 0，无法发动【清正】');
+      return;
+    }
+    final Set<String> suits = <String>{
+      for (final c in _handCards) c.suitKey,
+    };
+    if (suits.length < need) {
+      _showToast('手牌花色不足（需 $need 种）');
+      return;
+    }
+    _refresh(() {
+      _activeSkill = '清正';
+      _skillParam = null;
+      _selectedIndices.clear();
+      _selectedTargetIds.clear();
+    });
+  }
+
+  /// 【清正】已选花色（不含空手牌花色）。
+  Set<String> get _qingZhengSelectedSuits => <String>{
+    for (final c in _handCards)
+      if (_selectedIndices.contains(c.index)) c.suitKey,
+  };
+
+  /// 【清正】校验：花色种数正好等于（3－治世），且每种已选花色的手牌必须全选。
+  String? _qingZhengProblem() {
+    final int need = 3 - _zhiShiCount;
+    final Set<String> picked = _qingZhengSelectedSuits;
+    if (picked.isEmpty) return '请先在手牌中勾选要弃置的花色（需 $need 种）';
+    if (picked.length != need) {
+      return '需要正好弃置 $need 种花色的牌（当前 $picked.length 种）';
+    }
+    for (final suit in picked) {
+      for (final c in _handCards) {
+        if (c.suitKey == suit && !_selectedIndices.contains(c.index)) {
+          return '所选花色的手牌必须全部选中（${_suitCn(suit)} 还差 1 张）';
+        }
+      }
+    }
+    if (_selectedTargetIds.isEmpty) return '请在上方点选一名有手牌的其他角色';
+    return null;
   }
 
   /// 【篡权】：选择要开启的全局光环。
@@ -839,41 +1372,22 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       ['0', '① 专政：全员体力调为 1、清空护盾；除司马昭外使用锦囊需额外弃一张手牌'],
       ['1', '② 群起：全员体力上限调为 1 并获得等量护盾；全场所有伤害 +1'],
     ];
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF23242E),
-        title: const Text('【篡权】开启哪一种光环？',
-            style: TextStyle(
-                color: Colors.amberAccent, fontSize: 15, fontWeight: FontWeight.bold)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: List.generate(options.length, (i) {
-            return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: SizedBox(
-                width: 420,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF343748),
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10)),
-                  onPressed: () {
-                    Navigator.of(ctx).pop();
-                    _refresh(() {
-                      _skillParam = options[i][0];
-                      _activeSkill = '篡权';
-                      _selectedIndices.clear();
-                      _selectedTargetIds.clear();
-                    });
-                  },
-                  child: Text(options[i][1],
-                      style: const TextStyle(color: Colors.white, fontSize: 12.5)),
-                ),
-              ),
-            );
-          }),
-        ),
-      ),
+    _openChoice(
+      title: '篡权',
+      hint: '开启哪一种光环？',
+      options: <AncientChoiceOption>[
+        for (final List<String> o in options)
+          AncientChoiceOption(key: o[0], label: o[1]),
+      ],
+      onPick: (String v) {
+        _refresh(() {
+          _skillParam = v;
+          _activeSkill = '篡权';
+          _selectedIndices.clear();
+          _selectedTargetIds.clear();
+        });
+      },
+      onCancel: () => _refresh(() => _activeSkill = null),
     );
   }
 
@@ -889,32 +1403,28 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       ['WAN_JIAN_QI_FA', '【万箭齐发】（群体，无需指定目标）'],
     ];
     final exiled = _exiledCards;
-    int? picked = exiled.isEmpty ? null : exiled.first.cardId;
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          backgroundColor: const Color(0xFF23242E),
-          title: const Text('【成务】动用武将牌上的扣置牌',
-              style: TextStyle(
-                  color: Colors.amberAccent, fontSize: 15, fontWeight: FontWeight.bold)),
-          content: SizedBox(
-            width: 460,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  exiled.isEmpty
-                      ? '武将牌上没有扣置牌，无法发动【成务】。'
-                      : '扣置于武将牌上的牌（点击选中要消耗的那张）：',
-                  style: const TextStyle(color: Colors.white70, fontSize: 11.5),
-                ),
-                if (exiled.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6, bottom: 10),
-                    child: SizedBox(
-                      height: 96,
+    GlobalOverlays.instance.push<void>(
+      (ctx) {
+        int? picked = exiled.isEmpty ? null : exiled.first.cardId;
+        return StatefulBuilder(
+          builder: (ctx2, setLocal) {
+            return OverlayShell(
+              title: '成务',
+              subtitle: '动用武将牌上的扣置牌',
+              width: 620,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    exiled.isEmpty
+                        ? '武将牌上没有扣置牌，无法发动【成务】。'
+                        : '扣置于武将牌上的牌（点击选中要消耗的那张）：',
+                    style: const TextStyle(color: kOverlayMuted, fontSize: 11.5),
+                  ),
+                  if (exiled.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      height: 100,
                       child: ListView.separated(
                         scrollDirection: Axis.horizontal,
                         itemCount: exiled.length,
@@ -923,29 +1433,23 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
                           final ec = exiled[i];
                           final bool on = picked == ec.cardId;
                           return GestureDetector(
-                            onTap: () => setDialogState(() => picked = ec.cardId),
+                            onTap: () => setLocal(() => picked = ec.cardId),
                             child: Container(
                               padding: const EdgeInsets.all(2),
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(8),
                                 border: Border.all(
-                                    color: on ? Colors.amber : Colors.transparent,
-                                    width: 2),
-                                boxShadow: on
-                                    ? [
-                                        const BoxShadow(
-                                            color: Color(0x66FFC107),
-                                            blurRadius: 12,
-                                            spreadRadius: 1)
-                                      ]
-                                    : null,
+                                  color: on ? kOverlayGold : const Color(0x22FFFFFF),
+                                  width: 2,
+                                ),
                               ),
                               child: CardFace(
                                 typeKey: ec.typeKey,
                                 name: ec.name,
                                 suitSymbol: _suitSymbolOf(ec.suitKey),
                                 points: ec.point,
-                                isRed: ec.suitKey == 'HEART' || ec.suitKey == 'DIAMOND',
+                                isRed:
+                                    ec.suitKey == 'HEART' || ec.suitKey == 'DIAMOND',
                                 index: i + 1,
                                 showIndex: false,
                                 width: 68,
@@ -956,104 +1460,75 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
                         },
                       ),
                     ),
-                  ),
-                const Text('当作哪一种伤害牌使用？',
-                    style: TextStyle(color: Colors.white70, fontSize: 11.5)),
-                const SizedBox(height: 4),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxHeight: 250),
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: List.generate(types.length, (i) {
+                  ],
+                  const SizedBox(height: 10),
+                  const Text('当作哪一种伤害牌使用？',
+                      style: TextStyle(color: kOverlayMuted, fontSize: 11.5)),
+                  const SizedBox(height: 6),
+                  // 单一滚动区（禁止在浮层里再嵌套第二个滚动容器）
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: types.length,
+                      itemBuilder: (_, i) {
                         return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 2),
-                          child: SizedBox(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: OverlayButton(
+                            label: types[i][1],
                             width: double.infinity,
-                            child: ElevatedButton(
-                              onPressed: exiled.isEmpty
-                                  ? null
-                                  : () {
-                                      Navigator.of(ctx).pop();
-                                      _refresh(() {
-                                        _skillParam = types[i][0];
-                                        _chengWuCardId = picked;
-                                        _activeSkill = '成务';
-                                        _selectedIndices.clear();
-                                        _selectedTargetIds.clear();
-                                      });
-                                    },
-                              style: ElevatedButton.styleFrom(
-                                  backgroundColor: const Color(0xFF343748),
-                                  disabledBackgroundColor: const Color(0xFF2A2A33)),
-                              child: Text(types[i][1],
-                                  style: const TextStyle(
-                                      color: Colors.white, fontSize: 12.5)),
-                            ),
+                            onTap: exiled.isEmpty
+                                ? null
+                                : () {
+                                    GlobalOverlays.instance.pop<void>();
+                                    _refresh(() {
+                                      _skillParam = types[i][0];
+                                      _chengWuCardId = picked;
+                                      _activeSkill = '成务';
+                                      _selectedIndices.clear();
+                                      _selectedTargetIds.clear();
+                                    });
+                                  },
                           ),
                         );
-                      }),
+                      },
                     ),
                   ),
+                ],
+              ),
+              actions: <Widget>[
+                OverlayButton(
+                  label: '取消',
+                  onTap: () => GlobalOverlays.instance.pop<void>(),
                 ),
               ],
-            ),
-          ),
-        ),
-      ),
+            );
+          },
+        );
+      },
+      name: 'skill:成务',
     );
   }
 
   void _pickSongCost() {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF23242E),
-        title: const Text('【颂】移去多少个标记？',
-            style: TextStyle(color: Colors.amberAccent, fontSize: 15, fontWeight: FontWeight.bold)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF343748)),
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                _refresh(() {
-                  _skillParam = '2';
-                  _activeSkill = '颂';
-                  _selectedTargetIds.clear();
-                });
-              },
-              child: const Text('2 个【颂】→ 令一名角色摸三张牌',
-                  style: TextStyle(color: Colors.white)),
-            ),
-            const SizedBox(height: 8),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF343748)),
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                _refresh(() {
-                  _skillParam = '3';
-                  _activeSkill = '颂';
-                  _selectedTargetIds.clear();
-                });
-              },
-              child: const Text('3 个【颂】→ 令一名角色回复 1 点体力',
-                  style: TextStyle(color: Colors.white)),
-            ),
-            const SizedBox(height: 8),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF343748)),
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                _pickZhuiSiTarget();
-              },
-              child: const Text('4 个【颂】→ 追思一名已阵亡角色的技能',
-                  style: TextStyle(color: Colors.white)),
-            ),
-          ],
-        ),
-      ),
+    _openChoice(
+      title: '颂',
+      hint: '移去多少个【颂】标记？',
+      options: const <AncientChoiceOption>[
+        AncientChoiceOption(key: '2', label: '2 个【颂】→ 令一名角色摸三张牌'),
+        AncientChoiceOption(key: '3', label: '3 个【颂】→ 令一名角色回复 1 点体力'),
+        AncientChoiceOption(key: '4', label: '4 个【颂】→ 追思一名已阵亡角色的技能'),
+      ],
+      onPick: (String v) {
+        if (v == '4') {
+          _pickZhuiSiTarget();
+          return;
+        }
+        _refresh(() {
+          _skillParam = v;
+          _activeSkill = '颂';
+          _selectedTargetIds.clear();
+        });
+      },
+      onCancel: () => _refresh(() => _activeSkill = null),
     );
   }
 
@@ -1064,39 +1539,18 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       _showToast('【追思】当前没有已阵亡的角色可以追思');
       return;
     }
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF23242E),
-        title: const Text('【追思】选择一名已阵亡的角色',
-            style: TextStyle(
-                color: Colors.amberAccent,
-                fontSize: 15,
-                fontWeight: FontWeight.bold)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final o in dead)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF343748)),
-                    onPressed: () {
-                      Navigator.of(ctx).pop();
-                      _sendResponse('SONG:4:${o.id}');
-                    },
-                    child: Text(
-                        '${o.hero.isNotEmpty ? o.hero : o.name}（已阵亡）',
-                        style: const TextStyle(color: Colors.white)),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
+    _openChoice(
+      title: '追思',
+      hint: '选择一名已阵亡的角色，追思其技能',
+      options: <AncientChoiceOption>[
+        for (final o in dead)
+          AncientChoiceOption(
+            key: o.id,
+            label: '${o.hero.isNotEmpty ? o.hero : o.name}（已阵亡）',
+          ),
+      ],
+      onPick: (String v) => _sendResponse('SONG:4:$v'),
+      onCancel: () => _refresh(() => _activeSkill = null),
     );
   }
 
@@ -1272,32 +1726,44 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     if (!_wuguVisible) return const SizedBox.shrink();
     // 展台上移到牌桌中上部，底部约 330px 全部让给手牌区与操作栏，
     // 这样五谷期间弹【无懈可击】询问时，玩家仍能点手牌并按【确定】。
+    //
+    // 重要：底部留白必须按**本层逻辑高度**（LayoutBuilder）计算。
+    // 之前用 MediaQuery.sizeOf(context).height 的窗口像素来算，在 UI 缩放 / Windows
+    // DPI 补偿后，缩放后的逻辑高度远小于窗口像素，留白会吃掉过多高度，
+    // 把展台挤到只剩一半 —— 亮出的卡牌下半截（含底部印章）被直接裁切。
     return Positioned.fill(
-      child: Stack(
-        children: [
-          const Positioned.fill(
-            child: IgnorePointer(child: ColoredBox(color: Color(0x2A000000))),
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            top: 44,
-            // 与底部区域（提示栏 + 手牌区，约 27% 屏高）之间保留 12px 安全间距
-            bottom: MediaQuery.sizeOf(context).height * 0.27 + 12,
-            child: Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 8),
-                child: WuGuStage(
-                  slots: _wuguSlots,
-                  statusText: _wuguStatusText,
-                  canPick: _wuguCanPick,
-                  slotKeys: _wuguSlotKeys,
-                  onPick: _onWuGuPick,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final double reserve = box.maxHeight * 0.30 + 12;
+          return Stack(
+            children: [
+              const Positioned.fill(
+                child: IgnorePointer(child: ColoredBox(color: Color(0x2A000000))),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 44,
+                bottom: reserve,
+                // 用 FittedBox(scaleDown) 承载整块展台：内容放不下时等比缩小，
+                // 保证整张 5:7 卡牌 + 底部印章 + 外框阴影永远完整可见（绝不裁切）。
+                // （不能用「带裁剪的滚动视口」—— 内容比视口高时卡牌下半截会被直接切掉。）
+                child: Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: WuGuStage(
+                      slots: _wuguSlots,
+                      statusText: _wuguStatusText,
+                      canPick: _wuguCanPick,
+                      slotKeys: _wuguSlotKeys,
+                      onPick: _onWuGuPick,
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
-        ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -1327,6 +1793,12 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     }
     // 弃牌阶段：所有手牌都能选（不要再把牌置暗）
     if (_isDiscardPhase) return true;
+    // 【天妒·阳】：与弃牌阶段同款多选，所有手牌保持亮起，靠【确定】按钮的 2/2 计数兜底
+    if (_activeSkill == '天妒' && _tianDuTrick != null) return true;
+    // 【清正】第一步：与弃牌阶段同款多选，所有手牌保持亮起（按花色整组勾选）
+    if (_activeSkill == '清正') return true;
+    // 【破降】原生点选：手牌全部保持亮起（只允许点亮 1 张，由点击逻辑自己限制）
+    if (_activeSkill == '破降') return true;
     // 烈弓③：被封锁花色的牌不能用来响应【杀】（含【闪】与各类转化响应）
     if (_isResponding &&
         _askPrompt != null &&
@@ -1339,15 +1811,24 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
         card.typeKey == 'FIRE_SHA' ||
         card.typeKey == 'THUNDER_SHA';
 
+    // 【奇正相生】目标盲出：【杀】或【闪】都可以打（提示里两者同时出现，
+    // 不能走下面「求闪只亮闪」的单一口径）
+    if (_isResponding &&
+        _askPrompt != null &&
+        _askPrompt!.contains('【奇正相生】') &&
+        _askPrompt!.contains('打出一张')) {
+      return isSha || card.typeKey.toUpperCase() == 'SHAN';
+    }
+
     // 选了主动技以后可以用任意牌当技能消耗（或由技能做转化），不做置暗
     if (_activeSkill != null) {
-      // 【龙胆】只亮可转化的基本牌：常规只亮【闪】（当普通【杀】），积著强化后亮全部基本牌
-      if (_activeSkill == '龙胆' && !_inResponseAsk) {
-        if (_longDanUpgraded) {
-          const basic = {'SHA', 'FIRE_SHA', 'THUNDER_SHA', 'SHAN', 'TAO', 'JIU'};
-          return basic.contains(card.typeKey);
-        }
-        return card.typeKey == 'SHAN';
+      // 主动出牌阶段：转化源牌过滤统一由 ConversionSpec.canConvert 决定
+      // （【武圣】任意牌可当杀；【龙胆】只亮可转化的基本牌）。
+      // 响应期保留下面更细的口径：真【杀】/真【闪】本身就能直接打出，不该被技能置暗。
+      final spec = _conversionSpec;
+      final declared = _conversionDeclared;
+      if (spec != null && declared != null && !_inResponseAsk && !_isResponding) {
+        return spec.canConvert(card, declared, _conversionState);
       }
       if (_isResponding) {
         if (prompt != null && prompt.contains('【闪】') && !prompt.contains('视为【杀】')) {
@@ -1414,7 +1895,14 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     // ---- 自己出牌阶段：不能用的牌直接暗下去 ----
     if (!_isMyTurn) return true;
     if (card.typeKey == 'SHAN' || card.typeKey == 'WU_XIE_KE_JI') return false;
-    if (card.typeKey == 'TAO') return _hp < _maxHp;
+    if (card.typeKey == 'TAO') {
+      // 【克己③】：谋吕蒙的【桃】只能用于自身濒死自救——非濒死询问时一律置灰
+      final bool hasKeJi = _skills.any((s) => s.name == '克己');
+      if (hasKeJi && !(_isResponding && (_askPrompt?.contains('濒死') ?? false))) {
+        return false;
+      }
+      return _hp < _maxHp;
+    }
     if (isSha) return _shaLeft > 0;
     if (card.typeKey == 'JIU') return _shaLeft > 0 || _hp < _maxHp;
     return true;
@@ -1435,9 +1923,32 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     return m == null ? 99 : (int.tryParse(m.group(1)!) ?? 99);
   }
 
-  /// 牌桌内的古风选项面板：以牌桌 Stack 顶层叠加层呈现，
+  /// 牌桌内的古风选项面板：统一 push 到全局浮层层（GlobalOverlays），
   /// 不新建路由、不做过渡动画，点击技能即同一帧出现（零延迟瞬开）。
-  /// 开关只让 _choiceLayer 这一个通知器变化，牌桌底面（席位/结算台/手牌）零重建。
+  /// 开关只让 GlobalOverlays 这一个通知器变化，牌桌底面（席位/结算台/手牌）零重建。
+  /// 只允许整块中央面板的选项（【谋弈】博弈、谋曹丕专属的【行殇】/【放逐】/【追思】、
+  /// 【颂威】、以及多选项的选牌型分配）——其余「分支二选一 / 三选一」一律走底部横排按钮条。
+  static const Set<String> _centralOnlyChoiceTitles = <String>{
+    '谋弈',
+    '行殇',
+    '行殇 · 追思',
+    '放逐',
+    '颂威',
+    '追思',
+  };
+
+  bool _prefersBottomBar(String title, List<AncientChoiceOption> options, bool twoColumn) {
+    if (twoColumn) return false;
+    if (options.length > 4) return false;
+    if (!FeatureFlags.instance.isFeatureEnabled('bottom_option_bar')) return false;
+    for (final k in _centralOnlyChoiceTitles) {
+      if (title.contains(k)) return false;
+    }
+    // 选牌 / 分配类（标题里带「遗计」「分配」）不属于技能分支，保持中央面板
+    if (title.contains('遗计') || title.contains('分配')) return false;
+    return true;
+  }
+
   void _openChoice({
     required String title,
     required List<AncientChoiceOption> options,
@@ -1446,22 +1957,34 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     String? hint,
     bool twoColumn = false,
   }) {
-    _choiceLayer.value = AncientChoiceOverlay.layer(
-      title: title,
-      options: options,
-      twoColumn: twoColumn,
-      hint: hint,
-      onPick: (k) {
-        _choiceLayer.value = null;
-        onPick(k);
-      },
-      onCancel: onCancel == null
-          ? null
-          : () {
-              _choiceLayer.value = null;
-              onCancel();
-            },
-    );
+    // 技能分支选择：走底部手牌区上方的横排古风按钮条（与倒计时同一条悬浮层），
+    // 不再弹中央大面板；【谋弈】与谋曹丕专属面板保留原交互。
+    if (_prefersBottomBar(title, options, twoColumn)) {
+      _refresh(() {
+        _bottomOptionTitle = title;
+        _bottomOptionHint = hint ?? '';
+        _bottomOptions = List<AncientChoiceOption>.of(options);
+        _bottomOptionPick = onPick;
+        _bottomOptionCancel = onCancel;
+      });
+      return;
+    }
+    GlobalOverlays.instance
+        .choose(
+          title: title,
+          options: options,
+          hint: hint,
+          twoColumn: twoColumn,
+          cancellable: onCancel != null,
+          name: 'skill:$title',
+        )
+        .then<void>((String? key) {
+          if (key == null) {
+            onCancel?.call();
+          } else {
+            onPick(key);
+          }
+        });
   }
 
   /// 长按技能按钮：显示技能详情与当前是否可以发动。
@@ -1645,51 +2168,30 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       'LIMITED' => '限定技',
       _ => '锁定技',
     };
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF2B2118),
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: const BorderSide(color: Color(0xFFFFD54F), width: 1.2)),
-        title: Row(
-          children: [
-            Text(sk.name,
-                style: const TextStyle(
-                    color: Color(0xFFFFD54F),
-                    fontWeight: FontWeight.w900,
-                    fontSize: 19)),
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: const Color(0x33FFD54F),
-                borderRadius: BorderRadius.circular(5),
-                border: Border.all(color: const Color(0x66FFD54F)),
-              ),
-              child: Text(typeLabel,
-                  style: const TextStyle(fontSize: 11, color: Color(0xFFFFE082))),
-            ),
-            const Spacer(),
-            Text(sk.usable ? '可以发动' : '本回合已发动',
-                style: TextStyle(
-                    fontSize: 11.5,
-                    color: sk.usable ? Colors.greenAccent : Colors.white38)),
-          ],
+    GlobalOverlays.instance.push<void>(
+      (ctx) => OverlayShell(
+        title: sk.name,
+        subtitle: '$typeLabel · ${sk.usable ? '可以发动' : '本回合已发动'}',
+        // 技能标题旁渲染品阶徽章（七阶古风牌匾）
+        headerTrailing: RankBadge(rarity: sk.rarity),
+        width: 560,
+        height: 340,
+        child: SingleChildScrollView(
+          child: Text(
+            sk.desc.isEmpty ? '（暂无描述）' : sk.desc,
+            style: const TextStyle(
+                color: kOverlayText, fontSize: 13.5, height: 1.6),
+          ),
         ),
-        content: SizedBox(
-          width: 420,
-          child: Text(sk.desc.isEmpty ? '（暂无描述）' : sk.desc,
-              style: const TextStyle(
-                  color: Colors.white, fontSize: 13.5, height: 1.6)),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('知道了'),
+        actions: <Widget>[
+          OverlayButton(
+            label: '知道了',
+            primary: true,
+            onTap: () => GlobalOverlays.instance.pop<void>(),
           ),
         ],
       ),
+      name: 'skill:desc',
     );
   }
 
@@ -1709,143 +2211,109 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     required String subtitle,
     required List<SkillModel> skills,
   }) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF2B2118),
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: const BorderSide(color: Color(0xFFFFD54F), width: 1.2)),
-        title: Row(children: [
-          const Icon(Icons.auto_awesome, color: Color(0xFFFFD54F), size: 20),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(title,
-                style: const TextStyle(
-                    color: Color(0xFFFFD54F), fontWeight: FontWeight.w900, fontSize: 19)),
-          ),
-          Text(subtitle, style: const TextStyle(color: Colors.white38, fontSize: 11.5)),
-        ]),
-        content: SizedBox(
-          width: 460,
-          child: skills.isEmpty
-              ? const Text('（没有可查看的技能）',
-                  style: TextStyle(color: Colors.white54, fontSize: 13))
-              : SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (final sk in skills)
-                        Container(
-                          margin: const EdgeInsets.only(bottom: 10),
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: const Color(0x1AFFFFFF),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                                color: sk.isManual
-                                    ? const Color(0x66FFD54F)
-                                    : Colors.white12),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(children: [
-                                Text(sk.name,
-                                    style: TextStyle(
-                                        color: sk.isManual
-                                            ? const Color(0xFFFFE082)
-                                            : Colors.white70,
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 15)),
-                                const SizedBox(width: 8),
-                                Container(
-                                  padding:
-                                      const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0x22FFD54F),
-                                    borderRadius: BorderRadius.circular(4),
-                                    border: Border.all(color: const Color(0x44FFD54F)),
-                                  ),
-                                  child: Text(sk.typeLabel,
-                                      style: const TextStyle(
-                                          fontSize: 10.5, color: Color(0xFFFFE082))),
-                                ),
-                                // 技能品阶标签（普通不显示，避免噪音）
-                                if (sk.rarity != SkillRarity.common) ...[
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 6, vertical: 1),
-                                    decoration: BoxDecoration(
-                                      color: sk.rarity.deep.withValues(alpha: 0.55),
-                                      borderRadius: BorderRadius.circular(4),
-                                      border: Border.all(
-                                          color: sk.rarity.color, width: 1),
-                                      boxShadow: sk.rarity.glowing
-                                          ? [
-                                              BoxShadow(
-                                                  color: sk.rarity.color
-                                                      .withValues(alpha: 0.5),
-                                                  blurRadius: 8)
-                                            ]
-                                          : null,
-                                    ),
-                                    child: Text(sk.rarity.label,
-                                        style: TextStyle(
-                                            fontSize: 10.5,
-                                            fontWeight: FontWeight.w900,
-                                            color: sk.rarity.highlight)),
-                                  ),
-                                ],
-                                const Spacer(),
-                                if (sk.hasCounter)
-                                  Text('${sk.remain}/${sk.cap}',
-                                      style: const TextStyle(
-                                          fontSize: 11, color: Colors.cyanAccent)),
-                              ]),
-                              const SizedBox(height: 6),
-                              Text(sk.desc.isEmpty ? '（暂无描述）' : sk.desc,
+    GlobalOverlays.instance.push<void>(
+      (ctx) => OverlayShell(
+        title: title,
+        subtitle: subtitle,
+        width: 660,
+        height: 560,
+        child: skills.isEmpty
+            ? const Center(
+                child: Text('（没有可查看的技能）',
+                    style: TextStyle(color: kOverlayMuted, fontSize: 13)),
+              )
+            : SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final sk in skills)
+                      _skillCardBlock(sk),
+                    // 武将插件提供的专属提示（lib/heroes/<武将>/）
+                    if (HeroPlugins.noteOf(title) != null)
+                      Container(
+                        margin: const EdgeInsets.only(top: 2),
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: const Color(0x1A4DD0E1),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: const Color(0x444DD0E1)),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(Icons.info_outline,
+                                size: 14, color: Color(0xFF80DEEA)),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(HeroPlugins.noteOf(title)!,
                                   style: const TextStyle(
-                                      color: Colors.white70, fontSize: 12.5, height: 1.5)),
-                            ],
-                          ),
+                                      color: Color(0xFFB2EBF2),
+                                      fontSize: 12,
+                                      height: 1.45)),
+                            ),
+                          ],
                         ),
-                      // 武将插件提供的专属提示（lib/heroes/<武将>/）
-                      if (HeroPlugins.noteOf(title) != null)
-                        Container(
-                          margin: const EdgeInsets.only(top: 2),
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: const Color(0x1A4DD0E1),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: const Color(0x444DD0E1)),
-                          ),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Icon(Icons.info_outline,
-                                  size: 14, color: Color(0xFF80DEEA)),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(HeroPlugins.noteOf(title)!,
-                                    style: const TextStyle(
-                                        color: Color(0xFFB2EBF2),
-                                        fontSize: 12,
-                                        height: 1.45)),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
+                      ),
+                  ],
                 ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('知道了'),
+              ),
+        actions: <Widget>[
+          OverlayButton(
+            label: '知道了',
+            primary: true,
+            onTap: () => GlobalOverlays.instance.pop<void>(),
           ),
+        ],
+      ),
+      name: 'skill:list',
+    );
+  }
+
+  /// 技能总览里的单张技能卡（纯色底 + 细边框，无阴影/无内层滚动）
+  Widget _skillCardBlock(SkillModel sk) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: kOverlayInkRaised,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+            color: sk.isManual ? kOverlayGoldDim : const Color(0x22FFFFFF)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Text(sk.name,
+                style: TextStyle(
+                    color: sk.isManual ? kOverlayGold : kOverlayText,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15)),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: const Color(0x22FFD54F),
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(color: const Color(0x44FFD54F)),
+              ),
+              child: Text(sk.typeLabel,
+                  style:
+                      const TextStyle(fontSize: 10.5, color: Color(0xFFFFE082))),
+            ),
+            // 技能品阶徽章（古风牌匾，七阶各具材质；普通也显示但最克制）
+            const SizedBox(width: 6),
+            RankBadge(rarity: sk.rarity, compact: true),
+            const Spacer(),
+            if (sk.hasCounter)
+              Text('${sk.remain}/${sk.cap}',
+                  style: const TextStyle(
+                      fontSize: 11, color: Colors.cyanAccent)),
+          ]),
+          const SizedBox(height: 6),
+          Text(sk.desc.isEmpty ? '（暂无描述）' : sk.desc,
+              style: const TextStyle(
+                  color: kOverlayMuted, fontSize: 12.5, height: 1.5)),
         ],
       ),
     );
@@ -1881,7 +2349,10 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       _isRenDeMode = false;
       _isZhiHengMode = false;
       _isChuHaiMode = false;
+      _selectedStarIndices.clear();
+      _starExpanded = false;
       _activeSkill = null;
+      _pendingSkill = null;
       _skillParam = null;
       _chengWuCardId = null;
       _huoGongDiscardSuit = null;
@@ -1889,6 +2360,12 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       _huoGongExposeMine = false;
       _isDiscardPhase = false;
       _discardRequired = null;
+      _isGuanShiFuDiscard = false;
+      _discardEquipKeys.clear();
+      _bottomOptions = const <AncientChoiceOption>[];
+      _bottomOptionHint = '';
+      _bottomOptionPick = null;
+      _bottomOptionCancel = null;
     });
   }
 

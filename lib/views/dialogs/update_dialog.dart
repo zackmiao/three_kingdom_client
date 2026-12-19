@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/update_service.dart';
+import '../components/global_overlay.dart';
 
 /// 更新弹窗：强制更新（不可关闭、无「稍后再说」）与推荐更新（可稍后再说）两种形态，
 /// 点击【立即更新】后在同一弹窗内展示下载进度，下载完成直接静默安装并退出。
@@ -10,10 +11,11 @@ class UpdateDialog extends StatefulWidget {
   final UpdateCheckResult result;
 
   static Future<void> show(BuildContext context, UpdateCheckResult result) {
-    return showDialog<void>(
-      context: context,
+    // 统一浮层：金边黑底卡片（OverlayShell），不再走 showDialog 路由。
+    return GlobalOverlays.instance.push<void>(
+      (_) => UpdateDialog(result: result),
       barrierDismissible: result.level != UpdateLevel.forced,
-      builder: (_) => UpdateDialog(result: result),
+      name: 'update',
     );
   }
 
@@ -28,17 +30,24 @@ class _UpdateDialogState extends State<UpdateDialog> {
   int _total = 0;
   String? _error;
 
+  /// 自动下载走不通（无 .exe 附件 / 下载失败 / 校验不通过）时，给用户手动通道
+  bool _needManual = false;
+
   bool get _forced => widget.result.level == UpdateLevel.forced;
 
   Future<void> _startDownload() async {
     final release = widget.result.release;
     if (release.assetUrl == null) {
-      setState(() => _error = '该版本没有上传安装包，请到 GitHub Releases 页面手动下载。');
+      setState(() {
+        _error = '该版本没有上传 .exe 安装包附件，请到 GitHub Releases 页面手动下载。';
+        _needManual = true;
+      });
       return;
     }
     setState(() {
       _downloading = true;
       _error = null;
+      _needManual = false;
       _progress = 0;
     });
     try {
@@ -60,6 +69,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
       setState(() {
         _downloading = false;
         _error = '下载失败：$e';
+        _needManual = true;
       });
     }
   }
@@ -74,38 +84,16 @@ class _UpdateDialogState extends State<UpdateDialog> {
   Widget build(BuildContext context) {
     final r = widget.result;
     final accent = _forced ? const Color(0xFFFF6B6B) : const Color(0xFFFFC94D);
-    return PopScope(
-      canPop: !_forced,
-      child: AlertDialog(
-        backgroundColor: const Color(0xFF1E1B16),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: accent.withValues(alpha: 0.7), width: 1.4),
-        ),
-        titlePadding: const EdgeInsets.fromLTRB(22, 20, 22, 8),
-        title: Row(
-          children: [
-            Icon(_forced ? Icons.system_update_alt : Icons.new_releases,
-                color: accent, size: 24),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                _forced ? '发现不兼容的新版本' : '发现新版本',
-                style: TextStyle(color: accent, fontSize: 17, fontWeight: FontWeight.w800),
-              ),
-            ),
-            Text(
-              'v${r.remoteVersion}',
-              style: const TextStyle(color: Color(0xFF9E9E9E), fontSize: 12.5),
-            ),
-          ],
-        ),
-        content: SizedBox(
-          width: 560,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+    return OverlayShell(
+      title: _forced ? '发现不兼容的新版本' : '发现新版本',
+      subtitle: 'v${r.localVersion} → v${r.remoteVersion}',
+      width: 620,
+      height: 430,
+      accent: accent,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
               Text(
                 _forced
                     ? '当前版本 v${r.localVersion} 与最新版本 v${r.remoteVersion} 的主版本/次版本不一致，'
@@ -160,39 +148,48 @@ class _UpdateDialogState extends State<UpdateDialog> {
                   ),
                 ],
               ],
-            ],
-          ),
-        ),
-        actionsPadding: const EdgeInsets.fromLTRB(22, 0, 22, 18),
-        actions: [
-          if (!_forced && !_downloading)
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('稍后再说', style: TextStyle(color: Color(0xFF9E9E9E))),
-            ),
-          if (!_downloading)
-            ElevatedButton.icon(
-              onPressed: _startDownload,
-              icon: const Icon(Icons.download, size: 18),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: accent,
-                foregroundColor: const Color(0xFF2B1E00),
-                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              ),
-              label: Text(_error == null ? '立即更新' : '重新下载',
-                  style: const TextStyle(fontWeight: FontWeight.w800)),
-            ),
         ],
       ),
+      actions: [
+        if (_needManual)
+          OverlayButton(
+            label: '打开 Releases 页面',
+            width: 170,
+            onTap: () =>
+                UpdateService.instance.openReleasesPage(r.release.htmlUrl),
+          ),
+        if (!_forced && !_downloading)
+          OverlayButton(
+            label: '稍后再说',
+            onTap: () => GlobalOverlays.instance.pop<void>(),
+          ),
+        if (!_downloading)
+          OverlayButton(
+            label: _error == null ? '立即更新' : '重新下载',
+            primary: true,
+            onTap: _startDownload,
+          ),
+      ],
     );
   }
 }
 
 /// 供大厅在检查失败/已是最新时提示用（避免大厅里重复写 SnackBar 代码）
-void showUpdateSnack(BuildContext context, String text, {Color? color}) {
+///
+/// [helpUrl] 非空时附带「打开 Releases 页面」按钮：GitHub API 403 限流、
+/// 仓库没有 Release、或没有 .exe 附件时，用户至少还有手动下载的通道。
+void showUpdateSnack(BuildContext context, String text,
+    {Color? color, String? helpUrl}) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(
     content: Text(text),
     backgroundColor: color ?? const Color(0xFF2B2118),
-    duration: const Duration(seconds: 3),
+    duration: Duration(seconds: helpUrl == null ? 3 : 8),
+    action: helpUrl == null || helpUrl.isEmpty
+        ? null
+        : SnackBarAction(
+            label: '打开 Releases 页面',
+            textColor: const Color(0xFF8AB4F8),
+            onPressed: () => UpdateService.instance.openReleasesPage(helpUrl),
+          ),
   ));
 }

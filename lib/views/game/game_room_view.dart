@@ -182,29 +182,18 @@ extension _GameRoomViewExt on _GameRoomScreenState {
           ),
         ),InkWell(
           onTap: () {
-            showDialog(
-              context: context,
-              builder: (ctx) => AlertDialog(
-                backgroundColor: const Color(0xFF262732),
-                title: const Text('退出对局？',
-                    style: TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.bold)),
-                content: const Text('退出后将离开房间并返回大厅。',
-                    style: TextStyle(color: Colors.white70)),
-                actions: [
-                  TextButton(
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      child: const Text('取消', style: TextStyle(color: Colors.white54))),
-                  ElevatedButton(
-                    style: ElevatedButton.styleFrom(backgroundColor: Colors.red[800]),
-                    onPressed: () {
-                      Navigator.of(ctx).pop();
-                      _safeExitToLobby();
-                    },
-                    child: const Text('退出', style: TextStyle(color: Colors.white)),
-                  ),
-                ],
-              ),
-            );
+            // 全局浮层（非路由弹窗）：底层牌桌/席位/手牌零重建
+            GlobalOverlays.instance
+                .confirm(
+                  title: '退出对局',
+                  message: '退出后将离开房间并返回大厅。',
+                  confirmText: '退出',
+                  cancelText: '取消',
+                  danger: true,
+                )
+                .then((bool? ok) {
+              if (ok == true && mounted) _safeExitToLobby();
+            });
           },
           child: const Icon(Icons.power_settings_new, size: 15, color: Color(0xFFEF9A9A)),
         ),
@@ -213,13 +202,18 @@ extension _GameRoomViewExt on _GameRoomScreenState {
   }
 
   /// 对局内一键开/关背景音乐（与设置页共用 AppSettings，立即写入并作用于 MCI）
+  ///
+  /// 只操作 BGM 通道：关掉音乐绝不触碰预热好的音效别名（卡牌 / 技能 / 按钮），
+  /// 重新打开时按当前场景（1 血 → 鏖战，否则经典）立即恢复播放。
   void _toggleBgm() {
     final s = AppSettings.instance;
     s.bgmEnabled = !s.bgmEnabled;
     s.save();
-    AudioService.instance.applyBgmSettings();
     if (s.bgmEnabled) {
       _syncBgm();
+      AudioService.instance.applyBgmSettings();
+    } else {
+      AudioService.instance.stopBgm();
     }
     _refresh(() {});
     _showToast(s.bgmEnabled ? '背景音乐已开启' : '背景音乐已关闭');
@@ -233,32 +227,75 @@ extension _GameRoomViewExt on _GameRoomScreenState {
       final double boardW = c.maxWidth;
       final double boardH = c.maxHeight;
 
-      // 席位划分：左 1 / 上 若干 / 右 1
+      // 座位拓扑（《三国杀》行动顺序）：自己固定在屏幕最下；
+      // 屏幕右侧 = 上家（我的座位 -1，1 号位的上家是 N 号位），
+      // 屏幕左侧 = 下家（我的座位 +1，N 号位的下家是 1 号位），
+      // 其余对手按座位号从左到右排在上排。行动顺时针 1→2→…→N→1。
       final others = _opponents;
-      final leftSeat = others.isNotEmpty && others.length >= 2 ? others.first : null;
-      final rightSeat = others.length >= 2 ? others.last : null;
-      final topSeats = others.length >= 3
-          ? others.sublist(1, others.length - 1)
-          : (others.length == 1 ? others : <OpponentModel>[]);
+      final int total = math.max(_seatCount > 0 ? _seatCount : others.length + 1,
+          others.length + 1);
+      int seatOf(OpponentModel o) =>
+          o.seatNo > 0 ? o.seatNo : (others.indexOf(o) + 2);
+      OpponentModel? bySeat(int seat) {
+        for (final o in others) {
+          if (seatOf(o) == seat) return o;
+        }
+        return null;
+      }
+
+      int wrapSeat(int s) => ((s - 1) % total + total) % total + 1;
+
+      // 环绕排布：按「实际参战人数」等分，自己固定在最下方正中，
+      // 对手从「下家」开始顺时针（屏幕左侧 → 上方 → 屏幕右侧）依次就座，
+      // 因此无论 2 人还是 8 人都不会有席位被甩到角落或中间空出一大段。
+      final List<OpponentModel> ordered = <OpponentModel>[];
+      for (int k = 1; k < total; k++) {
+        final o = bySeat(wrapSeat(_mySeat + k)); // +1 = 下家（我左手边）
+        if (o != null) ordered.add(o);
+      }
+      for (final o in others) {
+        if (!ordered.contains(o)) ordered.add(o); // 座位号缺失时兜底
+      }
+
+      /// 生成 [count] 个席位左上角坐标（count = 对手人数，不含自己）。
+      List<Offset> ringSlots(int count) {
+        const double margin = 10;
+        final double leftX = margin;
+        final double rightX = math.max(0, boardW - sw - margin);
+        final double midY = math.max(0, (boardH - sh) / 2);
+        final double topY = 2;
+        if (count <= 0) return const <Offset>[];
+        if (count == 1) {
+          // 2 人局：唯一的对手正对坐在正上方
+          return <Offset>[Offset((boardW - sw) / 2, topY)];
+        }
+        if (count == 2) {
+          // 3 人局：下家在左上、上家在右上
+          final double y = math.max(topY, boardH * 0.10);
+          return <Offset>[
+            Offset(boardW * 0.24 - sw / 2, y),
+            Offset(boardW * 0.76 - sw / 2, y),
+          ];
+        }
+        final List<Offset> out = <Offset>[Offset(leftX, midY)];
+        final int midCount = count - 2;
+        final double x0 = leftX + sw + 26;
+        final double x1 = math.max(x0, rightX - sw - 26);
+        for (int i = 0; i < midCount; i++) {
+          final double t = midCount == 1 ? 0.5 : i / (midCount - 1);
+          final double x = x0 + (x1 - x0) * t;
+          // 轻微弧线：正中最高，向两侧缓缓下落，视觉上围成一圈
+          final double y = topY + (1 - math.sin(math.pi * t)) * boardH * 0.06;
+          out.add(Offset(x.clamp(0, math.max(0, boardW - sw)), y));
+        }
+        out.add(Offset(rightX, midY)); // 上家在右侧
+        return out;
+      }
 
       final Map<String, Offset> pos = {};
-      if (leftSeat != null) {
-        pos[leftSeat.id] = Offset(10, math.max(0, (boardH - sh) / 2));
-      }
-      if (rightSeat != null) {
-        pos[rightSeat.id] = Offset(boardW - sw - 10, math.max(0, (boardH - sh) / 2));
-      }
-      for (int i = 0; i < topSeats.length; i++) {
-        final double x0 = sw + 24;
-        final double x1 = boardW - sw - 24 - sw;
-        double x;
-        if (topSeats.length == 1) {
-          x = boardW / 2 - sw / 2;
-        } else {
-          final double span = math.max(0, x1 - x0);
-          x = x0 + span * i / (topSeats.length - 1);
-        }
-        pos[topSeats[i].id] = Offset(x.clamp(0, math.max(0, boardW - sw)), 2);
+      final List<Offset> slots = ringSlots(ordered.length);
+      for (int i = 0; i < ordered.length && i < slots.length; i++) {
+        pos[ordered[i].id] = slots[i];
       }
 
       Offset centerOf(String id) {
@@ -293,6 +330,20 @@ extension _GameRoomViewExt on _GameRoomScreenState {
         }
       }
 
+      // 技能指定目标的光效线（【武圣】【协力】等）：复用【杀】的贝塞尔渲染，
+      // 从发动者席位指向目标席位，服务端下发后 1.2 秒自动淡出。
+      Offset? skillLineFrom;
+      Offset? skillLineTo;
+      if (_skillLineFromId != null && _skillLineToId != null) {
+        final Offset meAnchor = Offset(boardW - sw / 2 - 12, boardH - 6);
+        skillLineFrom = _skillLineFromId == widget.playerId
+            ? meAnchor
+            : centerOf(_skillLineFromId!);
+        skillLineTo = _skillLineToId == widget.playerId
+            ? meAnchor
+            : centerOf(_skillLineToId!);
+      }
+
       Widget seatWidget(OpponentModel o) {
         final isOppTurn = _turnPlayerId == o.id;
         // 选中的牌 → 目标合法性（与服务端 CardPlayDispatcher 一致）
@@ -308,7 +359,11 @@ extension _GameRoomViewExt on _GameRoomScreenState {
           judgeCount: (o.judges.isEmpty || o.judges == '-') ? 0 : o.judges.split(',').length,
           judgeNames: (o.judges.isEmpty || o.judges == '-') ? const <String>[] : o.judges.split(','),
         );
-        final String? blockReason = (isTargetSelecting && selType != null)
+        // 【破降】：只需一名其他存活角色，与所点亮牌的牌型无关（无距离/无手牌要求），
+        // 因此不套用牌型的合法性预校验，避免点亮【杀】时远处角色被误判不可选。
+        final bool pureSkillPick = _activeSkill == '破降';
+        final String? blockReason =
+            (isTargetSelecting && selType != null && !pureSkillPick)
             ? (_yiJueCancelled.contains(o.id)
                 ? '受【义绝】影响，本回合不能对其使用牌'
                 : targetBlockReason(
@@ -318,7 +373,8 @@ extension _GameRoomViewExt on _GameRoomScreenState {
                     wuShengLocked: _activeSkill == '武圣' && _selectedTargetIds.isNotEmpty,
                   ))
             : null;
-        final bool selectable = isTargetSelecting && selType != null && blockReason == null;
+        final bool selectable =
+            isTargetSelecting && (selType != null || pureSkillPick) && blockReason == null;
         // 纯选目标技能（解围/行殇/放逐）：点技能后直接点亮合法目标
         final String? pureSkill = _isPureSkillTargetMode ? _activeSkill : null;
         final String? pureBlock = pureSkill == null
@@ -339,6 +395,8 @@ extension _GameRoomViewExt on _GameRoomScreenState {
           lordTags: _gameMode == 'LANDLORD' && o.role == 'LORD'
               ? const ['飞扬', '跋扈']
               : const [],
+          // 觉醒技铭牌由服务端「渡江」公开标记驱动，这里不再按技能列表推断
+          gainedSkills: const [],
           name: o.name,
           hero: o.hero,
           hp: o.hp,
@@ -361,7 +419,7 @@ extension _GameRoomViewExt on _GameRoomScreenState {
           faction: o.faction,
           exileCount: o.exileCount,
           onLongPress: () => _showOpponentSkills(o),
-          seatNo: _opponents.indexOf(o) + 2,
+          seatNo: o.seatNo > 0 ? o.seatNo : (_opponents.indexOf(o) + 2),
           isCurrentTurn: isOppTurn,
           currentPhaseName: isOppTurn ? _currentPhaseName : null,
           isSelectedAsTarget: _selectedTargetIds.contains(o.id),
@@ -394,6 +452,15 @@ extension _GameRoomViewExt on _GameRoomScreenState {
                 } else {
                   _flash('【铁索连环】最多选择 2 名角色', Colors.orangeAccent);
                 }
+              } else if (_fangTianMultiTarget) {
+                // 【方天画戟】：此【杀】是最后一张手牌时可同时指定至多 3 名目标
+                if (_selectedTargetIds.contains(o.id)) {
+                  _selectedTargetIds.remove(o.id);
+                } else if (_selectedTargetIds.length < 3) {
+                  _selectedTargetIds.add(o.id);
+                } else {
+                  _flash('【方天画戟】最多同时指定 3 名目标', Colors.orangeAccent);
+                }
               } else {
                 if (_selectedTargetIds.contains(o.id)) {
                   _selectedTargetIds.clear();
@@ -425,6 +492,45 @@ extension _GameRoomViewExt on _GameRoomScreenState {
               ),
             ),
           ),
+          // 技能指定目标光效线（【武圣】【协力】）：与【杀】同一套贝塞尔曲线
+          if (skillLineFrom != null && skillLineTo != null)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: TargetArrowPainter(
+                      fromOffset: skillLineFrom,
+                      toOffsets: <Offset>[skillLineTo],
+                      nature: 'SHA',
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          // 线尾小牌匾：明确写出是哪个技能连了谁
+          if (skillLineTo != null && _skillLineName.isNotEmpty)
+            Positioned(
+              left: (skillLineTo.dx - 34).clamp(0.0, boardW - 76),
+              top: (skillLineTo.dy - 30).clamp(0.0, boardH - 24),
+              child: IgnorePointer(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xE60C0905),
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: kOverlayGoldDim, width: 1),
+                  ),
+                  child: Text(
+                    '【$_skillLineName】',
+                    style: const TextStyle(
+                      color: kOverlayText,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           for (final e in pos.entries)
             if (_opponents.any((o) => o.id == e.key))
               Positioned(
@@ -642,7 +748,7 @@ extension _GameRoomViewExt on _GameRoomScreenState {
       _wuxieAskLeft = secs;
       _askPrompt = negated
           ? '【无懈可击】「$targetName」的【$trick】已被抵消，是否反无懈保住它？（点手牌中的【无懈可击】后按确定）'
-          : '【无懈可击】是否对「$targetName」的【$trick】使用【无懈可击】？（点手牌中的【无懈可击】后按确定，放弃点 PASS）';
+          : '【无懈可击】是否对「$targetName」的【$trick】使用【无懈可击】？（点手牌中的【无懈可击】后按确定，不用则点【跳过】）';
       _isResponding = true;
       _isConfirmAsk = false;
       _selectedIndices.clear();
@@ -696,12 +802,18 @@ extension _GameRoomViewExt on _GameRoomScreenState {
     if (askId == null) return;
     String answer = 'PASS';
     if (useIt) {
-      final card = _handCards.cast<CardModel?>().firstWhere(
-            (c) => c != null && c.typeKey.toUpperCase() == 'WU_XIE_KE_JI',
-            orElse: () => null,
-          );
+      // 防误触：必须先在手里点选一张【无懈可击】（高亮），再点【确定打出】。
+      // 不再自动挑第一张无懈，避免点一下就误打出关键牌。
+      CardModel? card;
+      for (final c in _handCards) {
+        if (_selectedIndices.contains(c.index) &&
+            c.typeKey.toUpperCase() == 'WU_XIE_KE_JI') {
+          card = c;
+          break;
+        }
+      }
       if (card == null) {
-        _showToast('手里没有【无懈可击】');
+        _showToast('请先点选手牌里的【无懈可击】，再点【确定打出】');
         return;
       }
       answer = '${card.cardId}'; // 手牌实例 UID，不用下标

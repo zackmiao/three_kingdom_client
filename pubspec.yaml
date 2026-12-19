@@ -2,7 +2,7 @@ name: three_kingdom_client
 description: "A local LAN card game client for Three Kingdoms built with Flutter."
 publish_to: 'none'
 
-version: 1.1.0+1
+version: 1.3.2+1
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -24,6 +24,7 @@ flutter:
   assets:
     - assets/heroes/
     - assets/cards/
+    - assets/config/
     - assets/audio/sfx/
     # 官方素材（mp3，MCI 播放）：卡牌语音 / 卡牌音效 / 文字播报 / 背景音乐
     - assets/audio/handle/卡牌语音/

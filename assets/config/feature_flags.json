@@ -1,0 +1,25 @@
+{
+  "_comment": "模块热插拔开关。改 false 即可让该模块在注册表/入口处被跳过，无需等所有模块完工才能发版。改完保存即生效（服务端与客户端都会按 mtime 热重载，无需重启）。",
+  "_usage": "键名点分层级：mode.<模式>、hero.<武将名>、feature.<功能>。文件里没写的键一律视为开启。",
+
+  "mode.IDENTITY": true,
+  "mode.TEAM_2V2": true,
+  "mode.LANDLORD": true,
+
+  "feature.instant_play_hand": true,
+  "feature.bottom_option_bar": true,
+  "feature.skill_target_line": true,
+
+  "hero.谋关羽": true,
+  "hero.谋张飞": true,
+  "hero.谋赵云": true,
+  "hero.谋黄忠": true,
+  "hero.谋曹仁": true,
+  "hero.谋曹丕": true,
+  "hero.谋吕蒙": true,
+  "hero.谋张角": true,
+  "hero.神荀彧": true,
+  "hero.界徐盛": true,
+  "hero.傅佥": true,
+  "hero.司马昭": true
+}

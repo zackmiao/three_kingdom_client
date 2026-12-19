@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import '../../models/hero_model.dart';
+import '../components/global_overlay.dart';
 import '../components/hero_portrait.dart';
 
 /// 选将面板：将面立绘 + 势力/体力 + 技能说明，支持按扩展包筛选。
@@ -23,10 +24,8 @@ class HeroSelectDialog {
         orElse: () => heroes.first,
       );
 
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) {
+      GlobalOverlays.instance.push<void>(
+        (_) {
           return StatefulBuilder(builder: (ctx, setDialogState) {
             final screen = MediaQuery.of(ctx).size;
             final dlgWidth = math.min(880.0, screen.width - 48);
@@ -37,36 +36,25 @@ class HeroSelectDialog {
                 ? heroes
                 : heroes.where((h) => h.pack == packFilter).toList();
 
-            return Dialog(
-              backgroundColor: const Color(0xFF1B1C24),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              child: SizedBox(
-                width: dlgWidth,
-                height: dlgHeight,
-                child: Column(
+            return OverlayShell(
+              title: title,
+              width: dlgWidth + 32,
+              height: dlgHeight + 64,
+              actions: [
+                OverlayButton(
+                  label: '确定出战',
+                  primary: true,
+                  width: 140,
+                  onTap: picked == null
+                      ? () {}
+                      : () {
+                          GlobalOverlays.instance.pop<void>();
+                          onSelect(picked!);
+                        },
+                ),
+              ],
+              child: Column(
                   children: [
-                    // 顶部标题
-                    Container(
-                      padding: const EdgeInsets.fromLTRB(20, 16, 12, 12),
-                      decoration: const BoxDecoration(
-                        color: Color(0xFF24252E),
-                        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.military_tech, color: Colors.amberAccent),
-                          const SizedBox(width: 8),
-                          Text(title,
-                              style: const TextStyle(
-                                  color: Colors.amberAccent, fontSize: 17, fontWeight: FontWeight.bold)),
-                          const Spacer(),
-                          IconButton(
-                            icon: const Icon(Icons.close, color: Colors.white54),
-                            onPressed: () => Navigator.of(ctx).pop(),
-                          ),
-                        ],
-                      ),
-                    ),
                     // 扩展包筛选
                     SizedBox(
                       height: 46,
@@ -250,26 +238,11 @@ class HeroSelectDialog {
                             ),
                           ),
                           const SizedBox(width: 10),
-                          ElevatedButton(
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.amber[800],
-                              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-                            ),
-                            onPressed: picked == null
-                                ? null
-                                : () {
-                                    Navigator.of(ctx).pop();
-                                    onSelect(picked!);
-                                  },
-                            child: const Text('确定出战',
-                                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                          ),
                         ],
                       ),
                     ),
                   ],
                 ),
-              ),
             );
           });
         },

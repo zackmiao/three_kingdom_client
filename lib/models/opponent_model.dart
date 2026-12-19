@@ -24,6 +24,10 @@ class OpponentModel {
   /// 濒死中（体力为 0 但尚未判定阵亡），客户端在卡面写「濒死」而不是「阵亡」。
   final bool dying;
 
+  /// 座位号（1 起，由服务端下发）：牌桌按「上家在右、下家在左」的顺时针顺序摆位，
+  /// 每个武将框旁还会标注「N 号位」。
+  final int seatNo;
+
   OpponentModel({
     required this.id,
     required this.name,
@@ -44,6 +48,7 @@ class OpponentModel {
     this.shield = 0,
     this.exileCount = 0,
     this.dying = false,
+    this.seatNo = 0,
   });
 
   static OpponentModel? parse(String token) {
@@ -70,6 +75,7 @@ class OpponentModel {
       shield: p.length > 16 ? (int.tryParse(p[16]) ?? 0) : 0,
       exileCount: p.length > 17 ? (int.tryParse(p[17]) ?? 0) : 0,
       dying: p.length > 18 && p[18].trim() == '1',
+      seatNo: p.length > 19 ? (int.tryParse(p[19]) ?? 0) : 0,
     );
   }
 

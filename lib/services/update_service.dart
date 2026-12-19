@@ -124,20 +124,28 @@ class UpdateCheckOutcome {
   final String? error;
   final bool notConfigured;
 
+  /// 失败时给用户的逃生舱：可直接点开 GitHub Releases 页面手动下载
+  final String? helpUrl;
+
   const UpdateCheckOutcome.success(this.result)
       : error = null,
-        notConfigured = false;
+        notConfigured = false,
+        helpUrl = null;
 
-  const UpdateCheckOutcome.failure(this.error)
+  const UpdateCheckOutcome.failure(this.error, {this.helpUrl})
       : result = null,
         notConfigured = false;
 
   const UpdateCheckOutcome.unconfigured(this.error)
       : result = null,
-        notConfigured = true;
+        notConfigured = true,
+        helpUrl = null;
 
   bool get ok => result != null;
   bool get failed => error != null;
+
+  /// 是否可以在提示里给出「打开 Releases 页面」按钮
+  bool get canOpenReleases => helpUrl != null && helpUrl!.isNotEmpty;
 
   /// 是否有新版本（含强制/推荐）
   bool get hasUpdate => result != null && result!.level != UpdateLevel.none;
@@ -189,15 +197,19 @@ class UpdateService {
       if (resp.statusCode != 200) {
         final detail = _githubErrorDetail(resp.statusCode, body);
         debugPrint('[更新] HTTP ${resp.statusCode}：$detail');
-        return UpdateCheckOutcome.failure('HTTP ${resp.statusCode}：$detail');
+        // 403 限流 / 404 无 Release / 其它错误：都给「打开 Releases 页面」的手动通道
+        return UpdateCheckOutcome.failure('HTTP ${resp.statusCode}：$detail',
+            helpUrl: AppConfig.releasesPage);
       }
       final json = jsonDecode(body);
       if (json is! Map<String, dynamic>) {
-        return const UpdateCheckOutcome.failure('响应不是 JSON 对象，可能被代理改写了内容');
+        return UpdateCheckOutcome.failure('响应不是 JSON 对象，可能被代理改写了内容',
+            helpUrl: AppConfig.releasesPage);
       }
       final release = ReleaseInfo.fromJson(json);
       if (release == null || release.tagName.trim().isEmpty) {
-        return const UpdateCheckOutcome.failure('响应中没有 tag_name，GitHub API 返回格式异常');
+        return UpdateCheckOutcome.failure('响应中没有 tag_name，GitHub API 返回格式异常',
+            helpUrl: AppConfig.releasesPage);
       }
       debugPrint('[更新] 远端 ${release.tagName}，本地 ${AppConfig.version}');
       return UpdateCheckOutcome.success(
@@ -205,16 +217,19 @@ class UpdateService {
       );
     } on TimeoutException {
       debugPrint('[更新] 请求超时（${_connectTimeout.inSeconds}s）：$uri');
-      return const UpdateCheckOutcome.failure('请求 GitHub API 超时，请检查网络或代理设置');
+      return UpdateCheckOutcome.failure('请求 GitHub API 超时，请检查网络或代理设置',
+          helpUrl: AppConfig.releasesPage);
     } on SocketException catch (e) {
       debugPrint('[更新] 网络错误：${e.message}');
-      return UpdateCheckOutcome.failure('网络不可达：${e.message}');
+      return UpdateCheckOutcome.failure('网络不可达：${e.message}',
+          helpUrl: AppConfig.releasesPage);
     } on FormatException catch (e) {
       debugPrint('[更新] 解析失败：${e.message}');
-      return UpdateCheckOutcome.failure('响应解析失败：${e.message}');
+      return UpdateCheckOutcome.failure('响应解析失败：${e.message}',
+          helpUrl: AppConfig.releasesPage);
     } catch (e) {
       debugPrint('[更新] 未知错误：$e');
-      return UpdateCheckOutcome.failure('$e');
+      return UpdateCheckOutcome.failure('$e', helpUrl: AppConfig.releasesPage);
     } finally {
       client.close(force: true);
     }
@@ -288,10 +303,39 @@ class UpdateService {
         await sink.flush();
         await sink.close();
       }
+      // 写盘后强制校验大小：GitHub / 代理偶尔返回被截断的响应体，
+      // 直接去跑损坏的安装包只会让用户以为「更新把游戏装坏了」。
+      final expected = release.assetSize;
+      if (expected > 0) {
+        final actual = target.lengthSync();
+        if (actual != expected) {
+          try {
+            if (target.existsSync()) target.deleteSync();
+          } catch (_) {
+            // 删除失败也不影响结论：下面照样抛异常，不会去执行坏包
+          }
+          throw StateError(
+              '安装包下载不完整：期望 $expected 字节，实际 $actual 字节。已删除损坏文件，请重试');
+        }
+      }
       return target;
     } finally {
       client.close(force: true);
     }
+  }
+
+  /// 用系统默认浏览器打开 Releases 页面（403 限流 / 无 .exe 附件时的兜底通道）。
+  /// 只用系统 `start` 命令，不引入 url_launcher 依赖。
+  Future<void> openReleasesPage([String? url]) async {
+    final target = (url == null || url.trim().isEmpty)
+        ? AppConfig.releasesPage
+        : url.trim();
+    debugPrint('[更新] 打开 Releases 页面：$target');
+    await Process.start(
+      'cmd',
+      ['/c', 'start', '', target],
+      mode: ProcessStartMode.detached,
+    );
   }
 
   /// 静默安装（/VERYSILENT /SUPPRESSMSGBOXES）并退出当前进程。

@@ -37,6 +37,17 @@ enum Command {
     // 房间玩法模式：IDENTITY / TEAM_2V2 / LANDLORD
     SET_MODE,
 
+    // 2v2 固定席位换位：请求移到空席位（`SWITCH_SEAT:<targetIndex>`）
+    SWITCH_SEAT,
+    // 2v2 换位：请求与某位玩家交换席位（`SWAP_REQUEST:<targetPlayerId>`）
+    SWAP_REQUEST,
+    // 2v2 换位：被请求方答复（`SWAP_REPLY:<requesterId>:1|0`）
+    SWAP_REPLY,
+    // 2v2 换位：服务端投递给被请求方的确认条（`请求者id|请求者名|我的座位|对方座位|秒数`）
+    SWAP_ASK,
+    // 2v2 换位：结果广播（`1|说明` 成功 / `0|说明` 失败）
+    SWAP_RESULT,
+
   /// 房间设置：房主自定义出牌/响应思考时间（秒）
   SET_ROOM_SETTING,
     // 抽将候选：`;` 分隔的武将序列化串（最多 3 名）
@@ -99,7 +110,11 @@ enum Command {
     // 五谷丰登共享选牌台：pickerId#pickerName#ASK|PICK|SKIP|END#items
     WU_GU_POOL,
     // 手气卡：`剩余次数|idx#typeKey#suitKey#point#id#name#NONE;...`，回 RESPOND_CARD "1"/"0"
-    ASK_LUCKY
+    ASK_LUCKY,
+
+  /// 技能指定目标的光效线：`技能名|来源ID|来源名|目标ID|目标名`
+  /// （【武圣】【协力】等不经过实体牌的技能，复用【杀】的贝塞尔光效）
+  SKILL_TARGET_LINE
 }
 
 extension CommandExtension on Command {

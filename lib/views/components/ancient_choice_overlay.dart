@@ -44,23 +44,20 @@ class AncientChoiceOverlay extends StatelessWidget {
       for (var i = 0; i < options.length; i += 2) {
         rows.add(Padding(
           padding: const EdgeInsets.only(bottom: 10),
-          // IntrinsicHeight 必须存在：Row 在纵向滚动容器里高度无界，
-          // 直接 CrossAxisAlignment.stretch 会把子项高度撑成 infinity，
-          // 触发「Cannot hit test a render box with no size」
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: _buildOption(i)),
-                const SizedBox(width: 12),
-                Expanded(
-                  // 占位必须给最小尺寸并屏蔽指针命中，避免 0×0 RenderBox 被 hitTest 断言
-                  child: i + 1 < options.length
-                      ? _buildOption(i + 1)
-                      : const IgnorePointer(child: SizedBox(width: 8, height: 8)),
-                ),
-              ],
-            ),
+          // 不再使用 IntrinsicHeight（每帧两遍测量）：选项自身带 minHeight，
+          // Row 用 start 对齐即可，高度差最多一两像素，换来的是一帧成型。
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: _buildOption(i)),
+              const SizedBox(width: 12),
+              Expanded(
+                // 占位必须给最小尺寸并屏蔽指针命中，避免 0×0 RenderBox 被 hitTest 断言
+                child: i + 1 < options.length
+                    ? _buildOption(i + 1)
+                    : const IgnorePointer(child: SizedBox(width: 8, height: 8)),
+              ),
+            ],
           ),
         ));
       }
@@ -277,57 +274,10 @@ class AncientChoiceOverlay extends StatelessWidget {
     );
   }
 
-  /// 以透明路由弹出（保留给非牌桌场景；牌桌内统一改用 [layer]）。
-  static Future<void> show(
-    BuildContext context, {
-    required String title,
-    required List<AncientChoiceOption> options,
-    required ValueChanged<String> onPick,
-    VoidCallback? onCancel,
-    String? hint,
-    bool twoColumn = false,
-  }) {
-    return showGeneralDialog<void>(
-      context: context,
-      barrierDismissible: onCancel != null,
-      barrierLabel: 'ancient-choice',
-      barrierColor: Colors.transparent,
-      transitionDuration: const Duration(milliseconds: 160),
-      pageBuilder: (ctx, _, __) => AncientChoiceOverlay(
-        title: title,
-        options: options,
-        onPick: (k) {
-          // 桌面端约束：绝不能在指针事件回调里同步销毁浮层（会命中
-          // mouse_tracker 的 !_debugDuringDeviceUpdate 断言），延到本帧结束再 pop
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            // 只关闭「当前这一层」路由：若已被点空白关掉，绝不 pop 上层页面
-            final route = ModalRoute.of(ctx);
-            if (ctx.mounted && route != null && route.isCurrent) {
-              Navigator.of(ctx).pop();
-            }
-            onPick(k);
-          });
-        },
-        onCancel: onCancel == null
-            ? null
-            : () {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  final route = ModalRoute.of(ctx);
-                  if (ctx.mounted && route != null && route.isCurrent) {
-                    Navigator.of(ctx).pop();
-                  }
-                  onCancel();
-                });
-              },
-        hint: hint,
-        twoColumn: twoColumn,
-      ),
-      transitionBuilder: (_, anim, __, child) => FadeTransition(
-        opacity: anim,
-        child: ScaleTransition(scale: Tween<double>(begin: 0.96, end: 1).animate(anim), child: child),
-      ),
-    );
-  }
+  // 说明：路由级入口 AncientChoiceOverlay.show() 已删除。
+  // 项目铁律 R4：局内禁止任何 showDialog / showGeneralDialog / Navigator 路由弹窗。
+  // 需要弹出本面板时，统一走 GlobalOverlays.instance.choose(...)（内部即以 [layer]
+  // 形态压入全局浮层栈，不触发牌桌重建）。
 }
 
 class _ChoiceVignette extends StatelessWidget {

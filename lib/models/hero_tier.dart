@@ -29,10 +29,15 @@ class HeroTiers {
   HeroTiers._();
 
   /// 手工登记（优先级最高）：自制武将、BOSS 武将都放这里
+  ///
+  /// 口径：全库图鉴强度一律「弱」及以下，不允许出现「中」及以上。
   static final Map<String, HeroTier> overrides = <String, HeroTier>{
-    // 例：
-    // '自制·吕布': HeroTier.boss,
-    // 'BOSS·董卓': HeroTier.boss,
+    // 神荀彧（始计篇-智包）：强度偏弱，图鉴按「弱」展示（技能不做改动）
+    '神荀彧': HeroTier.weak,
+    // 傅佥（一将成名）：图鉴按「弱」展示
+    '傅佥': HeroTier.weak,
+    // 界徐盛（界限突破）：图鉴按「弱」展示
+    '界徐盛': HeroTier.weak,
   };
 
   /// 扩展包 → 默认档位
@@ -47,8 +52,8 @@ class HeroTiers {
     for (final entry in _packTier.entries) {
       if (hero.pack.startsWith(entry.key)) return entry.value;
     }
-    // 未知扩展包（未来的自制/BOSS 包）默认按「中」处理，避免直接掉到废物
-    return HeroTier.medium;
+    // 未知扩展包（未来的自制/BOSS 包）也按「弱」处理：图鉴强度红线是不高于「弱」
+    return HeroTier.weak;
   }
 
   /// 图鉴优先展示的高档位在前

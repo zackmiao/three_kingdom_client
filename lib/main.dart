@@ -11,9 +11,11 @@ import 'network/socket_service.dart';
 import 'network/command.dart';
 import 'config/app_config.dart';
 import 'services/audio_service.dart';
+import 'services/feature_flags.dart';
 import 'services/file_dialog.dart';
 import 'services/user_service.dart';
 import 'views/lobby_screen.dart';
+import 'views/components/global_overlay.dart';
 import 'views/dialogs/settings_dialog.dart';
 
 Future<void> main() async {
@@ -26,6 +28,8 @@ Future<void> main() async {
   // 读取本地设置（音量 / 动画速度 / 缩放 / 记住的账号）
   // 必须先 await，否则登录页拿不到「上次登录的账号」去做自动登录
   await AppSettings.instance.load();
+  // 模块热插拔开关（config/feature_flags.json）：读不到就全部按开启处理
+  await FeatureFlags.instance.load();
   runApp(const ThreeKingdomApp());
 }
 
@@ -41,6 +45,8 @@ class ThreeKingdomApp extends StatelessWidget {
         scaffoldBackgroundColor: const Color(0xFF1E1E24),
       ),
       // 允许鼠标拖动滚动（火攻/五谷等横向牌阵在桌面端也划得动）
+      // 同时把全局浮层（SettingsDialog / 确认框 / 选择层）挂到 App 根节点，
+      // 这样大厅、房间、对局用的是同一套浮层，任何界面都能秒开设置。
       builder: (context, child) => ScrollConfiguration(
         behavior: ScrollConfiguration.of(context).copyWith(
           dragDevices: {
@@ -50,7 +56,12 @@ class ThreeKingdomApp extends StatelessWidget {
             PointerDeviceKind.stylus,
           },
         ),
-        child: child ?? const SizedBox.shrink(),
+        child: Stack(
+          children: [
+            child ?? const SizedBox.shrink(),
+            const GlobalOverlayLayer(),
+          ],
+        ),
       ),
       home: const LoginScreen(),
     );

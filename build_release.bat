@@ -23,12 +23,25 @@ if not exist "%SERVER_DIR%\pom.xml" (
 if not exist "%DIST%" mkdir "%DIST%"
 if not exist "%DIST%\server" mkdir "%DIST%\server"
 
-rem ---------- version from pubspec.yaml (version: 1.0.0+1) ----------
-set "APP_VERSION=1.0.0"
+rem ---------- version from pubspec.yaml (version: 1.3.2+1) ----------
+rem 回退值必须与 pubspec.yaml / app_config.dart / Main.java / setup.iss 保持同一版本
+set "APP_VERSION=1.3.2"
 for /f "tokens=2 delims=:" %%v in ('findstr /b /c:"version:" "pubspec.yaml"') do (
   for /f "tokens=1 delims=+ " %%a in ("%%v") do set "APP_VERSION=%%a"
 )
 echo [0/5] version: v!APP_VERSION!
+echo.
+
+rem ---------- feature flags (模块热插拔) ----------
+rem 发版不等人：feature_flags.json 里 enabled=false 的模块会在服务端注册表/客户端入口
+rem 被跳过，编译与打包照常进行。这里只把"关掉的模块"打出来，方便发版时确认带了哪些。
+set "FLAGS_FILE=%PARENT_DIR%\config\feature_flags.json"
+if exist "%FLAGS_FILE%" (
+  echo [0/5] feature flags: !FLAGS_FILE!
+  for /f "delims=" %%l in ('findstr /i /c:"false" "!FLAGS_FILE!"') do echo       [OFF] %%l
+) else (
+  echo [0/5] feature flags: none ^(all modules enabled^)
+)
 echo.
 
 rem ---------- locate mvn ----------

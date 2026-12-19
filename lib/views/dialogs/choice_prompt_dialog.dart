@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../components/ancient_choice_overlay.dart';
+import '../components/global_overlay.dart';
 
 /// 通用的“数值选项”面板：从服务端提示里解析 `0 = xxx，1 = yyy` 形式的选项，
 /// 用古风悬浮面板（[AncientChoiceOverlay]）呈现，替代原来的深蓝 AlertDialog。
@@ -30,18 +31,22 @@ class ChoicePromptDialog {
     final opts = options(prompt);
     if (opts.length < 2) return;
 
+    // 局内唯一浮层入口：不走 Navigator 路由，牌桌与手牌区保持 0 次 rebuild。
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!context.mounted) return;
-      AncientChoiceOverlay.show(
-        context,
-        title: titleOf(prompt),
-        hint: '选择后将立即结算，倒计时结束按放弃处理',
-        options: [
-          for (final e in opts)
-            AncientChoiceOption(key: e.key, label: _cleanLabel(e.value)),
-        ],
-        onPick: (v) => onPick(v),
-      );
+      GlobalOverlays.instance
+          .choose(
+            title: titleOf(prompt),
+            hint: '选择后将立即结算，倒计时结束按放弃处理',
+            options: <AncientChoiceOption>[
+              for (final e in opts)
+                AncientChoiceOption(key: e.key, label: _cleanLabel(e.value)),
+            ],
+            name: 'choice:${titleOf(prompt)}',
+          )
+          .then<void>((String? v) {
+        if (v == null) return;
+        onPick(v);
+      });
     });
   }
 

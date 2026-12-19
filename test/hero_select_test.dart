@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:three_kingdom_client/models/hero_model.dart';
+import 'package:three_kingdom_client/views/components/global_overlay.dart';
 import 'package:three_kingdom_client/views/dialogs/hero_select_dialog.dart';
 
 void main() {
@@ -47,21 +48,25 @@ void main() {
 
     HeroModel? picked;
     await tester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: Builder(
-          builder: (ctx) => Center(
-            child: ElevatedButton(
-              onPressed: () => HeroSelectDialog.show(
-                ctx,
-                heroes,
-                currentHero: '测试甲',
-                onSelect: (h) => picked = h,
+      home: Stack(children: [
+        Scaffold(
+          body: Builder(
+            builder: (ctx) => Center(
+              child: ElevatedButton(
+                onPressed: () => HeroSelectDialog.show(
+                  ctx,
+                  heroes,
+                  currentHero: '测试甲',
+                  onSelect: (h) => picked = h,
+                ),
+                child: const Text('打开选将'),
               ),
-              child: const Text('打开选将'),
             ),
           ),
         ),
-      ),
+        // 全局浮层唯一入口：选将面板现在挂在 OverlayShell 上（金边黑底卡片）
+        const GlobalOverlayLayer(),
+      ]),
     ));
 
     await tester.tap(find.text('打开选将'));

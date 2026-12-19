@@ -6,6 +6,7 @@ import '../network/socket_service.dart';
 import 'hero_book_screen.dart';
 import 'room_screen.dart';
 import '../services/user_service.dart';
+import '../services/feature_flags.dart';
 import '../services/audio_service.dart';
 import '../services/update_service.dart';
 import '../config/app_config.dart';
@@ -41,9 +42,12 @@ class _LobbyScreenState extends State<LobbyScreen> {
     _ModeInfo('TEST', '测试模式', '自定义对局，可自选任意武将', '1~8 人', Colors.lightGreenAccent),
   ];
 
-  /// 当前账号可见的模式列表（测试模式仅内测账号可见）
-  List<_ModeInfo> get _visibleModes =>
-      Account.instance.beta ? _modes : _modes.where((m) => m.key != 'TEST').toList();
+  /// 当前账号可见的模式列表（测试模式仅内测账号可见；
+  /// 另外受 config/feature_flags.json 的 `mode.<KEY>` 热开关控制，关掉即从大厅隐藏）
+  List<_ModeInfo> get _visibleModes => _modes
+      .where((m) => Account.instance.beta || m.key != 'TEST')
+      .where((m) => FeatureFlags.instance.isModeEnabled(m.key))
+      .toList();
 
   _ModeInfo get _curMode => _modes.firstWhere((m) => m.key == _mode, orElse: () => _modes.first);
 
@@ -161,6 +165,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
             context,
             '检查失败：${outcome.error}',
             color: const Color(0xFF8E0000),
+            helpUrl: outcome.helpUrl,
           );
         }
         return;

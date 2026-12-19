@@ -10,6 +10,7 @@ import '../../network/packet.dart';
 import '../../network/socket_service.dart';
 import '../../services/file_dialog.dart';
 import '../../services/user_service.dart';
+import '../components/global_overlay.dart';
 import 'settings_dialog.dart';
 
 /// 玩家个人信息：头像、账号、内测权限、上传头像、进入设置、退出登录。
@@ -31,10 +32,10 @@ class ProfileDialog extends StatefulWidget {
     required String playerName,
     VoidCallback? onSignOut,
   }) {
-    return showDialog<void>(
-      context: context,
+    return GlobalOverlays.instance.push<void>(
+      (_) => ProfileDialog(playerName: playerName, onSignOut: onSignOut),
       barrierDismissible: true,
-      builder: (_) => ProfileDialog(playerName: playerName, onSignOut: onSignOut),
+      name: 'profile',
     );
   }
 
@@ -130,45 +131,13 @@ class _ProfileDialogState extends State<ProfileDialog> {
         final loggedIn = acc.loggedIn;
         final name = loggedIn ? acc.name! : widget.playerName;
         final Uint8List? avatar = acc.avatar;
-        return Dialog(
-          backgroundColor: const Color(0xFF241C15),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: const BorderSide(color: Color(0x66FFD9A0)),
-          ),
-          child: SizedBox(
-            width: 480,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 12, 14),
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(colors: [
-                      Color(0xFF3A2C1E),
-                      Color(0xFF241C15),
-                    ]),
-                    borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.person, color: Color(0xFFFFD9A0), size: 20),
-                      const SizedBox(width: 8),
-                      const Text('个人信息',
-                          style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold)),
-                      const Spacer(),
-                      IconButton(
-                        icon: const Icon(Icons.close, size: 18),
-                        color: Colors.white54,
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-                    ],
-                  ),
-                ),
+        return OverlayShell(
+          title: '个人信息',
+          width: 540,
+          height: 440,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
                   child: Row(
@@ -273,7 +242,7 @@ class _ProfileDialogState extends State<ProfileDialog> {
                             // 退出登录后不再记住账号，下次启动回到登录页
                             await AppSettings.instance.clearLogin();
                             if (!context.mounted) return;
-                            Navigator.of(context).pop();
+                            GlobalOverlays.instance.pop<void>();
                             widget.onSignOut?.call();
                           },
                           icon: const Icon(Icons.logout, size: 16),
@@ -282,9 +251,14 @@ class _ProfileDialogState extends State<ProfileDialog> {
                     ],
                   ),
                 ),
-              ],
-            ),
+            ],
           ),
+          actions: [
+            OverlayButton(
+              label: '关闭',
+              onTap: () => GlobalOverlays.instance.pop<void>(),
+            ),
+          ],
         );
       },
     );

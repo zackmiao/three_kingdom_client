@@ -53,6 +53,24 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 add_subdirectory("runner")
 
 
+# === NuGet 构建环境固定（防未来插件踩坑）===
+# 当前依赖树里已经没有走 NuGet 的插件（音频改用系统 MCI，不再依赖 audioplayers/WIL）。
+# 但某些 Windows 插件会在 configure 阶段调用 nuget.exe 安装头文件包，
+# 而 NuGet 把锁文件放在 %TEMP%\NuGetScratch 并锁住 %APPDATA%\NuGet\NuGet.Config。
+# 一旦 %TEMP% 指向其它盘（例如 G:\flutter_temp）或该目录对当前账号不可写
+# （IDE 以管理员/其它用户运行、上次 nuget 崩溃留下死锁），就会报：
+#   Unable to obtain lock file access on '<TEMP>\NuGetScratch\lock'
+#   Failed to install nuget package ...
+# 这里在引入插件之前，把子进程的 TEMP/TMP 与 NUGET_PACKAGES 重定向到构建目录内部，
+# 使锁文件与包缓存永远落在当前用户可写的位置，与系统 TEMP 无关。
+set(TK_NUGET_SCRATCH "${CMAKE_BINARY_DIR}/nuget_scratch")
+set(TK_NUGET_PACKAGES "${CMAKE_BINARY_DIR}/nuget_packages")
+file(MAKE_DIRECTORY "${TK_NUGET_SCRATCH}")
+file(MAKE_DIRECTORY "${TK_NUGET_PACKAGES}")
+set(ENV{TEMP} "${TK_NUGET_SCRATCH}")
+set(ENV{TMP} "${TK_NUGET_SCRATCH}")
+set(ENV{NUGET_PACKAGES} "${TK_NUGET_PACKAGES}")
+
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
 include(flutter/generated_plugins.cmake)

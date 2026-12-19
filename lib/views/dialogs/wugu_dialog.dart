@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../components/card_face.dart';
+import '../components/global_overlay.dart';
 
 /// 【五谷丰登】选牌：用真实牌面（CardFace）铺成牌阵，而不是绘制的老版卡牌。
 /// 服务端 payload：`idx=描述|牌类型KEY|花色KEY|点数;...`
@@ -40,59 +41,32 @@ class WuGuDialog {
         }
       }
 
-      showDialog(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) {
-          final n = pool.length;
-          // 牌阵宽度随张数放大，最多一行 5 张
-          final perRow = n <= 5 ? n : 5;
-          final total = perRow + taken.length;
-          final width = (total * 108 + 80).clamp(380, 900).toDouble();
-
+      // 全局浮层（非路由 Dialog）：固定安全区尺寸 + 单一滚动区
+      GlobalOverlays.instance.push<void>(
+        (ctx) {
           void pick(String idx) {
-            Navigator.of(ctx).pop();
+            GlobalOverlays.instance.pop<void>();
             onPick(idx);
           }
 
-          return Dialog(
-            backgroundColor: Colors.transparent,
-            child: Container(
-              width: width.toDouble(),
-              padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0xFF241B10), Color(0xFF120C07)],
-                ),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0x99FFC94D), width: 1.6),
-                boxShadow: const [BoxShadow(color: Colors.black87, blurRadius: 24)],
-              ),
+          return OverlayShell(
+            title: '五谷丰登',
+            subtitle:
+                '还剩 ${pool.length} 张可选 · 已被选走 ${taken.length} 张（灰掉的不能再选）',
+            width: 800,
+            height: 620,
+            child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('【五谷丰登】请挑选一张牌',
-                      style: TextStyle(
-                          color: Color(0xFFFFC94D),
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 4),
-                  Text(
-                      '还剩 ${pool.length} 张可选 · 已被选走 ${taken.length} 张（灰掉的不能再选）',
-                      style: const TextStyle(
-                          color: Colors.white54, fontSize: 10.5)),
-                  if (taken.isNotEmpty) ...[
-                    const SizedBox(height: 3),
+                  if (taken.isNotEmpty)
                     Text(
                         '已被选走：${taken.map((t) => '${t.owner.isEmpty ? '他人' : t.owner}→${t.desc}').join('、')}',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,
                         style: const TextStyle(
-                            color: Color(0xFF9E8B5A), fontSize: 10)),
-                  ],
+                            color: kOverlayMuted, fontSize: 10.5)),
                   const SizedBox(height: 12),
                   Wrap(
                     spacing: 12,
@@ -141,6 +115,8 @@ class WuGuDialog {
             ),
           );
         },
+        barrierDismissible: false,
+        name: 'wugu',
       );
     });
   }

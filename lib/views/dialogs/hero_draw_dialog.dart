@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../models/hero_model.dart';
+import '../components/global_overlay.dart';
 import '../components/hero_portrait.dart';
 import '../hero_book_screen.dart';
 
@@ -40,10 +41,8 @@ class HeroDrawDialog extends StatefulWidget {
     String title = '抽取武将',
     bool dismissible = true,
   }) {
-    return showDialog<void>(
-      context: context,
-      barrierDismissible: dismissible,
-      builder: (_) => HeroDrawDialog(
+    return GlobalOverlays.instance.push<void>(
+      (_) => HeroDrawDialog(
         candidates: candidates,
         currentHero: currentHero,
         onPick: onPick,
@@ -52,6 +51,8 @@ class HeroDrawDialog extends StatefulWidget {
         title: title,
         dismissible: dismissible,
       ),
+      barrierDismissible: dismissible,
+      name: 'hero:draw',
     );
   }
 
@@ -63,32 +64,19 @@ class _HeroDrawDialogState extends State<HeroDrawDialog> {
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
-    return Dialog(
-      backgroundColor: const Color(0xFF1B1C24),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Container(
-        width: (size.width - 80).clamp(420.0, 900.0),
-        padding: const EdgeInsets.fromLTRB(22, 18, 22, 16),
-        child: ValueListenableBuilder<List<HeroModel>>(
+    return OverlayShell(
+      title: widget.title,
+      subtitle: '从候选将面中选择出战武将',
+      width: (size.width - 80).clamp(420.0, 900.0),
+      height: 520,
+      child: ValueListenableBuilder<List<HeroModel>>(
           valueListenable: widget.candidates,
           builder: (context, list, _) {
             return Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    const Icon(Icons.style, color: Colors.amberAccent, size: 22),
-                    const SizedBox(width: 8),
-                    Text(widget.title,
-                        style: const TextStyle(
-                            color: Colors.white, fontSize: 19, fontWeight: FontWeight.bold)),
-                    const SizedBox(width: 10),
-                    Text('从 ${list.length} 张候选将面中选择出战武将',
-                        style: const TextStyle(color: Colors.white38, fontSize: 12)),
-                  ],
-                ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 2),
                 if (list.isEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 40),
@@ -110,13 +98,13 @@ class _HeroDrawDialogState extends State<HeroDrawDialog> {
                           width: list.length > 3 ? 152.0 : 178.0,
                           onTap: () {
                             widget.onPick(list[i]);
-                            Navigator.of(context).pop();
+                            GlobalOverlays.instance.pop<void>();
                           },
                           onReroll: widget.onRerollHero == null
                               ? null
                               : () {
                                   widget.onRerollHero!(list[i]);
-                                  Navigator.of(context).pop();
+                                  GlobalOverlays.instance.pop<void>();
                                 },
                         ),
                     ],
@@ -138,7 +126,7 @@ class _HeroDrawDialogState extends State<HeroDrawDialog> {
                     const Spacer(),
                     if (widget.dismissible)
                       TextButton(
-                        onPressed: () => Navigator.of(context).pop(),
+                        onPressed: () => GlobalOverlays.instance.pop<void>(),
                         child: const Text('稍后再选', style: TextStyle(color: Colors.white54)),
                       ),
                   ],
@@ -147,7 +135,6 @@ class _HeroDrawDialogState extends State<HeroDrawDialog> {
             );
           },
         ),
-      ),
     );
   }
 }

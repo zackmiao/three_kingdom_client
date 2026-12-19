@@ -26,6 +26,10 @@ class ActionPromptBar extends StatelessWidget {
   /// 是否选中了【铁索连环】（选中后可以点「重铸」直接换牌，不必指定目标）
   final bool hasTieSuoSelected;
 
+  /// 当前是【无懈可击】并发询问：点手牌只进高亮选中态，
+  /// 必须再点本栏的【确定打出】才真正打出（防误触）。
+  final bool isWuxieAsk;
+
   /// 必须精确选中的张数（弃牌阶段「需弃 X 张」）：选多选少都不允许提交。
   final int? exactCount;
 
@@ -35,6 +39,18 @@ class ActionPromptBar extends StatelessWidget {
 
   /// 允许「一张都不选」就提交（例如【据守】弃 0~2 张）。
   final bool allowZeroSelection;
+
+  /// 濒死救援时「还需几张【桃】」（由服务端提示文案解析而来，0 表示当前不是求桃）。
+  final int dyingNeed;
+
+  /// 数量选择器范围：两者都不为 null 时，在【确定】左侧显示 [-][+][数字]。
+  final int? countMin;
+  final int? countMax;
+
+  /// 当前数值（由宿主状态维护，点击 +/- 通过 [onCountChanged] 回传）。
+  final int countValue;
+
+  final ValueChanged<int>? onCountChanged;
 
   final VoidCallback? onCancelSkill;
 
@@ -69,6 +85,7 @@ class ActionPromptBar extends StatelessWidget {
     required this.onPass,
     this.onRecastTieSuo = _noop,
     this.hasTieSuoSelected = false,
+    this.isWuxieAsk = false,
     this.secondsLeft = 0,
     this.totalSeconds = 25,
     this.isTargetOnly = false,
@@ -77,6 +94,11 @@ class ActionPromptBar extends StatelessWidget {
     this.exactCount,
     this.isSkillConvert = false,
     this.allowZeroSelection = false,
+    this.dyingNeed = 0,
+    this.countMin,
+    this.countMax,
+    this.countValue = 0,
+    this.onCountChanged,
     this.onCancelSkill,
   });
 
@@ -107,8 +129,10 @@ class ActionPromptBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // 除害 / 选目标 / 是否发动 模式下不需要勾选手牌
+    final bool countMode = countMin != null && countMax != null;
     final bool baseCanConfirm = isChuHaiMode ||
         allowZeroSelection ||
+        countMode ||
         selectedCount > 0 ||
         (isTargetOnly && hasTarget) ||
         isConfirmAsk;
@@ -151,18 +175,23 @@ class ActionPromptBar extends StatelessWidget {
                   const Color(0xFF4E342E), onToggleZhangBa),
             if (hasTieSuoSelected && !isResponding)
               _pill('重铸铁索', const Color(0xFF455A64), onRecastTieSuo),
+            // 【-】[数字]【+】数量调节器：仅当本次询问带 min/max 范围时出现在【确定】正左侧
+            if (countMode)
+              _countStepper(countMin!, countMax!, countValue, onCountChanged),
             _pill(
-              isConfirmAsk
-                  ? '发动'
-                  : (isChuHaiMode
-                      ? '确定发动'
-                      : (isTargetOnly
-                          ? (hasTarget ? '确定目标' : '请选目标')
-                          : (exactCount != null
-                              ? '确定 ($selectedCount/$exactCount)'
-                              : (selectedCount > 0
-                                  ? '确定 ($selectedCount)'
-                                  : '确定')))),
+              isWuxieAsk
+                  ? (selectedCount > 0 ? '确定打出' : '请选【无懈】')
+                  : (isConfirmAsk
+                      ? '发动'
+                      : (isChuHaiMode
+                          ? '确定发动'
+                          : (isTargetOnly
+                              ? (hasTarget ? '确定目标' : '请选目标')
+                              : (exactCount != null
+                                  ? '确定 ($selectedCount/$exactCount)'
+                                  : (selectedCount > 0
+                                      ? '确定 ($selectedCount)'
+                                      : '确定'))))),
               canConfirm ? const Color(0xFFB8860B) : const Color(0xFF37474F),
               canConfirm ? onConfirm : null,
               highlight: canConfirm,
@@ -172,7 +201,9 @@ class ActionPromptBar extends StatelessWidget {
             ),
             if (exactCount == null)
               _pill(
-                isConfirmAsk ? '放弃' : (isResponding ? 'PASS/放弃' : '结束出牌'),
+                isWuxieAsk
+                    ? '放弃'
+                    : (isConfirmAsk ? '取消' : (isResponding ? '跳过' : '结束出牌')),
                 const Color(0xFF37474F),
                 onPass,
               ),
@@ -243,6 +274,25 @@ class ActionPromptBar extends StatelessWidget {
                   ),
                 ],
               ),
+              if (dyingNeed > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('🩸',
+                          style: TextStyle(fontSize: 12, color: Color(0xFFFF8A65))),
+                      const SizedBox(width: 4),
+                      Text(
+                        '还需 $dyingNeed 张【桃】才能脱离濒死',
+                        style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFFFF8A65),
+                            fontWeight: FontWeight.w800),
+                      ),
+                    ],
+                  ),
+                ),
               if (isTargetOnly && !hasTarget)
                 const Padding(
                   padding: EdgeInsets.only(top: 3),
@@ -297,6 +347,78 @@ class ActionPromptBar extends StatelessWidget {
     );
   }
 
+  /// 紧凑型数量调节器：[ - ] [ 数字 ] [ + ]，暗金细边框，贴在【确定】左侧。
+  /// 到达上下限时对应按钮置灰；点击通过 [onChanged] 回传新值（由宿主状态保存）。
+  Widget _countStepper(int min, int max, int value, ValueChanged<int>? onChanged) {
+    final int v = value.clamp(min, max);
+    final bool canMinus = v > min;
+    final bool canPlus = v < max;
+
+    Widget btn(String glyph, bool enabled, VoidCallback onTap) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: enabled ? onTap : null,
+        child: Container(
+          width: 34,
+          height: 46,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: enabled
+                  ? const [Color(0xFF3A2C10), Color(0xFF1E170E)]
+                  : const [Color(0xFF2A2620), Color(0xFF191512)],
+            ),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: enabled ? const Color(0x99C9A227) : const Color(0x33795F1A),
+              width: 1.2,
+            ),
+          ),
+          child: Text(
+            glyph,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w900,
+              color: enabled ? const Color(0xFFF5E9C8) : Colors.white24,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        btn('−', canMinus, () => onChanged?.call(v - 1)),
+        Container(
+          width: 52,
+          height: 46,
+          alignment: Alignment.center,
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          decoration: BoxDecoration(
+            color: const Color(0xFF0C0905),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: const Color(0xFFC9A227), width: 1.2),
+          ),
+          child: Text(
+            '$v',
+            style: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w900,
+              color: Color(0xFFFFD54F),
+            ),
+          ),
+        ),
+        btn('+', canPlus, () => onChanged?.call(v + 1)),
+        const SizedBox(width: 2),
+        Text('$min~$max',
+            style: const TextStyle(fontSize: 10, color: Colors.white38)),
+      ],
+    );
+  }
+
   /// 立体古风操作键。[big] 时按移动版主按钮尺寸渲染（金橙渐变 / 灰铁禁用态）。
   Widget _pill(String label, Color base, VoidCallback? onTap,
       {bool highlight = false,
@@ -315,32 +437,34 @@ class ActionPromptBar extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      // 注意：Container 带 alignment 时会撑满可用宽度（Wrap 里会被拉成整行），
-      // 用 IntrinsicWidth 收回到「文字 + 内边距」的自然尺寸。
-      child: IntrinsicWidth(
-        child: Container(
-          constraints: BoxConstraints(minWidth: minWidth, minHeight: minHeight),
-          alignment: Alignment.center,
-          padding: EdgeInsets.symmetric(
-              horizontal: big ? 26 : 14, vertical: big ? 10 : 7),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: colors,
-            ),
-            borderRadius: BorderRadius.circular(big ? 10 : 8),
-            border: Border.all(
-              color: highlight
-                  ? const Color(0xFFFFE082)
-                  : (big ? const Color(0x88C9A227) : const Color(0x66C9A227)),
-              width: highlight ? 1.8 : 1.0,
-            ),
-            boxShadow: const [
-              BoxShadow(
-                  color: Color(0x55000000), blurRadius: 6, offset: Offset(0, 2)),
-            ],
+      // 注意：Container 直接带 alignment 时会撑满可用宽度（Wrap 里会被拉成整行）；
+      // 这里用 Center(widthFactor:1) 收回到「文字 + 内边距」的自然尺寸，
+      // 不再使用 IntrinsicWidth（每帧两遍测量，桌面端会拖慢整条提示栏）。
+      child: Container(
+        constraints: BoxConstraints(minWidth: minWidth, minHeight: minHeight),
+        padding: EdgeInsets.symmetric(
+            horizontal: big ? 26 : 14, vertical: big ? 10 : 7),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: colors,
           ),
+          borderRadius: BorderRadius.circular(big ? 10 : 8),
+          border: Border.all(
+            color: highlight
+                ? const Color(0xFFFFE082)
+                : (big ? const Color(0x88C9A227) : const Color(0x66C9A227)),
+            width: highlight ? 1.8 : 1.0,
+          ),
+          boxShadow: const [
+            BoxShadow(
+                color: Color(0x55000000), blurRadius: 6, offset: Offset(0, 2)),
+          ],
+        ),
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
           child: Text(
             label,
             style: TextStyle(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../components/card_face.dart';
+import '../components/global_overlay.dart';
 
 /// 判定牌展示：不再只是"翻出一张牌"，而是把这张牌花色点数导致的后果一起说清楚。
 /// 服务端 payload：玩家|锦囊名|判定牌描述|牌类型KEY|花色KEY|点数|判定含义
@@ -33,16 +34,15 @@ class JudgeResultDialog {
       final parts = rawData.split('|');
       if (parts.length < 3) return;
 
-      showDialog(
-        context: context,
-        builder: (ctx) {
+      // 全局浮层（非路由 Dialog）：无遮罩、固定尺寸、3.8s 自动关闭
+      GlobalOverlays.instance.push<void>(
+        (ctx) {
           Future.delayed(_dismissDelay, () {
-            if (context.mounted && Navigator.of(ctx).canPop()) {
-              Navigator.of(ctx).pop();
+            if (GlobalOverlays.instance.topName == 'judge') {
+              GlobalOverlays.instance.pop<void>();
             }
           });
-          return Dialog(
-            backgroundColor: Colors.transparent,
+          return Center(
             child: _JudgeBody(
               playerName: parts[0].trim(),
               trick: parts[1].trim(),
@@ -54,6 +54,8 @@ class JudgeResultDialog {
             ),
           );
         },
+        scrim: false,
+        name: 'judge',
       );
     });
   }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../models/player_mark.dart';
+import 'global_overlay.dart';
 
 /// 武将卡上的通用状态标记条（古风暗褐渐变 + 细金描边）。
 ///
@@ -59,61 +60,42 @@ class PlayerMarkBadge extends StatelessWidget {
 }
 
 /// 点击标记后的轻量悬浮详情卡：标题 / 效果说明 / 已记录角色名单。
+/// 走全局浮层（非路由 Dialog），打开/关闭不触发牌桌任何重建。
 Future<void> showMarkDetail(BuildContext context, PlayerMark mark) {
-  return showDialog<void>(
-    context: context,
-    barrierColor: Colors.black.withValues(alpha: 0.18),
-    barrierDismissible: true,
-    builder: (ctx) => Dialog(
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      child: Container(
-        width: 320,
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: <Color>[Color(0xF22B1F12), Color(0xF21C1409)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFFC9A227).withValues(alpha: 0.8), width: 1.2),
-          boxShadow: const [
-            BoxShadow(color: Color(0x99000000), blurRadius: 18, offset: Offset(0, 6)),
-          ],
-        ),
+  return GlobalOverlays.instance.push<void>(
+    (ctx) => OverlayShell(
+      title: mark.name,
+      subtitle: mark.count.isEmpty ? '标记详情' : mark.count,
+      width: 470,
+      height: 300,
+      child: SingleChildScrollView(
         child: Column(
-          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: [
-              const Icon(Icons.local_fire_department, size: 16, color: Color(0xFFFFD54F)),
-              const SizedBox(width: 6),
-              Text('【${mark.name}】',
-                  style: const TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.w900, color: Color(0xFFFFE9B8))),
-              const Spacer(),
-              if (mark.count.isNotEmpty)
-                Text(mark.count,
-                    style: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF9CCC65))),
-            ]),
-            const SizedBox(height: 8),
+          children: <Widget>[
             Text(
               mark.desc.isEmpty ? '暂无效果说明。' : mark.desc,
-              style: const TextStyle(fontSize: 12, height: 1.45, color: Color(0xFFE6D3B3)),
+              style: const TextStyle(
+                  fontSize: 12, height: 1.45, color: kOverlayText),
             ),
             const SizedBox(height: 10),
             Text(
-              mark.targets.isEmpty ? '已记录角色：暂无' : '已记录角色：${mark.targets.join('、')}',
-              style: const TextStyle(fontSize: 11.5, height: 1.4, color: Color(0xFFC8B48A)),
+              mark.targets.isEmpty
+                  ? '已记录角色：暂无'
+                  : '已记录角色：${mark.targets.join('、')}',
+              style: const TextStyle(
+                  fontSize: 11.5, height: 1.4, color: kOverlayMuted),
             ),
-            const SizedBox(height: 6),
-            const Text('点击空白处关闭',
-                style: TextStyle(fontSize: 10, color: Color(0x88C8B48A))),
           ],
         ),
       ),
+      actions: <Widget>[
+        OverlayButton(
+          label: '关闭',
+          onTap: () => GlobalOverlays.instance.pop<void>(),
+        ),
+      ],
     ),
+    barrierDismissible: true,
+    name: 'mark:detail',
   );
 }

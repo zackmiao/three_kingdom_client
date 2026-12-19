@@ -43,8 +43,10 @@ class CenterStageView extends StatefulWidget {
 
   const CenterStageView({super.key, required this.cards});
 
-  static const double cardW = 128;
-  static const double cardH = 180;
+  // 中央结算台牌面：由 128×180 下调 ~12.5% 到 112×156.8（仍严格 5:7），
+  // 让结算台与上方对手将面之间留出更舒展的呼吸感。
+  static const double cardW = 112;
+  static const double cardH = 112 * 7 / 5;
 
   @override
   State<CenterStageView> createState() => _CenterStageViewState();

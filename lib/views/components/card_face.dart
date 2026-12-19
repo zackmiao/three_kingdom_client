@@ -55,9 +55,10 @@ class CardFace extends StatelessWidget {
     this.showCorner = true,
   });
 
-  /// 手牌标准尺寸：130×182（宽高比 5:7，标准扑克牌比例）
-  static const double handW = 130;
-  static const double handH = 182;
+  /// 手牌标准尺寸：118×165（宽高比 5:7，标准扑克牌比例）。
+  /// 从 130×182 下调约 9%：给中央牌桌与上方操作栏腾出呼吸空间（手牌区不挤压牌桌）。
+  static const double handW = 110;
+  static const double handH = 154;
 
   /// 5:7 标准卡牌比例
   static const double cardAspect = 5 / 7;
@@ -71,10 +72,12 @@ class CardFace extends StatelessWidget {
     'SHA', 'FIRE_SHA', 'THUNDER_SHA', 'SHAN', 'TAO', 'JIU',
     'GUO_HE_CHAI_QIAO', 'SHUN_SHOU_QIAN_YANG', 'WU_ZHONG_SHENG_YOU', 'DUEL',
     'WU_XIE_KE_JI', 'NAN_MAN_RU_QIN', 'WAN_JIAN_QI_FA', 'TAO_YUAN_JIE_YI',
-    'WU_GU_FENG_DENG', 'HUO_GONG', 'TIE_SUO_LIAN_HUAN',
+    'WU_GU_FENG_DENG', 'HUO_GONG', 'TIE_SUO_LIAN_HUAN', 'QI_ZHENG_XIANG_SHENG',
     'LE_BU_SI_SHU', 'BING_LIANG_CUN_DUAN', 'SHAN_DIAN',
     'ZHU_GE_LIAN_NU', 'ZHANG_BA_SHE_MAO', 'QING_GANG_JIAN', 'GUAN_SHI_FU',
     'BA_GUA_ZHEN', 'REN_WANG_DUN', 'BAI_YIN_SHI_ZI', 'TENG_JIA',
+    'HAN_BING_JIAN', 'CI_XIONG_SHUANG_GU_JIAN', 'FANG_TIAN_HUA_JI',
+    'QI_LIN_GONG', 'GU_DING_DAO', 'ZHU_QUE_YU_SHAN',
     'DEFENSIVE_HORSE', 'OFFENSIVE_HORSE',
     'HORSE_CHITU', 'HORSE_DILU', 'HORSE_JUYING', 'HORSE_ZHUAHUANG',
     'HORSE_ZIXING', 'HORSE_DAYUAN',

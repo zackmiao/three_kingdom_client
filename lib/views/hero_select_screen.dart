@@ -46,6 +46,9 @@ class _HeroSelectScreenState extends State<HeroSelectScreen> {
   List<HeroModel> _heroes = const <HeroModel>[];
   int? _selected;
   final Set<int> _rerolledSlots = <int>{};
+  /// 已发出但还没收到新候选列表的换将槽位（null 表示没有进行中的换将）
+  int? _rerollPending;
+  Timer? _rerollTimer;
   bool _pickSent = false;
   bool _canPick = false;
 
@@ -57,6 +60,8 @@ class _HeroSelectScreenState extends State<HeroSelectScreen> {
   String _bidLeader = '';
   bool _bidPromptOpen = false;
   int? _myBid;
+  /// 叫分历史（按叫分顺序）：`1号位（玩家A）：1分`
+  final List<String> _bidOrder = [];
 
   @override
   void initState() {
@@ -70,6 +75,7 @@ class _HeroSelectScreenState extends State<HeroSelectScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _rerollTimer?.cancel();
     _subscription?.cancel();
     super.dispose();
   }
@@ -162,10 +168,27 @@ class _HeroSelectScreenState extends State<HeroSelectScreen> {
     }
     final heroes = HeroModel.parseAll(body);
     if (heroes.isEmpty) return;
+    final pending = _rerollPending;
+    final before = _heroes.map((h) => h.name).join(',');
+    final after = heroes.map((h) => h.name).join(',');
     setState(() {
       _heroes = heroes;
       if (_selected != null && _selected! >= heroes.length) _selected = null;
+      if (pending != null) {
+        // 只有候选真的变了才锁死该槽位；没变说明服务端没有可替换的武将，
+        // 把按钮放回去让玩家可以再点，而不是显示「已换」却什么都没变。
+        if (before != after) {
+          _rerolledSlots.add(pending);
+        }
+        _rerollPending = null;
+      }
     });
+    if (before == after && pending != null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('本局可选武将已经抽完，无法再换将了'),
+        duration: Duration(seconds: 2),
+      ));
+    }
   }
 
   /// `玩家id|玩家名|武将名|阵营key`
@@ -186,7 +209,8 @@ class _HeroSelectScreenState extends State<HeroSelectScreen> {
     });
   }
 
-  /// `座位号|玩家id|玩家名|叫分|当前最高叫分|最高叫分者名`
+  /// `座位号|玩家id|玩家名|叫分|当前最高叫分|最高叫分者名|历史`
+  /// 历史项格式 `座位号|玩家名|叫分`，用 `;` 分隔（老服务端没有第 7 段时退化为逐条累积）。
   void _handleBidState(String data) {
     final p = data.split('|');
     if (p.length < 6) return;
@@ -198,12 +222,32 @@ class _HeroSelectScreenState extends State<HeroSelectScreen> {
       _bids[id] = bid;
       _bidHighest = highest;
       _bidLeader = p[5].trim() == '-' ? '' : p[5].trim();
+      if (p.length >= 7 && p[6].trim().isNotEmpty) {
+        // 服务端给出完整历史：直接覆盖，保证顺序与座次一致
+        _bidOrder
+          ..clear()
+          ..addAll(p[6].trim().split(';').map(_formatBidHistory).whereType<String>());
+      } else {
+        final seatNo = int.tryParse(p[0].trim()) ?? 0;
+        _bidOrder.add(_bidLine(seatNo, p[2].trim(), bid));
+      }
       if (id == widget.playerId) {
         _myBid = bid;
         _bidPromptOpen = false;
       }
     });
   }
+
+  String? _formatBidHistory(String token) {
+    final t = token.split('|');
+    if (t.length < 3) return null;
+    final seatNo = int.tryParse(t[0].trim()) ?? 0;
+    final bid = int.tryParse(t[2].trim()) ?? 0;
+    return _bidLine(seatNo, t[1].trim(), bid);
+  }
+
+  String _bidLine(int seatNo, String name, int bid) =>
+      '$seatNo号位（$name）：${bid == 0 ? '不叫' : '$bid 分'}';
 
   /// `玩家id|玩家名|叫分`
   void _handleLandlordChosen(String data) {
@@ -238,9 +282,21 @@ class _HeroSelectScreenState extends State<HeroSelectScreen> {
   }
 
   void _rerollSlot(int index) {
-    if (_rerolledSlots.contains(index)) return;
-    setState(() => _rerolledSlots.add(index));
-    _send('REROLL:$index');
+    if (_rerolledSlots.contains(index) || _rerollPending != null) return;
+    // 换将走独立指令：不占用 RESPOND_CARD 应答队列，避免回包被服务端
+    // 「清空过期应答」吃掉导致点了没反应。
+    setState(() => _rerollPending = index);
+    _socket.sendPacket(Packet(
+      command: Command.REROLL_HERO,
+      senderId: widget.playerId,
+      data: '$index',
+    ));
+    // 兜底：服务端没有回新候选（例如选将已结束）时别把按钮永久锁在「换将中…」
+    _rerollTimer?.cancel();
+    _rerollTimer = Timer(const Duration(seconds: 5), () {
+      if (!mounted) return;
+      if (_rerollPending == index) setState(() => _rerollPending = null);
+    });
   }
 
   void _bid(int score) {
@@ -486,10 +542,13 @@ class _HeroSelectScreenState extends State<HeroSelectScreen> {
                               _pickSent = false;
                             })
                         : null,
-                    onReroll: _canPick && !_rerolledSlots.contains(i)
+                    onReroll: _canPick &&
+                            !_rerolledSlots.contains(i) &&
+                            _rerollPending == null
                         ? () => _rerollSlot(i)
                         : null,
                     rerolled: _rerolledSlots.contains(i),
+                    pending: _rerollPending == i,
                   ),
                 ),
             ],
@@ -549,6 +608,28 @@ class _HeroSelectScreenState extends State<HeroSelectScreen> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        // 排在自己前面（以及已经叫过）的玩家的叫分结果，按叫分顺序逐条列出
+        if (_bidOrder.isNotEmpty) ...[
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final line in _bidOrder)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0x33FFC94D),
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: const Color(0x55FFC94D)),
+                  ),
+                  child: Text(line,
+                      style: const TextStyle(color: Color(0xFFE8D9B0), fontSize: 12)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+        ],
         Text('当前最高叫分：$_bidHighest 分${_bidLeader.isEmpty ? '（尚无人叫分）' : '（$_bidLeader）'}',
             style: const TextStyle(color: Color(0xFFFFE082), fontSize: 13)),
         const SizedBox(height: 8),
@@ -584,6 +665,8 @@ class HeroPickCard extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onReroll;
   final bool rerolled;
+  /// 换将请求已发出、正在等待服务端下发新候选
+  final bool pending;
 
   const HeroPickCard({
     super.key,
@@ -594,6 +677,7 @@ class HeroPickCard extends StatelessWidget {
     required this.onTap,
     required this.onReroll,
     required this.rerolled,
+    this.pending = false,
   });
 
   @override
@@ -637,12 +721,16 @@ class HeroPickCard extends StatelessWidget {
                       children: [
                         Row(
                           children: [
-                            Text(hero.name,
-                                style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w900)),
-                            const Spacer(),
+                            Expanded(
+                              child: Text(hero.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w900)),
+                            ),
+                            const SizedBox(width: 6),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                               decoration: BoxDecoration(
@@ -683,20 +771,33 @@ class HeroPickCard extends StatelessWidget {
           height: 30,
           child: ElevatedButton.icon(
             onPressed: onReroll,
-            icon: Icon(rerolled ? Icons.lock_outline : Icons.swap_horiz, size: 15),
+            icon: Icon(
+              pending
+                  ? Icons.hourglass_bottom
+                  : (rerolled ? Icons.lock_outline : Icons.swap_horiz),
+              size: 15,
+            ),
             style: ElevatedButton.styleFrom(
-              backgroundColor: rerolled ? const Color(0xFF2A2A2A) : const Color(0xFF402C10),
-              foregroundColor: rerolled ? Colors.white38 : const Color(0xFFFFD54F),
+              backgroundColor:
+                  (rerolled || pending) ? const Color(0xFF2A2A2A) : const Color(0xFF402C10),
+              foregroundColor:
+                  (rerolled || pending) ? Colors.white38 : const Color(0xFFFFD54F),
               disabledBackgroundColor: const Color(0xFF232323),
               disabledForegroundColor: Colors.white24,
               padding: const EdgeInsets.symmetric(horizontal: 12),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(9),
                 side: BorderSide(
-                    color: rerolled ? Colors.white12 : const Color(0xFFC9A227), width: 1.1),
+                    color: (rerolled || pending)
+                        ? Colors.white12
+                        : const Color(0xFFC9A227),
+                    width: 1.1),
               ),
             ),
-            label: Text(rerolled ? '已换' : '换将',
+            label: Text(
+                pending
+                    ? '换将中…'
+                    : (rerolled ? '已换' : '换将'),
                 style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
           ),
         ),
