@@ -183,8 +183,8 @@ extension _GameRoomStateExt on _GameRoomScreenState {
       if (who != null) {
         _spawnSeatFloat(who, '已抵消', const Color(0xFF80DEEA));
       }
-      Timer(const Duration(milliseconds: 1400), () {
-        if (mounted) _refresh(() => _dodgedStamp = false);
+      _later(const Duration(milliseconds: 1400), () {
+        _refresh(() => _dodgedStamp = false);
       });
     }
     // 义绝：触发时给被保护的角色套一圈金色护体脉冲并飘「义绝·免伤」，同时刷新谋关羽的义绝记录
@@ -365,8 +365,8 @@ extension _GameRoomStateExt on _GameRoomScreenState {
           _shownCards.removeAt(0);
         }
       });
-      Timer(const Duration(milliseconds: 2400), () {
-        if (mounted) _refresh(() => _shownCards.remove(recastCard));
+      _later(const Duration(milliseconds: 2400), () {
+        _refresh(() => _shownCards.remove(recastCard));
       });
     }
 
@@ -442,8 +442,8 @@ extension _GameRoomStateExt on _GameRoomScreenState {
           }
         });
         // 展示 3.4 秒后移出结算区
-        Timer(const Duration(milliseconds: 3400), () {
-          if (mounted) _refresh(() => _shownCards.remove(playedCard));
+        _later(const Duration(milliseconds: 3400), () {
+          _refresh(() => _shownCards.remove(playedCard));
         });
 
         _cardDisplayTimer = Timer(const Duration(milliseconds: 3200), () {
@@ -508,6 +508,31 @@ extension _GameRoomStateExt on _GameRoomScreenState {
     return best;
   }
 
+  /// 记录一个席位的技能名基线，并把「开局之后新出现」的白名单技能记为衍生技铭牌
+  /// （如曹髦【潜龙】动态获得的 清正 / 酒诗 / 放逐 / 决进 —— 只显示技能名）。
+  ///
+  /// 基线只在该席位第一次同步技能表时建立，所以 曹植 的初始【酒诗】、曹丕 的初始【放逐】
+  /// 不会被误当成「后获得」；只有中途新增的技能才会出现在身份徽章正下方。
+  void _noteGainedSkills(String seatId, List<SkillModel> list) {
+    if (seatId.isEmpty) return;
+    final Set<String> names = <String>{
+      for (final s in list)
+        if (s.name.trim().isNotEmpty) s.name.trim(),
+    };
+    final Set<String>? base = _skillBaseline[seatId];
+    if (base == null) {
+      _skillBaseline[seatId] = names;
+      return;
+    }
+    for (final String n in names) {
+      if (base.contains(n)) continue;
+      if (!TableSeatCard.gainedSkillNames.contains(n)) continue;
+      final List<String> tags =
+          _gainedSkillTags.putIfAbsent(seatId, () => <String>[]);
+      if (!tags.contains(n)) tags.add(n);
+    }
+  }
+
   /// 让「摸牌 / 弃牌 / 装备」这些播报也飞牌（不只自己，所有人都有）
   void _parseState(String raw) {
     final prevHandCount = _handCards.length;
@@ -518,6 +543,8 @@ extension _GameRoomStateExt on _GameRoomScreenState {
     final prevArmor = _armor;
     final prevDefHorse = _defHorse;
     final prevOffHorse = _offHorse;
+    // 全局光环每次同步都以服务端为准重新下发（没有 AURAS 段即视为已清空）
+    _auras = <GlobalAura>[];
     final parts = raw.split('|');
     for (String part in parts) {
       if (part.startsWith('武将:')) _heroName = part.substring(3);
@@ -527,6 +554,9 @@ extension _GameRoomStateExt on _GameRoomScreenState {
         _maxHp = int.tryParse(hpParts.length > 1 ? hpParts[1] : "4") ?? 4;
       }
       if (part.startsWith('DECK:')) _deckInfo = part.substring(5);
+      if (part.startsWith('AURAS:')) {
+        _auras = GlobalAura.parseList(part.substring(6));
+      }
       if (part.startsWith('SKILLS:')) {
         final skStr = part.substring(7);
         _skills = skStr.isEmpty
@@ -538,14 +568,29 @@ extension _GameRoomStateExt on _GameRoomScreenState {
                   final hasCounter = sp.length > 5;
                   String rarityKey = '';
                   String descText = '';
+                  int sealedRounds = 0;
+                  int immuneCooldown = 0;
                   if (hasCounter) {
-                    final tail = sp.sublist(5);
-                    if (tail.isNotEmpty && SkillRarity.isKey(tail.last)) {
-                      rarityKey = tail.last;
-                      descText = tail.sublist(0, tail.length - 1).join('#');
-                    } else {
-                      descText = tail.join('#');
+                    final tail = List<String>.from(sp.sublist(5));
+                    // 末尾可选封印态位（【封印系统】）：SEALED:INF / SEALED:N / IMMUNE:N
+                    if (tail.isNotEmpty &&
+                        (tail.last.startsWith('SEALED:') ||
+                            tail.last.startsWith('IMMUNE:'))) {
+                      final token = tail.removeLast();
+                      final value = token.contains(':')
+                          ? token.substring(token.indexOf(':') + 1).toUpperCase()
+                          : '';
+                      if (token.startsWith('SEALED:')) {
+                        sealedRounds =
+                            value == 'INF' ? -1 : (int.tryParse(value) ?? 0);
+                      } else {
+                        immuneCooldown = int.tryParse(value) ?? 0;
+                      }
                     }
+                    if (tail.isNotEmpty && SkillRarity.isKey(tail.last)) {
+                      rarityKey = tail.removeLast();
+                    }
+                    descText = tail.join('#');
                   } else {
                     descText = sp.length > 3 ? sp.sublist(3).join('#') : '';
                   }
@@ -556,6 +601,8 @@ extension _GameRoomStateExt on _GameRoomScreenState {
                       remain: hasCounter ? (int.tryParse(sp[3]) ?? 0) : 0,
                       cap: hasCounter ? (int.tryParse(sp[4]) ?? 0) : 0,
                       rarity: SkillRarity.parse(rarityKey),
+                      sealedRounds: sealedRounds,
+                      immuneCooldown: immuneCooldown,
                       desc: descText);
                 }
                 final sp = sk.split(':');
@@ -564,6 +611,7 @@ extension _GameRoomStateExt on _GameRoomScreenState {
                     type: sp.length > 1 ? sp[1] : 'PASSIVE',
                     desc: sp.length > 2 ? sp[2] : '');
               }).toList();
+        _noteGainedSkills(widget.playerId, _skills);
       }
       if (part.startsWith('EQUIP:')) {
         final eqStr = part.substring(6);
@@ -632,6 +680,9 @@ extension _GameRoomStateExt on _GameRoomScreenState {
         if (AppSettings.instance.autoSortHand) {
           _handCards.sort((a, b) => b.pointValue.compareTo(a.pointValue));
         }
+        // 本地顺序锚定：保留玩家手动排好的旧牌相对位置，新摸到的牌追加到右侧，
+        // 已打出的牌自动移除（绝不直接按服务端顺序覆盖）。
+        _reconcileLocalOrder(_handCards, _localCardOrder);
       }
       if (part.startsWith('STAR:')) {
         final starContent = part.substring(5).trim();
@@ -645,6 +696,8 @@ extension _GameRoomStateExt on _GameRoomScreenState {
         // 选中的星牌若已不在「星」里，清掉过期选中，避免确定键发空指令
         final Set<int> aliveIdx = _starCards.map((c) => c.index).toSet();
         _selectedStarIndices.removeWhere((i) => !aliveIdx.contains(i));
+        // 星牌同样走本地顺序锚定（右侧滑入的新星牌追加到末尾）。
+        _reconcileLocalOrder(_starCards, _localStarOrder);
         // 「星」全部用完 / 被移走后，扩展栏自动收回
         if (_starCards.isEmpty) _starExpanded = false;
       }
@@ -684,6 +737,8 @@ extension _GameRoomStateExt on _GameRoomScreenState {
                   }).toList();
           }
         }
+        // 对手侧动态获得的衍生技（如潜龙给的清正/酒诗/放逐/决进）也要亮铭牌
+        _oppSkills.forEach(_noteGainedSkills);
       }
       if (part.startsWith('ALIVE:')) _aliveCount = int.tryParse(part.substring(6)) ?? 1;
       if (part.startsWith('ROUND:')) _roundNo = int.tryParse(part.substring(6)) ?? 1;
@@ -734,6 +789,15 @@ extension _GameRoomStateExt on _GameRoomScreenState {
           }
         }
       }
+    }
+    // 兼容：服务端若把全局光环以公开标记（MARKS 里的「向死存魏」）下发，同样在顶部亮徽章
+    for (final m in _myMarks) {
+      if (!GlobalAura.defaultDescs.containsKey(m.name)) continue;
+      if (_auras.any((a) => a.name == m.name)) continue;
+      _auras = <GlobalAura>[
+        ..._auras,
+        GlobalAura(name: m.name, desc: m.desc),
+      ];
     }
     _isDead = _hp <= 0;
     _isMyTurn = _turnPlayerId == widget.playerId;

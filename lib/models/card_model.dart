@@ -10,6 +10,8 @@ class CardModel {
   final bool liangYi;
   /// 潜龙牌（司马昭【怠攻】阳态）：每层让伤害/回复 +1。
   final int qianLongLevel;
+  /// 司马师【景略】的「死士」牌：该角色使用此牌无效；被弃置 / 回合结束时会被司马师收走。
+  final bool deadSoldier;
 
   CardModel({
     required this.index,
@@ -21,9 +23,10 @@ class CardModel {
     this.asTransformed = "NONE",
     this.liangYi = false,
     this.qianLongLevel = 0,
+    this.deadSoldier = false,
   });
 
-  /// 解析服务端数据: 序号#类型#花色#点数字符#ID#中文名#转化名[#两仪#潜龙层数]
+  /// 解析服务端数据: 序号#类型#花色#点数字符#ID#中文名#转化名[#两仪#潜龙层数][#死士]
   static CardModel? parse(String raw) {
     if (raw.trim().isEmpty) return null;
     final parts = raw.split('#');
@@ -38,6 +41,7 @@ class CardModel {
     String transformed = parts.length > 6 ? parts[6] : "NONE";
     final liangYi = parts.length > 7 && parts[7].trim() == "1";
     final qianLong = parts.length > 8 ? (int.tryParse(parts[8]) ?? 0) : 0;
+    final deadSoldier = parts.length > 9 && parts[9].trim() == "1";
 
     return CardModel(
       index: idx,
@@ -49,6 +53,7 @@ class CardModel {
       asTransformed: transformed,
       liangYi: liangYi,
       qianLongLevel: qianLong,
+      deadSoldier: deadSoldier,
     );
   }
 

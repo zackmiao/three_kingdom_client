@@ -45,6 +45,38 @@ class SkillRarityTable {
       '观星': SkillRarity.rare,
       '空城': SkillRarity.common,
     },
+    '神郭嘉': {
+      '慧识': SkillRarity.rare,
+      '辉逝': SkillRarity.rare,
+      '天翊': SkillRarity.rare,
+      '佐幸': SkillRarity.rare,
+    },
+    '公孙康': {
+      '据辽': SkillRarity.common,
+      '讨灭': SkillRarity.rare,
+    },
+    '曹髦': {
+      '潜龙': SkillRarity.common,
+      '卫统': SkillRarity.rare,
+      '清正': SkillRarity.rare,
+      '酒诗': SkillRarity.rare,
+      '放逐': SkillRarity.rare,
+      '决进': SkillRarity.rare,
+    },
+    '裴秀': {
+      '行图': SkillRarity.common,
+      '爵制': SkillRarity.rare,
+    },
+    '神鲁肃': {
+      '榻谟': SkillRarity.rare,
+      '定州': SkillRarity.rare,
+      '智盟': SkillRarity.rare,
+    },
+    '司马师': {
+      '景略': SkillRarity.rare,
+      '败移': SkillRarity.rare,
+      '擅立': SkillRarity.rare,
+    },
     '司马昭': {
       '镇主': SkillRarity.rare,
       '昭然': SkillRarity.common,

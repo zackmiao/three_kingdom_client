@@ -12,6 +12,10 @@ class SkillModel {
   final int cap;
   /// 技能品阶（7 阶），决定按钮描边/微光/角标。
   final SkillRarity rarity;
+  /// 【封印系统】剩余封印回合数：0 = 未被封印；-1 = 无限时长；>0 = 剩余回合。
+  final int sealedRounds;
+  /// 【封印系统】破封免疫冷却回合数（>0 时该技能暂时不可再被封印）。
+  final int immuneCooldown;
 
   SkillModel({
     required this.name,
@@ -21,7 +25,24 @@ class SkillModel {
     this.remain = 0,
     this.cap = 0,
     this.rarity = SkillRarity.common,
+    this.sealedRounds = 0,
+    this.immuneCooldown = 0,
   });
+
+  /// 是否处于封印态（无限 -1 或剩余 > 0）。
+  bool get isSealed => sealedRounds != 0;
+
+  /// 是否处于破封免疫期（未封印且冷却 > 0）。
+  bool get isSealImmune => !isSealed && immuneCooldown > 0;
+
+  /// 封印 / 免疫的展示文案；都没有返回 null。
+  String? get sealText {
+    if (isSealed) {
+      return '已封印（${sealedRounds < 0 ? '无限' : '剩 $sealedRounds 回合'}）';
+    }
+    if (immuneCooldown > 0) return '免疫封印（剩 $immuneCooldown 回合）';
+    return null;
+  }
 
   bool get isActive => type == 'ACTIVE';
 

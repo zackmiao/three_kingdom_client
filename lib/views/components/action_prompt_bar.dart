@@ -33,6 +33,9 @@ class ActionPromptBar extends StatelessWidget {
   /// 必须精确选中的张数（弃牌阶段「需弃 X 张」）：选多选少都不允许提交。
   final int? exactCount;
 
+  /// 多选场景的「至少选 N 张」下限（如【爵制】至少 2 张）：不足时【确定】保持置灰。
+  final int? minCount;
+
   /// 技能转化模式（如【武圣】）：底部栏提供【取消转化】并把引导文案放在这里，
   /// 中央转化浮层只保留标题与牌名选项，避免上下两套提示重影。
   final bool isSkillConvert;
@@ -92,6 +95,7 @@ class ActionPromptBar extends StatelessWidget {
     this.hasTarget = false,
     this.isConfirmAsk = false,
     this.exactCount,
+    this.minCount,
     this.isSkillConvert = false,
     this.allowZeroSelection = false,
     this.dyingNeed = 0,
@@ -137,7 +141,8 @@ class ActionPromptBar extends StatelessWidget {
         (isTargetOnly && hasTarget) ||
         isConfirmAsk;
     // 弃牌阶段等「需精确 N 张」的场景：选多选少都不允许提交
-    final bool countOk = exactCount == null || selectedCount == exactCount;
+    final bool countOk = (exactCount == null || selectedCount == exactCount) &&
+        (minCount == null || selectedCount >= minCount!);
     final bool canConfirm = baseCanConfirm && countOk;
     // 红色倒计时进度条（响应 / 出牌都需要一眼看出剩余时间）
     final double barRatio =

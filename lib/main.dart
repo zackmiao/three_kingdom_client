@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'network/packet.dart';
 import 'network/socket_service.dart';
@@ -20,6 +20,13 @@ import 'views/dialogs/settings_dialog.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // 手机端：锁定横屏（U 型席位在竖屏下会被压扁）+ 沉浸式全屏（隐藏状态栏与手势条）。
+  // 桌面端（Windows）这两条是空操作，不影响现有桌面布局。
+  await SystemChrome.setPreferredOrientations(<DeviceOrientation>[
+    DeviceOrientation.landscapeLeft,
+    DeviceOrientation.landscapeRight,
+  ]);
+  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   // 正式版运行日志：启动横幅（玩家反馈问题时可直接附上控制台输出）
   stdout.writeln('[启动] ${AppConfig.appName} ${AppConfig.displayVersion} '
       '(build ${AppConfig.buildNumber})');
@@ -302,13 +309,18 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final avatar = Account.instance.avatar;
+    // 手机横屏宽 800dp 左右、竖屏/窄窗更小：登录卡片宽度跟着屏幕收缩，
+    // 桌面端仍锁定 400。
+    final double screenW = MediaQuery.sizeOf(context).width;
+    final double cardW = screenW > 432 ? 400 : (screenW - 32).clamp(240.0, 400.0);
     return Scaffold(
-      body: Stack(
+      body: SafeArea(
+        child: Stack(
         children: [
           Center(
             child: SingleChildScrollView(
               child: Container(
-                width: 400,
+                width: cardW,
                 padding: const EdgeInsets.all(24),
                 decoration: BoxDecoration(
                   color: const Color(0xFF2B2C34),
@@ -379,9 +391,12 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 16),
                     TextField(
                       controller: _ipController,
+                      keyboardType: TextInputType.url,
+                      autocorrect: false,
+                      enableSuggestions: false,
                       style: const TextStyle(color: Colors.white),
                       decoration: const InputDecoration(
-                          labelText: '服务器 IP 地址 (本机请填 127.0.0.1)',
+                          labelText: '服务器 IP（局域网如 192.168.x.x，本机 127.0.0.1）',
                           border: OutlineInputBorder()),
                     ),
                     const SizedBox(height: 12),
@@ -500,6 +515,7 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

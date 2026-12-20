@@ -24,10 +24,24 @@ class PlayerMarkBadge extends StatelessWidget {
   static const Color _edge = Color(0xFFC9A227);
   static const List<Color> _fill = <Color>[Color(0xE65A3B1B), Color(0xE63A2410)];
 
+  /// 进度型数量（如 `20/99`）的正则：解析出「当前值 / 上限」。
+  static final RegExp _progressRe = RegExp(r'^\s*(\d+)\s*/\s*(\d+)\s*$');
+
+  /// 数量是否为「当前值/上限」型进度（高数值也能完整展示，如 `道心 20/99`）。
+  static (int, int)? parseProgress(String count) {
+    final m = _progressRe.firstMatch(count);
+    if (m == null) return null;
+    final a = int.tryParse(m.group(1)!);
+    final b = int.tryParse(m.group(2)!);
+    if (a == null || b == null || b <= 0) return null;
+    return (a, b);
+  }
+
   @override
   Widget build(BuildContext context) {
     final double k = scale;
-    final badge = Container(
+    final progress = parseProgress(mark.count);
+    final Widget badge = Container(
       padding: EdgeInsets.symmetric(horizontal: 4 * k, vertical: 1.6 * k),
       decoration: BoxDecoration(
         gradient: const LinearGradient(colors: _fill, begin: Alignment.topLeft, end: Alignment.bottomRight),
@@ -37,17 +51,54 @@ class PlayerMarkBadge extends StatelessWidget {
           BoxShadow(color: Colors.black.withValues(alpha: 0.45), blurRadius: 3 * k, offset: Offset(0, 1 * k)),
         ],
       ),
-      child: Text(
-        mark.label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: 7.6 * k,
-          height: 1.05,
-          color: const Color(0xFFFFE9B8),
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.2,
-        ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            mark.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 7.6 * k,
+              height: 1.05,
+              color: const Color(0xFFFFE9B8),
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.2,
+            ),
+          ),
+          // 进度条：`20/99` 这类高数值进度在徽章下方画一条细金线，读数仍完整显示在上方。
+          if (progress != null)
+            Padding(
+              padding: EdgeInsets.only(top: 1.4 * k),
+              child: SizedBox(
+                width: 46 * k,
+                height: 2.6 * k,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(1.4 * k),
+                  child: Stack(
+                    children: <Widget>[
+                      const Positioned.fill(
+                        child: ColoredBox(color: Color(0x55FFFFFF)),
+                      ),
+                      FractionallySizedBox(
+                        alignment: Alignment.centerLeft,
+                        widthFactor: (progress.$1 / progress.$2).clamp(0.0, 1.0),
+                        child: const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: <Color>[Color(0xFFFFE082), Color(0xFFD4AF37)],
+                            ),
+                          ),
+                          child: SizedBox.expand(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
     if (onTap == null) return badge;

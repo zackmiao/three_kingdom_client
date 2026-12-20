@@ -1,5 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
 import '../network/command.dart';
 import '../network/packet.dart';
 import '../network/socket_service.dart';
@@ -9,11 +14,26 @@ import '../services/user_service.dart';
 import '../services/feature_flags.dart';
 import '../services/audio_service.dart';
 import '../services/update_service.dart';
+import '../services/file_dialog.dart';
 import '../config/app_config.dart';
-import 'dialogs/profile_dialog.dart';
+import 'components/global_overlay.dart';
 import 'dialogs/settings_dialog.dart';
 import 'dialogs/update_dialog.dart';
 
+part 'lobby/lobby_theme.dart';
+part 'lobby/lobby_sidebar.dart';
+part 'lobby/lobby_top_bar.dart';
+part 'lobby/lobby_battle_page.dart';
+part 'lobby/lobby_profile_page.dart';
+part 'lobby/lobby_craft_page.dart';
+
+/// 主大厅：左侧常驻导航边栏 + 右侧主内容区（顶部精简状态栏）。
+///
+/// 右侧内容区四页：
+/// 0 对战大厅（模式卡片 / 创建房间 / 加入房间 / 房间列表）
+/// 1 武将图鉴（复用 [HeroBookScreen] 的嵌入模式）
+/// 2 个人信息（原 ProfileDialog 升级为页面）
+/// 3 制作武将（占位页，暂不实现）
 class LobbyScreen extends StatefulWidget {
   final String playerId;
   final String playerName;
@@ -35,11 +55,15 @@ class _LobbyScreenState extends State<LobbyScreen> {
   String _mode = "IDENTITY";
 
   static const List<_ModeInfo> _modes = [
-    _ModeInfo('IDENTITY', '身份场', '主公 / 忠臣 / 反贼 / 内奸', '2~8 人', Colors.amber),
-    _ModeInfo('TEAM_2V2', '2v2 排位', '暖方 2 人 对 冷方 2 人（交叉座次 1-2-2-1）', '4 人', Colors.tealAccent),
-    _ModeInfo('LANDLORD', '斗地主', '地主 1 人 对 农民 2 人', '3 人', Colors.deepOrangeAccent),
+    _ModeInfo('IDENTITY', '身份场', '主公 / 忠臣 / 反贼 / 内奸', '2~8 人', Color(0xFFE0B54A),
+        Icons.gavel_outlined),
+    _ModeInfo('TEAM_2V2', '2v2 排位', '暖方 2 人 对 冷方 2 人（交叉座次 1-2-2-1）', '4 人',
+        Color(0xFF4FB3A6), Icons.groups_outlined),
+    _ModeInfo('LANDLORD', '斗地主', '地主 1 人 对 农民 2 人', '3 人', Color(0xFFD9824B),
+        Icons.agriculture_outlined),
     // 测试模式只对内测权限账号展示（服务端也会再校验一次）
-    _ModeInfo('TEST', '测试模式', '自定义对局，可自选任意武将', '1~8 人', Colors.lightGreenAccent),
+    _ModeInfo('TEST', '测试模式', '自定义对局，可自选任意武将', '1~8 人', Color(0xFF7FBF6A),
+        Icons.science_outlined),
   ];
 
   /// 当前账号可见的模式列表（测试模式仅内测账号可见；
@@ -67,6 +91,27 @@ class _LobbyScreenState extends State<LobbyScreen> {
   /// 大厅可见的房间列表
   List<_RoomInfo> _rooms = const [];
 
+  /// 右侧内容区当前页：0 对战大厅 / 1 武将图鉴 / 2 个人信息 / 3 制作武将
+  final ValueNotifier<int> _tab = ValueNotifier<int>(0);
+
+  /// 已经打开过的页（未打开过的页不构建，避免首次进大厅就加载整本图鉴）
+  final Set<int> _visitedTabs = <int>{0};
+
+  static const List<String> _tabTitles = <String>['对战大厅', '武将图鉴', '个人信息', '制作武将'];
+
+  /// 与服务端的连接状态（顶部状态栏 + 边栏名片共用，避免整树 setState）
+  final ValueNotifier<bool> _online = ValueNotifier<bool>(false);
+  Timer? _onlineTimer;
+
+  /// 是否正在上传头像（个人信息页）
+  bool _uploadingAvatar = false;
+
+  void _setTab(int index) {
+    if (_tab.value == index) return;
+    _visitedTabs.add(index);
+    _tab.value = index;
+  }
+
   void _parseRoomList(String raw) {
     final List<_RoomInfo> list = [];
     for (final seg in raw.split(';')) {
@@ -92,6 +137,12 @@ class _LobbyScreenState extends State<LobbyScreen> {
     AudioService.instance.playBgm('lobby');
     _socket.playerId ??= widget.playerId;
     _socket.playerName ??= widget.playerName;
+
+    _online.value = _socket.isConnected;
+    _onlineTimer = Timer.periodic(const Duration(milliseconds: 1200), (_) {
+      final bool on = _socket.isConnected;
+      if (on != _online.value) _online.value = on;
+    });
 
     _subscription = _socket.packetStream.listen((packet) {
       if (!mounted) return;
@@ -215,6 +266,9 @@ class _LobbyScreenState extends State<LobbyScreen> {
 
   @override
   void dispose() {
+    _onlineTimer?.cancel();
+    _tab.dispose();
+    _online.dispose();
     _subscription?.cancel();
     _disconnectSub?.cancel();
     _roomNameController.dispose();
@@ -270,314 +324,155 @@ class _LobbyScreenState extends State<LobbyScreen> {
     _socket.sendPacket(Packet(command: Command.JOIN_ROOM, senderId: widget.playerId, data: rId));
   }
 
+  /// 上传头像（个人信息页）：与原 ProfileDialog 同一套协议流程。
+  Future<void> _uploadAvatar() async {
+    if (!Account.instance.loggedIn) {
+      _toast('游客模式不能上传头像，请用账号登录后再试');
+      return;
+    }
+    final path = FileDialog.pickOpenFile(title: '选择头像图片');
+    if (path == null) return;
+    setState(() => _uploadingAvatar = true);
+    try {
+      final bytes = await File(path).readAsBytes();
+      if (bytes.length > 1024 * 1024) {
+        _toast('图片太大（请选 1MB 以内）');
+        return;
+      }
+      final socket = SocketService();
+      final completer = Completer<String?>();
+      final sub = socket.packetStream.listen((packet) {
+        if (packet.command == Command.AVATAR_RESULT && !completer.isCompleted) {
+          completer.complete(packet.data);
+        }
+      });
+      socket.sendPacket(Packet(
+        command: Command.UPDATE_AVATAR,
+        senderId: socket.playerId ?? '',
+        data: base64Encode(bytes),
+      ));
+      final result = await completer.future
+          .timeout(const Duration(seconds: 10), onTimeout: () => null);
+      await sub.cancel();
+      if (!mounted) return;
+      if (result != null && result.startsWith('OK')) {
+        Account.instance.signIn(
+          Account.instance.name ?? widget.playerName,
+          avatarBytes: bytes,
+          isBeta: Account.instance.beta,
+        );
+        _toast('头像已更新');
+      } else {
+        _toast(result == null ? '头像上传超时' : result.replaceFirst('FAIL|', ''));
+      }
+    } catch (e) {
+      _toast('读取图片失败：$e');
+    } finally {
+      if (mounted) setState(() => _uploadingAvatar = false);
+    }
+  }
+
+  /// 修改昵称入口（当前协议没有改名指令，先给出明确说明，不做假保存）。
+  Future<void> _editNickname() async {
+    final bool loggedIn = Account.instance.loggedIn;
+    await GlobalOverlays.instance.info(
+      title: '修改昵称',
+      body: loggedIn
+          ? '昵称当前与登录账号绑定，服务端尚未提供改名指令，改名功能正在筹备中，\n'
+              '将在后续版本开放。\n\n如需更换显示名，可退出登录后使用新的昵称重新注册。'
+          : '游客模式的昵称在连接时确定，暂不支持在大厅内修改；\n'
+              '请返回登录页重新输入昵称。',
+      width: 460,
+    );
+  }
+
+  Future<void> _signOut() async {
+    Account.instance.signOut();
+    // 退出登录后不再记住账号，下次启动回到登录页
+    await AppSettings.instance.clearLogin();
+    if (!mounted) return;
+    setState(() {});
+    _toast('已退出登录');
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF181920),
-      appBar: AppBar(
-        title: Text('游戏大厅 - 欢迎您，${widget.playerName}'),
-        backgroundColor: const Color(0xFF24252E),
-        automaticallyImplyLeading: false,
-        actions: [
-          TextButton.icon(
-            onPressed: () => HeroBookScreen.show(context),
-            icon: const Icon(Icons.menu_book, color: Colors.amberAccent, size: 18),
-            label: const Text('武将图鉴',
-                style: TextStyle(color: Colors.amberAccent, fontWeight: FontWeight.bold)),
-          ),
-          TextButton.icon(
-            onPressed: () => ProfileDialog.show(context, playerName: widget.playerName),
-            icon: const Icon(Icons.person, color: Color(0xFFFFD9A0), size: 18),
-            label: const Text('个人信息',
-                style: TextStyle(color: Color(0xFFFFD9A0), fontWeight: FontWeight.bold)),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 14),
-            child: Text(
-              AppConfig.displayVersion,
-              style: const TextStyle(fontSize: 12, color: Color(0xFF9E9E9E)),
+      backgroundColor: const Color(0xFF0B0806),
+      body: Stack(
+        children: [
+          const Positioned.fill(child: _LobbyBackdrop()),
+          Positioned.fill(
+            child: SafeArea(
+              child: LayoutBuilder(
+                builder: (context, c) {
+                  final double sidebarW = c.maxWidth < 1040 ? 190 : 216;
+                  return Row(
+                    children: [
+                      _LobbySidebar(
+                        tab: _tab,
+                        onSelect: _setTab,
+                        fallbackName: widget.playerName,
+                        online: _online,
+                        width: sidebarW,
+                      ),
+                      Expanded(
+                        child: Column(
+                          children: [
+                            ValueListenableBuilder<int>(
+                              valueListenable: _tab,
+                              builder: (context, tab, _) => _LobbyTopBar(
+                                title: _tabTitles[tab],
+                                checking: _checkingUpdate,
+                                onCheckUpdate: _checkingUpdate ? null : () => _checkUpdate(),
+                                onSettings: () => SettingsDialog.show(context),
+                                online: _online,
+                              ),
+                            ),
+                            Expanded(child: _buildTabContent()),
+                          ],
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
             ),
-          ),
-          TextButton.icon(
-            onPressed: _checkingUpdate ? null : () => _checkUpdate(),
-            icon: _checkingUpdate
-                ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.system_update_alt,
-                    color: Color(0xFF9AD0FF), size: 18),
-            label: Text(
-              _checkingUpdate ? '检查中…' : '检查更新',
-              style: const TextStyle(
-                  color: Color(0xFF9AD0FF), fontWeight: FontWeight.bold),
-            ),
-          ),
-          IconButton(
-            tooltip: '设置',
-            onPressed: () => SettingsDialog.show(context),
-            icon: const Icon(Icons.settings, color: Colors.white70, size: 19),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-            child: Row(children: [
-              Icon(Icons.circle,
-                  size: 10, color: _socket.isConnected ? Colors.greenAccent : Colors.redAccent),
-              const SizedBox(width: 6),
-              Text(_socket.isConnected ? "已连接" : "未连接",
-                  style: const TextStyle(fontSize: 12, color: Colors.white70)),
-            ]),
           ),
         ],
       ),
-      body: Center(
-        child: SingleChildScrollView(
-          child: Container(
-            width: 500,
-            padding: const EdgeInsets.all(28),
-            decoration: BoxDecoration(
-              color: const Color(0xFF262732),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.3)),
-              boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 16)],
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(Icons.meeting_room, color: Colors.amberAccent, size: 28),
-                    SizedBox(width: 10),
-                    Text('创建或加入房间',
-                        style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                Text('${_curMode.title}：${_curMode.desc}（${_curMode.seatLabel}，可加 AI 补位）',
-                    style: const TextStyle(color: Colors.white38, fontSize: 12)),
-                const SizedBox(height: 14),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final m in _visibleModes)
-                      SizedBox(
-                        width: 196,
-                        child: _ModeCard(
-                          info: m,
-                          selected: _mode == m.key,
-                          onTap: () => _pickMode(m.key),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: TextField(
-                        controller: _roomNameController,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: InputDecoration(
-                          labelText: '房间名称',
-                          labelStyle: const TextStyle(color: Colors.amberAccent),
-                          filled: true,
-                          fillColor: Colors.black26,
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    SizedBox(
-                      width: 90,
-                      child: TextField(
-                        controller: _maxPlayersController,
-                        enabled: _mode == 'IDENTITY',
-                        keyboardType: TextInputType.number,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: InputDecoration(
-                          labelText: '人数',
-                          labelStyle: const TextStyle(color: Colors.amberAccent),
-                          filled: true,
-                          fillColor: Colors.black26,
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    SizedBox(
-                      width: 118,
-                      child: TextField(
-                        controller: _roomIdController,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: InputDecoration(
-                          labelText: '房间号(可选)',
-                          labelStyle: const TextStyle(color: Colors.amberAccent, fontSize: 12),
-                          filled: true,
-                          fillColor: Colors.black26,
-                          isDense: true,
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.amber[800],
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                    ),
-                    icon: const Icon(Icons.add_box, color: Colors.white),
-                    label: Text(_busy ? '处理中...' : '创建房间',
-                        style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold)),
-                    onPressed: _busy ? null : _createRoom,
-                  ),
-                ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 18.0),
-                  child: Row(
-                    children: [
-                      Expanded(child: Divider(color: Colors.white24)),
-                      Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 12.0),
-                        child: Text('或者加入已有房间', style: TextStyle(color: Colors.white38, fontSize: 12)),
-                      ),
-                      Expanded(child: Divider(color: Colors.white24)),
-                    ],
-                  ),
-                ),
-                TextField(
-                  controller: _joinRoomIdController,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: InputDecoration(
-                    labelText: '房间号（留空则自动加入可玩房间）',
-                    labelStyle: const TextStyle(color: Colors.cyanAccent),
-                    filled: true,
-                    fillColor: Colors.black26,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.indigo[700],
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                        ),
-                        icon: const Icon(Icons.login, color: Colors.white),
-                        label: const Text('加入房间',
-                            style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold)),
-                        onPressed: _joinRoom,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    SizedBox(
-                      width: 132,
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          side: const BorderSide(color: Colors.cyanAccent),
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                        ),
-                        icon: const Icon(Icons.flash_on, color: Colors.cyanAccent, size: 18),
-                        label: const Text('快速加入',
-                            style: TextStyle(color: Colors.cyanAccent, fontSize: 13)),
-                        onPressed: () => _joinRoom(''),
-                      ),
-                    ),
-                  ],
-                ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16.0),
-                  child: Row(
-                    children: [
-                      Expanded(child: Divider(color: Colors.white24)),
-                      Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 12.0),
-                        child: Text('房间列表', style: TextStyle(color: Colors.white38, fontSize: 12)),
-                      ),
-                      Expanded(child: Divider(color: Colors.white24)),
-                    ],
-                  ),
-                ),
-                Row(children: [
-                  Text('共 ${_rooms.length} 个房间',
-                      style: const TextStyle(color: Colors.white38, fontSize: 12)),
-                  const Spacer(),
-                  IconButton(
-                    tooltip: '刷新列表',
-                    onPressed: _refreshRooms,
-                    icon: const Icon(Icons.refresh, color: Colors.cyanAccent, size: 18),
-                  ),
-                ]),
-                if (_rooms.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 6),
-                    child: Text('暂无房间，先创建一个吧',
-                        style: TextStyle(color: Colors.white24, fontSize: 12)),
-                  )
-                else
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 168),
-                    // 弹窗外层是带背景色的 Container，没有 Material 祖先；
-                    // ListTile 需要 Material，这里补一层透明 Material。
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: ListView.separated(
-                        shrinkWrap: true,
-                        itemCount: _rooms.length,
-                        separatorBuilder: (_, __) =>
-                            const Divider(height: 1, color: Colors.white12),
-                        itemBuilder: (_, i) {
-                          final r = _rooms[i];
-                          return ListTile(
-                            dense: true,
-                            contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                            leading: Icon(
-                              r.state == 'PLAYING' ? Icons.play_circle : Icons.meeting_room,
-                              color: r.state == 'PLAYING' ? Colors.orangeAccent : Colors.amberAccent,
-                              size: 18,
-                            ),
-                            title: Text(r.name,
-                                style: const TextStyle(color: Colors.white, fontSize: 13)),
-                            subtitle: Text('${r.id} · ${r.modeLabel} · ${r.players}/${r.maxPlayers} 人'
-                                '${r.state == 'PLAYING' ? ' · 对局中' : ''}',
-                                style: const TextStyle(color: Colors.white38, fontSize: 11)),
-                            trailing: r.state == 'PLAYING' || r.players >= r.maxPlayers
-                                ? const Text('不可加入',
-                                    style: TextStyle(color: Colors.white24, fontSize: 11))
-                                : TextButton(
-                                    onPressed: () => _joinRoom(r.id),
-                                    child: const Text('加入',
-                                        style: TextStyle(color: Colors.cyanAccent, fontSize: 12)),
-                                  ),
-                            onTap: r.state == 'PLAYING' || r.players >= r.maxPlayers
-                                ? null
-                                : () => _joinRoom(r.id),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                if (_status.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 14),
-                    child: Text(_status,
-                        style: const TextStyle(color: Colors.cyanAccent, fontSize: 12),
-                        textAlign: TextAlign.center),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
+  }
+
+  /// 右侧内容区：用 IndexedStack 保留各页状态（图鉴筛选/滚动位置），
+  /// 切页只重建这一层，左侧边栏与顶部栏的选中态各自只监听 [_tab]。
+  Widget _buildTabContent() {
+    return ValueListenableBuilder<int>(
+      valueListenable: _tab,
+      builder: (context, tab, _) {
+        return IndexedStack(
+          index: tab,
+          sizing: StackFit.expand,
+          children: [
+            for (int i = 0; i < _tabTitles.length; i++)
+              if (_visitedTabs.contains(i)) _tabPage(i) else const SizedBox.shrink(),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _tabPage(int index) {
+    switch (index) {
+      case 1:
+        return const HeroBookScreen(embedded: true);
+      case 2:
+        return _buildProfilePage();
+      case 3:
+        return _buildCraftPage();
+      default:
+        return _buildBattlePage();
+    }
   }
 }
 
@@ -612,54 +507,13 @@ class _RoomInfo {
 }
 
 /// 大厅里的模式元数据。
-class _ModeInfo {  final String key;
+class _ModeInfo {
+  final String key;
   final String title;
   final String desc;
   final String seatLabel;
   final Color color;
+  final IconData icon;
 
-  const _ModeInfo(this.key, this.title, this.desc, this.seatLabel, this.color);
-}
-
-class _ModeCard extends StatelessWidget {
-  final _ModeInfo info;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _ModeCard({required this.info, required this.selected, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-        decoration: BoxDecoration(
-          color: selected ? info.color.withValues(alpha: 0.18) : Colors.black26,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-              color: selected ? info.color : Colors.white24, width: selected ? 2 : 1),
-          boxShadow: [
-            if (selected) BoxShadow(color: info.color.withValues(alpha: 0.35), blurRadius: 12),
-          ],
-        ),
-        child: Column(
-          children: [
-            Icon(selected ? Icons.check_circle : Icons.circle_outlined,
-                color: selected ? info.color : Colors.white30, size: 18),
-            const SizedBox(height: 4),
-            Text(info.title,
-                style: TextStyle(
-                    color: selected ? Colors.white : Colors.white60,
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold)),
-            const SizedBox(height: 2),
-            Text(info.seatLabel,
-                style: TextStyle(color: selected ? info.color : Colors.white38, fontSize: 10.5)),
-          ],
-        ),
-      ),
-    );
-  }
+  const _ModeInfo(this.key, this.title, this.desc, this.seatLabel, this.color, this.icon);
 }

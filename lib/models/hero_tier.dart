@@ -38,6 +38,14 @@ class HeroTiers {
     '傅佥': HeroTier.weak,
     // 界徐盛（界限突破）：图鉴按「弱」展示
     '界徐盛': HeroTier.weak,
+    // 公孙康（一将成名）：图鉴按「弱」展示
+    '公孙康': HeroTier.weak,
+    // 曹髦 / 裴秀（一将成名）：图鉴按「弱」展示
+    '曹髦': HeroTier.weak,
+    '裴秀': HeroTier.weak,
+    // 神鲁肃 / 司马师：图鉴按「弱」展示
+    '神鲁肃': HeroTier.weak,
+    '司马师': HeroTier.weak,
   };
 
   /// 扩展包 → 默认档位

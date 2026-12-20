@@ -61,6 +61,10 @@ class HandCardArea extends StatefulWidget {
   /// 右上角贴一枚醒目的「星」字金底铭牌，一眼区分。
   final bool starBadge;
 
+  /// 手动理牌（横向拖拽换位）回传的新顺序：cardId 列表，左→右。
+  /// 为空表示不支持理牌；弃牌阶段（onSlideSelect 非空）时横向拖动仍归「滑动多选」。
+  final ValueChanged<List<int>>? onReorderCards;
+
   const HandCardArea({
     super.key,
     required this.handCards,
@@ -82,6 +86,7 @@ class HandCardArea extends StatefulWidget {
     this.limitFreeLabel,
     this.starBadge = false,
     this.passiveConversionTest,
+    this.onReorderCards,
   });
 
   /// 单张手牌标准外框（全项目共用，禁止在特殊状态分支里改尺寸）
@@ -95,15 +100,125 @@ class HandCardArea extends StatefulWidget {
   static const int comfortLimit = 6;
 
   /// 悬停/选中时的放大倍数与上浮距离
-  static const double hoverScale = 1.1;
-  static const double hoverRise = 16;
+  static const double hoverScale = 1.08;
+  static const double hoverRise = 20;
+
+  /// 排序换位（按类型/按点数、摸牌补位）时的滑行动画时长与曲线。
+  static const Duration motionDuration = Duration(milliseconds: 260);
+  static const Curve motionCurve = Curves.easeOutCubic;
+
+  /// 理牌拖拽时邻牌让位的动画时长。
+  static const Duration reorderShiftDuration = Duration(milliseconds: 160);
+
+  /// 横向拖拽理牌时被拖动牌卡的放大倍数。
+  static const double reorderDragScale = 1.06;
 
   @override
   State<HandCardArea> createState() => _HandCardAreaState();
 }
 
 class _HandCardAreaState extends State<HandCardArea> {
-  int? _hovered;
+  /// 当前悬停手牌的 `card.index`（按牌而不是按槽位记录，换位后不会错位）。
+  int? _hoveredKey;
+
+  /// ===== 手动理牌（横向拖拽换位）=====
+  /// 正在拖拽的牌（cardId）；为空表示未在理牌。
+  int? _dragCardId;
+
+  /// 拖拽过程中的预览顺序（cardId 列表，左→右）；松手提交给父级后由父级顺序接管。
+  List<int>? _orderIds;
+
+  /// 拖拽累计横向位移（相对起始槽位）。
+  double _dragDx = 0;
+
+  /// 拖拽起始槽位的 left（相对 Stack 左缘）。
+  double _dragStartSlotLeft = 0;
+
+  /// 最近一次布局几何：首槽 left / 槽距 / 手牌数。
+  double _geomOriginLeft = 0;
+  double _geomStep = 0;
+
+  bool get _canReorder =>
+      widget.onReorderCards != null &&
+      widget.onSlideSelect == null &&
+      widget.handCards.length > 1;
+
+  /// 按本地预览顺序映射出显示用的手牌列表（父级未给新顺序前保持稳定）。
+  List<CardModel> _ordered(List<CardModel> cards) {
+    final ids = _orderIds;
+    if (ids == null) return cards;
+    final byId = <int, CardModel>{for (final c in cards) c.cardId: c};
+    final out = <CardModel>[];
+    for (final id in ids) {
+      final c = byId.remove(id);
+      if (c != null) out.add(c);
+    }
+    out.addAll(cards.where((c) => byId.containsKey(c.cardId)));
+    return out;
+  }
+
+  @override
+  void didUpdateWidget(covariant HandCardArea oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_dragCardId != null) return;
+    final ids = _orderIds;
+    if (ids == null) return;
+    final now = widget.handCards.map((c) => c.cardId).toList();
+    var same = now.length == ids.length;
+    for (var i = 0; same && i < now.length; i++) {
+      if (now[i] != ids[i]) same = false;
+    }
+    // 父级/服务端已给出与预览一致的新顺序 → 交还父级；否则（摸牌、出牌、自动排序）
+    // 也以新的父级顺序为准，避免预览顺序覆盖服务端结算结果。
+    _orderIds = null;
+  }
+
+  void _startReorder(CardModel card, double slotLeft) {
+    final cards = _ordered(widget.handCards);
+    setState(() {
+      _orderIds = cards.map((c) => c.cardId).toList();
+      _dragCardId = card.cardId;
+      _dragDx = 0;
+      _dragStartSlotLeft = slotLeft;
+      _hoveredKey = null;
+    });
+  }
+
+  void _updateReorder(DragUpdateDetails d) {
+    if (_dragCardId == null) return;
+    setState(() {
+      _dragDx += d.delta.dx;
+      final n = _orderIds?.length ?? 0;
+      if (n <= 1 || _geomStep <= 0) return;
+      final draggedLeft = _dragStartSlotLeft + _dragDx;
+      final target =
+          ((draggedLeft - _geomOriginLeft) / _geomStep).round().clamp(0, n - 1);
+      final cur = _orderIds!.indexOf(_dragCardId!);
+      if (cur < 0 || cur == target) return;
+      // 越过相邻手牌中心线 → 立即换到新槽位，其余手牌平滑让位
+      final id = _orderIds!.removeAt(cur);
+      _orderIds!.insert(target.clamp(0, _orderIds!.length), id);
+    });
+  }
+
+  void _endReorder() {
+    if (_dragCardId == null) return;
+    final ids = _orderIds == null ? null : List<int>.from(_orderIds!);
+    setState(() {
+      _dragCardId = null;
+      _dragDx = 0;
+    });
+    if (ids != null) widget.onReorderCards?.call(ids);
+  }
+
+  void _cancelReorder() {
+    if (_dragCardId == null) return;
+    setState(() {
+      _dragCardId = null;
+      _orderIds = null;
+      _dragDx = 0;
+    });
+  }
 
   bool _isSha(CardModel c) =>
       c.typeKey == 'SHA' ||
@@ -216,6 +331,17 @@ class _HandCardAreaState extends State<HandCardArea> {
             colors: const [Color(0xFFBA68C8), Color(0xFF6A1B9A)],
           ),
         ),
+      // 【司马师·景略】「死士」牌：牌面左下角暗紫徽章（使用无效，弃置 / 回合结束会被司马师收走）
+      if (card.deadSoldier)
+        Positioned(
+          left: 4,
+          bottom: 18,
+          child: _SpecialTag(
+            text: '死士',
+            unit: unit,
+            colors: const [Color(0xFF8E24AA), Color(0xFF4A148C)],
+          ),
+        ),
       // 被动转化铭牌（烈弓①）：命中的手牌常驻中央「殺」长条，不依赖选中状态
       if (widget.passiveConversionLabel != null &&
           (widget.passiveConversionTest?.call(card) ?? false))
@@ -272,8 +398,7 @@ class _HandCardAreaState extends State<HandCardArea> {
 
   @override
   Widget build(BuildContext context) {
-    final cards = widget.handCards;
-    if (cards.isEmpty) {
+    if (widget.handCards.isEmpty) {
       return const Center(
         child: Text('手牌区空空如也',
             style: TextStyle(color: Colors.white24, fontSize: 12)),
@@ -282,6 +407,7 @@ class _HandCardAreaState extends State<HandCardArea> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        final cards = _ordered(widget.handCards);
         final int n = cards.length;
         const double unit = HandCardArea.cardW / CardFace.handW; // = 1
         final double avail = (constraints.maxWidth.isFinite
@@ -303,35 +429,85 @@ class _HandCardAreaState extends State<HandCardArea> {
         final double totalW =
             (n - 1) * step + HandCardArea.cardW + HandCardArea.hoverRise;
         final bool scrollable = step <= 27 && totalW > avail;
+        final double contentW = math.max(totalW, avail);
+        final double originLeft = (contentW - totalW) / 2;
+        _geomOriginLeft = originLeft;
+        _geomStep = step;
 
-        // 悬停/选中的牌最后绘制 → 始终压在其他牌之上
+        final bool dragging = _dragCardId != null;
+        final bool canReorder = _canReorder;
+
+        int? hoveredIdx;
+        if (!dragging && _hoveredKey != null) {
+          for (var i = 0; i < n; i++) {
+            if (cards[i].index == _hoveredKey) {
+              hoveredIdx = i;
+              break;
+            }
+          }
+        }
+
+        bool raisedAt(int i) =>
+            !dragging &&
+            (i == hoveredIdx ||
+                widget.selectedIndices.contains(cards[i].index));
+
+        // 悬停/选中的牌最后绘制 → 始终压在其他牌之上；拖拽中的牌永远最顶。
         final List<int> order = List<int>.generate(n, (i) => i);
         order.sort((a, b) {
-          bool ra = _hovered == a || widget.selectedIndices.contains(cards[a].index);
-          bool rb = _hovered == b || widget.selectedIndices.contains(cards[b].index);
+          final int da = cards[a].cardId == _dragCardId ? 1 : 0;
+          final int db = cards[b].cardId == _dragCardId ? 1 : 0;
+          if (da != db) return da.compareTo(db);
+          final bool ra = raisedAt(a);
+          final bool rb = raisedAt(b);
           if (ra == rb) return a.compareTo(b);
           return ra ? 1 : -1;
         });
+
+        // 悬停时左右相邻手牌微微向两侧推开（Push-away 避让）。
+        const double pushAway = 6;
 
         const double stackH =
             HandCardArea.cardH + HandCardArea.hoverRise + 8;
 
         Widget stack = SizedBox(
-          width: math.max(totalW, avail),
+          width: contentW,
           height: stackH,
           child: Stack(
             clipBehavior: Clip.none,
             children: [
               for (final i in order)
-                Positioned(
-                  // 牌堆里可能有同名同花色的牌，Key 必须用「卡牌实例ID + 位置」保证唯一
-                  key: ValueKey('hand-${cards[i].index}-$i'),
-                  left: i * step + (math.max(totalW, avail) - totalW) / 2,
+                AnimatedPositioned(
+                  // 唯一稳定 Key：按 cardId 定位（同名同花色牌各有独立 cardId），
+                  // 排序/摸牌/出牌时由 Flutter 复用同一 Element，才能平滑滑到新槽位。
+                  key: ValueKey<int>(cards[i].cardId),
+                  duration: _dragCardId == cards[i].cardId
+                      ? Duration.zero
+                      : (dragging
+                          ? HandCardArea.reorderShiftDuration
+                          : HandCardArea.motionDuration),
+                  curve: dragging ? Curves.easeOut : HandCardArea.motionCurve,
+                  left: _dragCardId == cards[i].cardId
+                      ? _dragStartSlotLeft + _dragDx
+                      : originLeft +
+                          i * step +
+                          (hoveredIdx == null || i == hoveredIdx
+                              ? 0
+                              : (i < hoveredIdx ? -pushAway : pushAway)),
                   bottom: 0,
                   child: _FanCard(
-                    raised: _hovered == i ||
-                        widget.selectedIndices.contains(cards[i].index),
-                    onHover: (v) => setState(() => _hovered = v ? i : null),
+                    hovered: i == hoveredIdx,
+                    dragging: _dragCardId == cards[i].cardId,
+                    selected: widget.selectedIndices.contains(cards[i].index),
+                    onHover: (v) {
+                      if (v) {
+                        if (_hoveredKey != cards[i].index) {
+                          setState(() => _hoveredKey = cards[i].index);
+                        }
+                      } else if (_hoveredKey == cards[i].index) {
+                        setState(() => _hoveredKey = null);
+                      }
+                    },
                     child: Listener(
                       onPointerMove: (event) {
                         if (widget.onCardDragging != null) {
@@ -339,6 +515,9 @@ class _HandCardAreaState extends State<HandCardArea> {
                         }
                       },
                       child: Draggable<CardModel>(
+                        // 只响应纵向拖拽（向上拖出牌桌 = 原有出牌/指人）；
+                        // 横向拖拽交给内层 GestureDetector 做理牌换位。
+                        affinity: Axis.vertical,
                         data: cards[i],
                         onDragStarted: () => widget.onCardDragStart?.call(cards[i]),
                         feedback: Material(
@@ -361,6 +540,16 @@ class _HandCardAreaState extends State<HandCardArea> {
                         onDragEnd: (_) => widget.onCardDragEnd?.call(),
                         child: GestureDetector(
                           onTap: () => widget.onCardTap(cards[i]),
+                          onHorizontalDragStart: canReorder
+                              ? (_) => _startReorder(
+                                  cards[i], originLeft + i * step)
+                              : null,
+                          onHorizontalDragUpdate:
+                              canReorder ? _updateReorder : null,
+                          onHorizontalDragEnd:
+                              canReorder ? (_) => _endReorder() : null,
+                          onHorizontalDragCancel:
+                              canReorder ? _cancelReorder : null,
                           child: _cardView(
                             cards[i],
                             widget.selectedIndices.contains(cards[i].index),
@@ -417,34 +606,77 @@ class _HandCardAreaState extends State<HandCardArea> {
   }
 }
 
-/// 单张手牌的悬停/选中动效：放大 1.1 倍 + 上浮 22px
+/// 单张手牌的悬停/选中动效：
+/// * 悬停：100ms 内上浮 20px + 放大 1.08 倍；
+/// * 选中：沿 Curves.easeOutBack 弹性上浮并亮起金色描边，取消选中干脆回落。
 class _FanCard extends StatelessWidget {
   final Widget child;
-  final bool raised;
+  final bool hovered;
+  final bool selected;
+
+  /// 正在横向拖拽理牌：微微放大到 1.06（并已由父级排到最顶层）。
+  final bool dragging;
   final ValueChanged<bool> onHover;
 
   const _FanCard({
     required this.child,
-    required this.raised,
+    required this.hovered,
+    required this.selected,
+    this.dragging = false,
     required this.onHover,
   });
 
   @override
   Widget build(BuildContext context) {
+    final bool raised = !dragging && (hovered || selected);
+    // 选中比悬停再高一点，金色描边在弹性上浮过程中一起亮起。
+    final double rise = selected
+        ? HandCardArea.hoverRise + 8
+        : (hovered && !dragging ? HandCardArea.hoverRise : 0);
+    final Duration motion = dragging
+        ? const Duration(milliseconds: 100)
+        : (selected
+            ? const Duration(milliseconds: 180)
+            : Duration(milliseconds: hovered ? 100 : 150));
+    final Curve curve = selected ? Curves.easeOutBack : Curves.easeOut;
+    final double targetScale = dragging
+        ? HandCardArea.reorderDragScale
+        : (raised ? HandCardArea.hoverScale : 1.0);
     return MouseRegion(
       onEnter: (_) => onHover(true),
       onExit: (_) => onHover(false),
       child: AnimatedSlide(
-        offset: Offset(
-            0, raised ? -HandCardArea.hoverRise / HandCardArea.cardH : 0),
-        duration: const Duration(milliseconds: 130),
-        curve: Curves.easeOut,
+        offset: Offset(0, -rise / HandCardArea.cardH),
+        duration: motion,
+        curve: curve,
         child: AnimatedScale(
-          scale: raised ? HandCardArea.hoverScale : 1.0,
+          scale: targetScale,
           alignment: Alignment.bottomCenter,
-          duration: const Duration(milliseconds: 130),
-          curve: Curves.easeOut,
-          child: child,
+          duration: motion,
+          curve: curve,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            curve: Curves.easeOut,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(
+                color: selected
+                    ? const Color(0xFFFFD54F)
+                    : Colors.transparent,
+                width: 2,
+              ),
+              boxShadow: selected
+                  ? const [
+                      BoxShadow(
+                        color: Color(0x99FFC107),
+                        blurRadius: 16,
+                        spreadRadius: 1,
+                      ),
+                    ]
+                  : const [],
+            ),
+            child: child,
+          ),
         ),
       ),
     );

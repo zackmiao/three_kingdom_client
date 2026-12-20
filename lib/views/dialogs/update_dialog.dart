@@ -28,14 +28,38 @@ class _UpdateDialogState extends State<UpdateDialog> {
   double _progress = 0;
   int _received = 0;
   int _total = 0;
+  double _speed = 0;
+  Duration? _eta;
   String? _error;
 
   /// 自动下载走不通（无 .exe 附件 / 下载失败 / 校验不通过）时，给用户手动通道
   bool _needManual = false;
 
+  /// 连续 5 秒平均速度过低 → 提示换源 / 浏览器下载
+  bool _slow = false;
+
+  /// 候选下载源轮转起点（「切换镜像」时 +1）
+  int _sourceOffset = 0;
+
+  /// 当前正在用的下载源（用于界面标注「下载源：镜像 gh-proxy.com / 直连 GitHub」）
+  String _sourceLabel = '';
+
+  int _attempt = 0;
+  DownloadCancelToken? _token;
+  Future<void>? _running;
+
   bool get _forced => widget.result.level == UpdateLevel.forced;
 
-  Future<void> _startDownload() async {
+  List<String> get _candidates =>
+      UpdateService.instance.downloadCandidates(widget.result.release);
+
+  @override
+  void dispose() {
+    _token?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _startDownload({int sourceOffset = 0}) async {
     final release = widget.result.release;
     if (release.assetUrl == null) {
       setState(() {
@@ -44,34 +68,94 @@ class _UpdateDialogState extends State<UpdateDialog> {
       });
       return;
     }
+    // 先取消上一次下载并等它彻底退出，避免两次下载同时写同一个临时文件
+    _token?.cancel();
+    final Future<void>? previous = _running;
+    if (previous != null) {
+      try {
+        await previous;
+      } catch (_) {
+        // 旧任务的失败与我们无关
+      }
+    }
+    if (!mounted) return;
+
+    final int attempt = ++_attempt;
+    final token = DownloadCancelToken();
+    _token = token;
     setState(() {
       _downloading = true;
       _error = null;
       _needManual = false;
+      _slow = false;
       _progress = 0;
+      _received = 0;
+      _total = release.assetSize;
+      _speed = 0;
+      _eta = null;
+      _sourceOffset = sourceOffset;
+      _sourceLabel = '';
     });
+    final future = _runDownload(attempt, token, sourceOffset);
+    _running = future;
+    await future;
+  }
+
+  Future<void> _runDownload(
+      int attempt, DownloadCancelToken token, int sourceOffset) async {
+    final release = widget.result.release;
     try {
       final file = await UpdateService.instance.downloadInstaller(
         release,
-        onProgress: (received, total) {
-          if (!mounted) return;
+        sourceOffset: sourceOffset,
+        cancelToken: token,
+        onSource: (url, index) {
+          if (!mounted || attempt != _attempt) return;
+          setState(() => _sourceLabel = _labelOfSource(url));
+        },
+        onStats: (stats) {
+          if (!mounted || attempt != _attempt) return;
           setState(() {
-            _received = received;
-            _total = total;
-            _progress = total > 0 ? (received / total).clamp(0.0, 1.0) : 0;
+            _received = stats.received;
+            _total = stats.total;
+            _progress = stats.progress;
+            _speed = stats.bytesPerSecond;
+            _eta = stats.eta;
           });
         },
+        onSlow: (reason) {
+          if (!mounted || attempt != _attempt) return;
+          setState(() => _slow = true);
+        },
       );
-      if (!mounted) return;
+      if (!mounted || attempt != _attempt) return;
       await UpdateService.instance.installAndExit(file);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || attempt != _attempt) return;
+      if (token.cancelled) return; // 切源/关闭导致的退出不算失败
       setState(() {
         _downloading = false;
         _error = '下载失败：$e';
         _needManual = true;
       });
     }
+  }
+
+  static String _labelOfSource(String url) {
+    final host = Uri.tryParse(url)?.host ?? '';
+    if (host.contains('github.com') || host.contains('githubusercontent.com')) {
+      return '直连 GitHub';
+    }
+    if (host.isEmpty) return '下载源';
+    return '镜像 $host';
+  }
+
+  String get _etaText {
+    final e = _eta;
+    if (e == null) return '--:--';
+    final m = e.inMinutes;
+    final s = e.inSeconds % 60;
+    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
   }
 
   String get _sizeText {
@@ -142,21 +226,44 @@ class _UpdateDialogState extends State<UpdateDialog> {
                     children: [
                       Text('正在下载安装包… ${(_progress * 100).toStringAsFixed(0)}%',
                           style: const TextStyle(color: Color(0xFFBCAAA4), fontSize: 11.5)),
-                      Text(_sizeText,
-                          style: const TextStyle(color: Color(0xFF8D6E63), fontSize: 11.5)),
+                      Text(
+                          '${DownloadStats.formatSpeed(_speed)} · 剩余 $_etaText',
+                          style: const TextStyle(color: Color(0xFFFFD9A0), fontSize: 11.5)),
                     ],
                   ),
+                  const SizedBox(height: 2),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(_sizeText,
+                          style: const TextStyle(color: Color(0xFF8D6E63), fontSize: 11.5)),
+                      if (_sourceLabel.isNotEmpty)
+                        Text('下载源：$_sourceLabel',
+                            style: const TextStyle(color: Color(0xFF8D6E63), fontSize: 11.5)),
+                    ],
+                  ),
+                  if (_slow) ...[
+                    const SizedBox(height: 6),
+                    const Text('下载速度偏慢：可点「切换镜像」或「使用浏览器下载」。',
+                        style: TextStyle(color: Color(0xFFFFB74D), fontSize: 11.5)),
+                  ],
                 ],
               ],
         ],
       ),
       actions: [
-        if (_needManual)
+        if (_slow || _needManual)
           OverlayButton(
-            label: '打开 Releases 页面',
-            width: 170,
+            label: '使用浏览器下载',
+            width: 160,
             onTap: () =>
                 UpdateService.instance.openReleasesPage(r.release.htmlUrl),
+          ),
+        if (_slow && _downloading && _candidates.length > 1)
+          OverlayButton(
+            label: '切换镜像',
+            width: 100,
+            onTap: () => _startDownload(sourceOffset: _sourceOffset + 1),
           ),
         if (!_forced && !_downloading)
           OverlayButton(
@@ -167,7 +274,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
           OverlayButton(
             label: _error == null ? '立即更新' : '重新下载',
             primary: true,
-            onTap: _startDownload,
+            onTap: () => _startDownload(),
           ),
       ],
     );

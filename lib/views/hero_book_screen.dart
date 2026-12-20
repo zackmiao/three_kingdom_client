@@ -8,8 +8,16 @@ import 'components/rank_badge.dart';
 
 /// 武将图鉴：按强度分级展示（BOSS / 强 / 中 / 弱 / 废物），而不是按扩展包。
 /// 为后续的「自制武将」「BOSS 武将」预留了档位（见 [HeroTiers.overrides]）。
+///
+/// 两种使用方式：
+/// - 独立页面：[HeroBookScreen.show]（房间页 / 抽将弹窗里的「武将图鉴」入口）；
+/// - 嵌入页面：[embedded] 为 true 时去掉 Scaffold/AppBar，直接作为
+///   大厅「左侧导航 + 右侧内容区」的「武将图鉴」页内容。
 class HeroBookScreen extends StatefulWidget {
-  const HeroBookScreen({super.key});
+  const HeroBookScreen({super.key, this.embedded = false});
+
+  /// 嵌入模式：不套 Scaffold / AppBar，由外层（大厅内容区）负责标题与背景。
+  final bool embedded;
 
   static Future<void> show(BuildContext context) {
     return Navigator.of(context).push(
@@ -22,53 +30,68 @@ class HeroBookScreen extends StatefulWidget {
 }
 
 class _HeroBookScreenState extends State<HeroBookScreen> {
+  /// 强度档位筛选（null = 全部）
   HeroTier? _tier;
+
+  /// 势力筛选（null = 全部）
+  String? _force;
+
+  /// 搜索关键字（匹配武将名 / 技能名）
+  String _query = '';
+  final TextEditingController _searchController = TextEditingController();
+
+  /// 图鉴固定展示的势力顺序
+  static const List<String> _forceOrder = <String>['魏', '蜀', '吴', '群', '神'];
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  List<HeroModel> _filtered(List<HeroModel> all) {
+    final q = _query.trim();
+    return all.where((h) {
+      if (_force != null && h.force != _force) return false;
+      if (q.isEmpty) return true;
+      if (h.name.contains(q)) return true;
+      for (final s in h.skills) {
+        if (s.name.contains(q)) return true;
+      }
+      return false;
+    }).toList();
+  }
 
   @override
   Widget build(BuildContext context) {
     final all = HeroCatalog.instance.heroes;
+    final filtered = _filtered(all);
     final groups = <HeroTier, List<HeroModel>>{};
-    for (final h in all) {
+    for (final h in filtered) {
       groups.putIfAbsent(HeroTiers.of(h), () => <HeroModel>[]).add(h);
     }
     final visibleTiers = HeroTiers.displayOrder
         .where((t) => groups[t] != null && (_tier == null || _tier == t))
         .toList();
 
-    return Scaffold(
-      backgroundColor: const Color(0xFF14151B),
-      appBar: AppBar(
-        title: Text('武将图鉴 · 共 ${all.length} 位'),
-        backgroundColor: const Color(0xFF24252E),
-        elevation: 0,
-      ),
-      body: all.isEmpty
-          ? const Center(
-              child: Text('尚未获取武将数据，请确认已连接服务端',
-                  style: TextStyle(color: Colors.white54)),
-            )
-          : Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                  child: Row(
-                    children: [
-                      _tierChip('全部', null, all.length, Colors.amber),
-                      for (final t in HeroTiers.displayOrder)
-                        if (groups[t] != null)
-                          _tierChip(t.label, t, groups[t]!.length,
-                              Color(t.colorValue)),
-                      const Spacer(),
-                      Text('按强度分级',
-                          style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.38),
-                              fontSize: 12)),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+    final Widget body;
+    if (all.isEmpty) {
+      body = const Center(
+        child: Text('尚未获取武将数据，请确认已连接服务端',
+            style: TextStyle(color: Colors.white54)),
+      );
+    } else {
+      body = Column(
+        children: [
+          _filterBar(all),
+          Expanded(
+            child: filtered.isEmpty
+                ? const Center(
+                    child: Text('没有符合条件的武将，换个关键字试试',
+                        style: TextStyle(color: Colors.white38, fontSize: 13)),
+                  )
+                : ListView(
+                    padding: const EdgeInsets.fromLTRB(18, 4, 18, 22),
                     children: [
                       for (final t in visibleTiers) ...[
                         _sectionHeader(t, groups[t]!.length),
@@ -88,29 +111,126 @@ class _HeroBookScreenState extends State<HeroBookScreen> {
                       ],
                     ],
                   ),
+          ),
+        ],
+      );
+    }
+
+    if (widget.embedded) return body;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFF14151B),
+      appBar: AppBar(
+        title: Text('武将图鉴 · 共 ${all.length} 位'),
+        backgroundColor: const Color(0xFF24252E),
+        elevation: 0,
+      ),
+      body: body,
+    );
+  }
+
+  /// 顶部筛选区：势力 + 搜索 + 强度档位。
+  Widget _filterBar(List<HeroModel> all) {
+    final Map<String, int> forceCount = <String, int>{};
+    for (final h in all) {
+      forceCount[h.force] = (forceCount[h.force] ?? 0) + 1;
+    }
+    final List<String> forces = <String>[
+      ..._forceOrder,
+      ...forceCount.keys.where((f) => !_forceOrder.contains(f)),
+    ].where((f) => forceCount.containsKey(f)).toList();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _factionChip('全部', null, all.length, const Color(0xFFD4AF37)),
+              for (final f in forces)
+                _factionChip(f, f, forceCount[f] ?? 0, HeroModel.forceColor(f)),
+              SizedBox(
+                width: 210,
+                child: TextField(
+                  controller: _searchController,
+                  style: const TextStyle(color: Color(0xFFF0E3C2), fontSize: 12.5),
+                  onChanged: (v) => setState(() => _query = v),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: '搜索武将 / 技能',
+                    hintStyle: const TextStyle(color: Color(0x66A2947A), fontSize: 12),
+                    prefixIcon: const Icon(Icons.search,
+                        size: 16, color: Color(0xFFD4AF37)),
+                    prefixIconConstraints:
+                        const BoxConstraints(minWidth: 30, minHeight: 30),
+                    filled: true,
+                    fillColor: const Color(0x99000000),
+                    contentPadding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(9),
+                      borderSide: const BorderSide(color: Color(0x44D4AF37)),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(9),
+                      borderSide:
+                          const BorderSide(color: Color(0xFFD4AF37), width: 1.3),
+                    ),
+                  ),
                 ),
-              ],
-            ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _tierChip('全部', null, _filtered(all).length, const Color(0xFFD4AF37)),
+              for (final t in HeroTiers.displayOrder)
+                if (all.any((h) => HeroTiers.of(h) == t))
+                  _tierChip(
+                    t.label,
+                    t,
+                    all.where((h) => HeroTiers.of(h) == t).length,
+                    Color(t.colorValue),
+                  ),
+              Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: Text(
+                  '共 ${_filtered(all).length} 位 · 按强度分级',
+                  style: const TextStyle(color: Color(0x66A2947A), fontSize: 11.5),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _factionChip(String label, String? force, int count, Color color) {
+    final selected = _force == force;
+    return _LobbyLikeChip(
+      label: '$label $count',
+      selected: selected,
+      color: color,
+      onTap: () => setState(() => _force = force),
     );
   }
 
   Widget _tierChip(String label, HeroTier? tier, int count, Color color) {
     final selected = _tier == tier;
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: ChoiceChip(
-        label: Text('$label $count'),
-        selected: selected,
-        selectedColor: color.withValues(alpha: 0.8),
-        backgroundColor: const Color(0xFF2A2B36),
-        side: BorderSide(color: color.withValues(alpha: 0.5)),
-        labelStyle: TextStyle(
-          color: selected ? Colors.white : Colors.white70,
-          fontSize: 12,
-          fontWeight: selected ? FontWeight.bold : FontWeight.normal,
-        ),
-        onSelected: (_) => setState(() => _tier = tier),
-      ),
+    return _LobbyLikeChip(
+      label: '$label $count',
+      selected: selected,
+      color: color,
+      onTap: () => setState(() => _tier = tier),
     );
   }
 
@@ -136,6 +256,54 @@ class _HeroBookScreenState extends State<HeroBookScreen> {
           Text('${tier.tag} 级 · $count 位',
               style: const TextStyle(color: Colors.white38, fontSize: 11)),
         ],
+      ),
+    );
+  }
+}
+
+/// 图鉴筛选用的古风小胶囊（势力 / 强度共用）。
+class _LobbyLikeChip extends StatelessWidget {
+  const _LobbyLikeChip({
+    required this.label,
+    required this.selected,
+    required this.color,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+          decoration: BoxDecoration(
+            color: selected
+                ? color.withValues(alpha: 0.26)
+                : const Color(0x881A150D),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: selected ? color : const Color(0x33D4AF37),
+              width: selected ? 1.3 : 1,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? const Color(0xFFFFF3D0) : const Color(0xFFA2947A),
+              fontSize: 11.5,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            ),
+          ),
+        ),
       ),
     );
   }

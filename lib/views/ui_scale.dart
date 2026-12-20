@@ -19,6 +19,17 @@ double stageScaleOf(BoxConstraints c) {
   return s.clamp(0.5, 2.2);
 }
 
+/// 手机端触控热区兜底：把「至少 40dp」换算成当前舞台逻辑尺寸。
+///
+/// 舞台被整体缩小时（手机会缩到 0.5~0.7 倍），一个 30 单位的按钮实际只有
+/// 15~20dp，手指点不中。布局用此值做最小可点尺寸，桌面端（缩放≈1）保持不变。
+double touchTargetMin(double fallback) {
+  final double s = ScaledStage.lastScale;
+  if (s <= 0) return fallback;
+  final double target = 40.0 / s;
+  return target > fallback ? target : fallback;
+}
+
 /// 把 [child] 按 [scale] 等比放大/缩小到铺满父级：内部仍以
 /// `父级尺寸 / scale` 的逻辑尺寸布局，因此不会溢出，字号与图片也不会糊
 /// （Flutter 的文字是矢量绘制，缩放后依旧清晰）。
@@ -28,6 +39,11 @@ class ScaledStage extends StatelessWidget {
   /// 额外的界面缩放（1.0 = 设计基准）。> 1 时界面元素变大、视野变窄；
   /// 由设置界面里的「界面缩放」驱动。
   final double extraScale;
+
+  /// 最近一次布局实际采用的缩放倍率（舞台逻辑单位 → 屏幕逻辑像素）。
+  /// 手机端触控热区兜底用它把「40dp」换算成舞台单位；
+  /// 桌面端恒为 1 左右，因此不会被放大。
+  static double lastScale = 1.0;
 
   const ScaledStage({super.key, required this.child, this.extraScale = 1.0});
 
@@ -47,6 +63,7 @@ class ScaledStage extends StatelessWidget {
       final double dpr = MediaQuery.maybeOf(context)?.devicePixelRatio ?? 1.0;
       final double dpiBoost = dpr.clamp(1.0, 1.4);
       final double s = stageScaleOf(c) * extra * dpiBoost;
+      lastScale = s;
       if ((s - 1.0).abs() < 0.002) return SizedBox.expand(child: child);
       // 关键：子级逻辑尺寸 = 父级尺寸 / s，再整体缩放 s 倍，
       // 两个轴都恰好铺满，任何宽高比下都不会出现黑边或留白。

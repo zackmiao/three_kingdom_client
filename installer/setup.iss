@@ -7,7 +7,7 @@
 #define AppName "三国杀 · 局域网对战"
 ; 版本号由 build_release.bat 通过 /DAppVersion=x.y.z 传入；单独编译时用下面的默认值
 #ifndef AppVersion
-  #define AppVersion "1.3.2"
+  #define AppVersion "1.4.0"
 #endif
 #define AppPublisher "ThreeKingdom"
 #define AppExeName "game\three_kingdom_client.exe"
@@ -55,7 +55,12 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 
 [Files]
 ; 客户端 Release 全部产物（含 data\、DLL、资源与牌面素材）
-Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}\game"; Flags: ignoreversion recursesubdirs createallsubdirs
+; 精简体量：客户端只会播放 01经典 / 02大厅 / 03鏖战 三首 BGM，
+; 04七夕、05游卡桌游、06Unknow01、07Unknow02 从不被 playBgm 引用（合计约 2.7 MB），
+; 只在打包层排除，源码素材保留，避免无效增量包体。
+; 注意：Flutter Windows 构建产物里的中文路径是 percent-encoded 的（背景音乐 = %E8%83%8C%E6%99%AF%E9%9F%B3%E4%B9%90），
+; Excludes 必须写编码后的路径，写中文原文匹配不到。
+Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}\game"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "data\flutter_assets\assets\audio\handle\%E8%83%8C%E6%99%AF%E9%9F%B3%E4%B9%90\04*,data\flutter_assets\assets\audio\handle\%E8%83%8C%E6%99%AF%E9%9F%B3%E4%B9%90\05*,data\flutter_assets\assets\audio\handle\%E8%83%8C%E6%99%AF%E9%9F%B3%E4%B9%90\06*,data\flutter_assets\assets\audio\handle\%E8%83%8C%E6%99%AF%E9%9F%B3%E4%B9%90\07*"
 ; 服务端 JAR（由 build_release.bat 复制到 dist\server\）
 Source: "..\dist\server\three-kingdom-server.jar"; DestDir: "{app}\server"; Flags: ignoreversion
 ; 服务端启动脚本

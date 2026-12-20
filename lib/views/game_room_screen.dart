@@ -3,10 +3,14 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../models/card_catalog.dart';
+import '../models/card_label.dart';
 import '../models/card_model.dart';
+import '../models/global_aura.dart';
+import '../models/hand_order.dart';
 import '../models/player_mark.dart';
 import '../models/opponent_model.dart';
 import '../models/prompt_rules.dart';
+import '../models/prompt_text.dart';
 import '../models/skill_model.dart';
 import '../models/skill_rarity.dart';
 import '../models/target_rules.dart';
@@ -30,6 +34,8 @@ import 'components/game_background.dart';
 import 'components/equip_strip.dart';
 import 'components/global_overlay.dart';
 import 'components/hand_card_area.dart';
+import 'components/hero_skill_picker_overlay.dart';
+import 'components/seat_swap_overlay.dart';
 import 'components/skill_conversion_overlay.dart';
 import 'components/skill_conversion_spec.dart';
 import 'components/table_seat_card.dart';
@@ -98,6 +104,51 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   String _currentPhaseName = "准备";
 
   List<CardModel> _handCards = [];
+
+  /// 手牌本地顺序（cardId 列表，左→右）：手动理牌 / 按类型 / 按点数后更新。
+  /// 收到 SYNC_STATE 时由 `_reconcileLocalOrder` 保留旧牌相对位置、
+  /// 新摸到的牌追加右侧、已打出的牌自动移除，绝不被服务端顺序粗暴覆盖。
+  final List<int> _localCardOrder = <int>[];
+  final List<int> _localStarOrder = <int>[];
+
+  /// 按本地顺序展示的手牌 / 星牌（索引卡牌解析仍以 `_handCards` / `_starCards` 为准）。
+  List<CardModel> get _orderedHandCards =>
+      _applyLocalOrder(_handCards, _localCardOrder);
+  List<CardModel> get _orderedStarCards =>
+      _applyLocalOrder(_starCards, _localStarOrder);
+
+  List<CardModel> _applyLocalOrder(List<CardModel> cards, List<int> order) =>
+      HandOrder.apply(cards, order);
+
+  /// 服务端手牌更新后调和本地顺序：保留旧牌相对位置、新摸到的牌追加右侧、已打出移除。
+  void _reconcileLocalOrder(List<CardModel> cards, List<int> order) =>
+      HandOrder.reconcile(cards, order);
+
+  bool _sameIds(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  /// 手动理牌落位 / 排序按钮回传的新顺序（cardId 左→右）。
+  void _onHandReorder(List<int> ids) {
+    if (!_sameIds(ids, _orderedHandCards.map((c) => c.cardId).toList())) {
+      _refresh(() => _localCardOrder
+        ..clear()
+        ..addAll(ids));
+    }
+  }
+
+  void _onStarReorder(List<int> ids) {
+    if (!_sameIds(ids, _orderedStarCards.map((c) => c.cardId).toList())) {
+      _refresh(() => _localStarOrder
+        ..clear()
+        ..addAll(ids));
+    }
+  }
+
   List<SkillModel> _skills = [];
   List<OpponentModel> _opponents = [];
 
@@ -117,6 +168,30 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   final Map<String, String> _equipPoint = <String, String>{};
   List<String> _judgeAreaCards = [];
   List<PlayerMark> _myMarks = [];
+
+  /// 全局光环（服务端 SYNC_STATE `AURAS:` 段，如【向死存魏】）：
+  /// 在顶部全局状态栏显示为暗红/金色小徽章（悬停/点击看效果说明）。
+  List<GlobalAura> _auras = <GlobalAura>[];
+
+  /// 【潜龙】等动态获得的衍生技铭牌：座位 id → 技能名列表（只记开局之后新出现的白名单技能，
+  /// 只显示技能名）。由 `_noteGainedSkills` 在每次 SYNC_STATE 解析技能表后维护。
+  final Map<String, List<String>> _gainedSkillTags = <String, List<String>>{};
+
+  /// 每个座位首次同步时的技能名基线（用于区分初始技能与「后获得」的衍生技）。
+  final Map<String, Set<String>> _skillBaseline = <String, Set<String>>{};
+
+  /// 【爵制】多选弃牌：至少 2 张手牌，提示栏末尾实时显示点数之和 mod 13 的余数（0 显示 13）。
+  bool _isJueZhiPick = false;
+
+  /// 【神鲁肃·定州】交牌多选：恰好 X 张手牌/装备牌（与【爵制】同一套多选状态机）。
+  bool _isDingZhouPick = false;
+  int _dingZhouNeed = 0;
+
+  /// 正在等待玩家应答的浮层名（如 `[[SEATSWAP]]` / `[[HEROPICK]]` / 追思选将面板）。
+  /// 服务端发完这类提示后紧接着还会发一条 ASK_ACTION（出牌循环继续询问），
+  /// 若不做保留，`_purgeStaleOverlays` 会把刚弹出的面板当成过期浮层立刻关掉
+  /// —— 表现为「点了追思，面板一闪就没了 / 没反应」。关闭浮层时清除。
+  String? _pinnedOverlay;
 
   /// 【克己】本阶段的发动次数以服务端公开标记「克己 X」为准（MarkDisplay 下发），
   /// 客户端不再保留本地掩码，避免回合判定错误导致选项被永久置灰。
@@ -203,8 +278,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       _skillLineFromId = fromId;
       _skillLineToId = toId;
     });
-    Timer(const Duration(milliseconds: 1200), () {
-      if (!mounted || gen != _skillLineGen) return;
+    _later(const Duration(milliseconds: 1200), () {
+      if (gen != _skillLineGen) return;
       _refresh(() {
         _skillLineFromId = null;
         _skillLineToId = null;
@@ -266,6 +341,11 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   final ValueNotifier<int> _boardRev = ValueNotifier<int>(0);
   final ValueNotifier<int> _handRev = ValueNotifier<int>(0);
   final ValueNotifier<int> _promptRev = ValueNotifier<int>(0);
+  /// 特效层（飞牌 / 席位飘字 / 爆点 / 横幅 / 中央大字）专用重建通知器：
+  /// 只有特效真正增删时才重建，不再跟着每次 `_refresh` 空转。
+  final ValueNotifier<int> _fxRev = ValueNotifier<int>(0);
+  /// 一次性计时器登记表（dispose 时统一取消）。
+  final Set<Timer> _transientTimers = <Timer>{};
 
   /// 全局坐标 → 战局舞台坐标（ScaledStage 内部空间）
   Offset? _toStage(Offset global) {
@@ -494,6 +574,11 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   bool _isMyTurn = false;
   String? _askPrompt;
 
+  /// 本阶段的「基准提示」：服务端最近一次 ASK 的原文（进入技能选择前拍快照）。
+  /// 再次点击技能取消 / 点底部【取消】时用它恢复原本的操作栏（【确定】/【结束出牌】）。
+  String? _phasePrompt;
+  bool _phaseConfirmAsk = false;
+
   /// 选择性技能的底部横排按钮条（选项 + 取消 + 倒计时）。
   /// 非空时在底部提示条正上方渲染，替代中央 AncientChoiceOverlay 列表；
   /// 【谋弈】与谋曹丕专属面板仍走各自的中央面板。
@@ -523,9 +608,10 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     return (a, b);
   }
 
-  /// 剥掉机读标记后的提示文案（给玩家看的那一份）。
-  String get _askPromptText =>
-      (_askPrompt ?? '').replaceAll(RegExp(r'\s*\[\[COUNT:\d+-\d+\]\]'), '').trim();
+  /// 剥掉机读载荷后的提示文案（给玩家看的那一份），实现见 [cleanAskPrompt]。
+  /// 服务端会下发 `[[COUNT:min-max]]`、`[[CHAINJUDGE:...]]` 这类标记，以及
+  /// `|CAND|…`、`|TRICK|…`、`|0~选项|1~选项` 这类选项载荷，全部不显示给玩家。
+  String get _askPromptText => cleanAskPrompt(_askPrompt);
 
   /// 濒死救援「还需几张【桃】」：由服务端提示文案 `还需 N 张【桃】` 解析，非求桃时为 0。
   int get _dyingNeed {
@@ -620,6 +706,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   void initState() {
     super.initState();
     _subscription = _socket.packetStream.listen(_handlePacket);
+    // 判定展台（【慧识】常驻）里的【✓ 继续】/【✕ 停止】按钮直接回包给服务端。
+    JudgeStage.instance.onRespond = _sendResponse;
     // 对局背景音乐（鏖战/经典由血量自动切换，见 _syncBgm）
     AudioService.instance.playBgm('classic');
     // 预加载牌局常用音效：技能/按钮点击时零 IO 同步发声，避免交互卡顿
@@ -670,16 +758,75 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
 
   /// 供拆分到 part 文件里的扩展方法安全触发重建（扩展方法内直接调 setState 会触发 protected 警告）。
   ///
-  /// 局部刷新：变更前后各取一次「牌桌 / 手牌」特征串，只有真正变化的那一层才重建。
-  /// 打开转化面板、切换声明项、弹出古风选择层等只影响提示条与手牌的操作，
-  /// 不会再连累整张牌桌（全部 TableSeatCard）重绘。
+  /// 事件钩子：无论状态如何变化，只要走到这里就说明「有状态变了」。
+  /// 局部刷新：变更前后各取一次「牌桌 / 手牌 / 特效」特征串，只有真正变化的那一层才重建。
+  /// 注意：**不再调用根 setState**（那会让 Scaffold / 舞台 / 所有非缓存子层整棵重建）。
+  /// 所有依赖状态的 UI 都已拆成订阅 ValueNotifier 的局部层：
+  /// 牌桌 `_boardRev`、手牌/底栏 `_handRev`、提示条 `_promptRev`、特效 `_fxRev`。
   void _refresh(VoidCallback fn) {
     final boardBefore = _boardSignature();
     final handBefore = _handSignature();
-    setState(fn);
+    final fxBefore = _fxSignature();
+    fn();
     if (_boardSignature() != boardBefore) _boardRev.value++;
     if (_handSignature() != handBefore) _handRev.value++;
+    if (_fxSignature() != fxBefore) _fxRev.value++;
     _promptRev.value++; // 提示条极轻量：任何状态变化都允许重建
+  }
+
+  /// 特效层重建特征串：只有特效列表 / 横幅 / 中央飘字变化才重建特效层。
+  String _fxSignature() {
+    final sb = StringBuffer()
+      ..write(_bannerVisible)
+      ..write('|')
+      ..write(_bannerText)
+      ..write('|')
+      ..write(_flashSeq)
+      ..write('|')
+      ..write(_flashText)
+      ..write('|')
+      ..write(_flashColor.toARGB32());
+    for (final f in _flying) {
+      sb
+        ..write(';')
+        ..write(f.seq);
+    }
+    sb.write('|');
+    for (final f in _seatFloats) {
+      sb
+        ..write(';')
+        ..write(f.seq);
+    }
+    sb.write('|');
+    for (final b in _bursts) {
+      sb
+        ..write(';')
+        ..write(b.seq);
+    }
+    sb.write('|');
+    for (final f in _immuneFx) {
+      sb
+        ..write(';')
+        ..write(f.seq);
+    }
+    return sb.toString();
+  }
+
+  /// 一次性计时器统一登记：组件销毁时全部取消，避免退房后残留回调继续触碰已销毁状态。
+  /// 强制重建根层。根 `build` 已不读对局状态，只有「设置改了 / 要打开战况抽屉 /
+  /// 登录态变化」这类根 build 才读取的东西才需要走这里（在扩展里 `setState` 不可用）。
+  void _rebuildRoot() {
+    if (mounted) setState(() {});
+  }
+
+  void _later(Duration d, void Function() fn) {
+    late final Timer t;
+    t = Timer(d, () {
+      _transientTimers.remove(t);
+      if (!mounted) return;
+      fn();
+    });
+    _transientTimers.add(t);
   }
 
   /// 牌桌层重建特征串：_buildBoard 读取的全部状态（席位/中央结算/选目标/特效标记）。
@@ -690,6 +837,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       ..write(_currentPhaseName)
       ..write('|')
       ..write(_gameMode)
+      ..write('|')
+      ..write(_deckInfo)
       ..write('|')
       ..write(_roundNo)
       ..write('|')
@@ -764,7 +913,15 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       ..write('|')
       ..write(_myMarks.map((m) => '${m.name}${m.count}${m.desc}').join(','))
       ..write('|')
-      ..write(_skills.map((s) => s.name).join(','))
+      ..write(_skills
+          .map((s) => '${s.name}:${s.sealedRounds}:${s.immuneCooldown}')
+          .join(','))
+      ..write('|')
+      ..write(_auras.map((a) => '${a.name}:${a.desc}').join(','))
+      ..write('|')
+      ..write(_gainedSkillTags.entries
+          .map((e) => '${e.key}=${e.value.join("/")}')
+          .join(','))
       ..write('|')
       ..write(_isDead)
       ..write(_myFlipped)
@@ -776,7 +933,13 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       ..write(_wuguPickerId)
       ..write(_wuguSlots.length)
       ..write('|')
-      ..write(_keJiUsedMask);
+      ..write(_keJiUsedMask)
+      // 座次变化（服务端座次调整广播 / 换位）必须触发牌桌层重建：
+      // 环形摆位与每张武将卡下方的「N号位」徽章都直接读这些字段。
+      ..write('|')
+      ..write(_mySeat)
+      ..write('/')
+      ..write(_seatCount);
     for (final o in _opponents) {
       sb
         ..write(';')
@@ -799,7 +962,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
         ..write(o.faction)
         ..write(o.shield)
         ..write(o.exileCount)
-        ..write(o.dying);
+        ..write(o.dying)
+        ..write(o.seatNo);
     }
     return sb.toString();
   }
@@ -808,7 +972,10 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   String _handSignature() {
     return <Object?>[
       _handCards.length,
-      _handCards.map((c) => '${c.index}:${c.typeKey}:${c.asTransformed}').join(','),
+      _handCards.map((c) => '${c.index}:${c.typeKey}:${c.asTransformed}:${c.deadSoldier}').join(','),
+      // 本地理牌 / 排序顺序：变化时同样触发手牌层重置位（AnimatedPositioned 平滑滑行）
+      _localCardOrder.join(','),
+      _localStarOrder.join(','),
       _selectedIndices.join(','),
       _starCards.map((c) => '${c.index}:${c.typeKey}').join(','),
       _selectedStarIndices.join(','),
@@ -817,6 +984,9 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       _askPrompt,
       _isResponding,
       _isDiscardPhase,
+      _isJueZhiPick,
+      _isDingZhouPick,
+      _dingZhouNeed,
       _discardRequired,
       _isConfirmAsk,
       _wuxieAskId,
@@ -836,7 +1006,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       _lieGongNormalizesSha,
       _shaUsable,
       _wineUsedThisTurn,
-      _skills.map((s) => s.name).join(','),
+      _skills.map((s) => '${s.name}:${s.sealedRounds}:${s.immuneCooldown}').join(','),
+      (_gainedSkillTags[widget.playerId] ?? const <String>[]).join(','),
       _weapon,
       _armor,
       _defHorse,
@@ -876,6 +1047,10 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   /// 统一口径：只要当前声明的转化牌名是 閃 / 桃 / 酒 / 無懈可擊，一律判定为无需选目标
   /// （needsTarget = false），点选源牌后直接亮起【确定】打出 / 使用，绝不拉红线。
   bool _computeTargetSelecting() {
+    // 确认型技能（慧识 / 佐幸 / 扬威 / 乱武）：点技能只点亮底部【确定】待确认，
+    // 此时不进入选目标态（否则全场会误亮跳动宝剑）。
+    // 【慧识】的交牌目标要等连续判定全部结束后，由服务端下发【选择目标】再点选。
+    if (_pendingSkill != null) return false;
     // 【天妒】印全局锦囊（无中生有 / 桃园 / 五谷 / 南蛮 / 万箭）时不需要点角色，
     // 否则会造成全员「跳动宝剑」的误导高亮。
     if (_activeSkill == '天妒' && !_tianDuNeedsTarget) return false;
@@ -911,6 +1086,10 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   late final Widget _bottomLayer = _BottomLayer(this);
   late final Widget _promptLayer = _PromptLayer(this);
   late final Widget _conversionLayerWidget = _ConversionLayer(this);
+  late final Widget _identityLayer = _IdentityLayer(this);
+  late final Widget _statusLayer = _StatusLayer(this);
+  late final Widget _effectsLayer = _EffectsLayer(this);
+  late final Widget _wuGuLayer = _WuGuLayer(this);
 
   @override
   void dispose() {
@@ -924,8 +1103,17 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     _boardRev.dispose();
     _handRev.dispose();
     _promptRev.dispose();
+    _fxRev.dispose();
+    for (final t in _transientTimers) {
+      t.cancel();
+    }
+    _transientTimers.clear();
     // 对局结束时清空所有未完成的浮层（未 await 的 Future 统一收到 null）
     GlobalOverlays.instance.clearAll();
+    if (JudgeStage.instance.onRespond == _sendResponse) {
+      JudgeStage.instance.onRespond = null;
+    }
+    JudgeStage.instance.reset();
     _wuguCloseTimer?.cancel();
     _waitingTimer?.cancel();
     _wuxieAskTimer?.cancel();
@@ -953,14 +1141,18 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isDrunk = _myMarks.any((m) => m.name.contains('酒'));
-
+    // 根 build 刻意不读取任何对局状态：所有状态变化都通过 _boardRev/_handRev/
+    // _promptRev/_fxRev 通知到各自的局部层（见下方各 Layer 组件），
+    // 因此弹窗开合 / 悬停 / 倒计时走动 / 手牌点选都不会重建整棵树。
     return Scaffold(
       key: _scaffoldKey,
       backgroundColor: const Color(0xFF0D0906),
       endDrawer: _buildLogDrawer(),
       // 窗口放大（尤其全屏）时整体等比放大，键盘区/卡牌/字号一起变大
-      body: ScaledStage(
+      // 手机端外层再套 SafeArea：避开刘海/挖孔（左侧摄像头）与底部手势条；
+      // 桌面端窗口没有 insets，这层等价于空操作。
+      body: SafeArea(
+        child: ScaledStage(
         extraScale: AppSettings.instance.uiScale,
         // 说明：这里刻意不再挂 MouseRegion.onHover —— 指示线只在「按住卡牌拖拽」时出现，
         // 单纯点击/悬停选中【杀】只会抬起高亮 + 目标席位跳剑，不再跟随鼠标画红线。
@@ -980,8 +1172,21 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                       children: [
                         Column(
                           children: [
-                            const SizedBox(height: 46),
-                            Expanded(child: _boardLayer),
+                            // 顶部留白 = 胶囊按钮的实际触控高度（手机端 ≥40dp），
+                            // 保证席位卡顶排不与右上角按钮重叠（桌面约 50，与旧值 46 基本一致）。
+                            SizedBox(height: touchTargetMin(22) + 10),
+                            // 五谷丰登展台只允许占用「牌桌区域」（手牌区顶边以上）：
+                            // 放进 Expanded 里 → 永远不会压住底部手牌区 / 提示条，
+                            // 也不会拦截手牌与【确定/取消】的点击（无懈询问期间可正常响应）。
+                            Expanded(
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  _boardLayer,
+                                  _wuGuLayer,
+                                ],
+                              ),
+                            ),
                             SizedBox(height: bottomH, child: _bottomLayer),
                           ],
                         ),
@@ -998,11 +1203,11 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
                 },
               ),
               // 左上：身份局势
-              Positioned(left: 12, top: 8, child: _buildIdentityPanel()),
+              Positioned(left: 12, top: 8, child: _identityLayer),
               // 右上：牌堆 / 轮次 / 倒计时
-              Positioned(right: 12, top: 8, child: _buildStatusCapsule(isDrunk)),
+              Positioned(right: 12, top: 8, child: _statusLayer),
               // 特效层
-              ..._buildEffects(),
+              Positioned.fill(child: _effectsLayer),
               // 准星线：仅在按住卡牌拖拽时出现，只重绘这一层
               Positioned.fill(child: IgnorePointer(child: _buildAimLayer())),
               // 技能转化浮层（通用组件 SkillConversionOverlay）
@@ -1012,6 +1217,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
               // 这里不再重复挂载，否则同一份 GlobalOverlays 会被两个图层各画一遍。
             ],
           ),
+        ),
       ),
     );
   }
@@ -1074,7 +1280,9 @@ class _BottomLayerState extends State<_BottomLayer> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.host._buildBottomBar();
+  Widget build(BuildContext context) => RepaintBoundary(
+        child: widget.host._buildBottomBar(),
+      );
 }
 
 /// 悬浮提示条层：倒计时秒数 / 提示文案变化只重建这一条。
@@ -1106,7 +1314,9 @@ class _PromptLayerState extends State<_PromptLayer> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.host._buildPromptBar();
+  Widget build(BuildContext context) => RepaintBoundary(
+        child: widget.host._buildPromptBar(),
+      );
 }
 
 /// 技能转化浮层（中央古风面板 + 无极暗角）：只在手牌特征串变化时重建。
@@ -1135,5 +1345,137 @@ class _ConversionLayerState extends State<_ConversionLayer> {
   }
 
   @override
-  Widget build(BuildContext context) => widget.host._buildConversionLayer();
+  Widget build(BuildContext context) => RepaintBoundary(
+        child: widget.host._buildConversionLayer(),
+      );
+}
+
+/// 左上「身份局势」层：仅随 `_promptRev`（任何 `_refresh`）重建这一小块。
+class _IdentityLayer extends StatefulWidget {
+  final _GameRoomScreenState host;
+  const _IdentityLayer(this.host);
+  @override
+  State<_IdentityLayer> createState() => _IdentityLayerState();
+}
+
+class _IdentityLayerState extends State<_IdentityLayer> {
+  @override
+  void initState() {
+    super.initState();
+    widget.host._promptRev.addListener(_tick);
+  }
+
+  void _tick() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    widget.host._promptRev.removeListener(_tick);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+        child: widget.host._buildIdentityPanel(),
+      );
+}
+
+/// 右上状态胶囊层：牌堆/轮次/体力/护甲/光环/倒计时/BGM/退出。
+/// 倒计时圆环内部自己订阅 `_secondsVN`，本层只随 `_promptRev` 重建。
+class _StatusLayer extends StatefulWidget {
+  final _GameRoomScreenState host;
+  const _StatusLayer(this.host);
+  @override
+  State<_StatusLayer> createState() => _StatusLayerState();
+}
+
+class _StatusLayerState extends State<_StatusLayer> {
+  @override
+  void initState() {
+    super.initState();
+    widget.host._promptRev.addListener(_tick);
+  }
+
+  void _tick() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    widget.host._promptRev.removeListener(_tick);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isDrunk =
+        widget.host._myMarks.any((m) => m.name.contains('酒'));
+    return RepaintBoundary(
+      child: widget.host._buildStatusCapsule(isDrunk),
+    );
+  }
+}
+
+/// 特效层：飞牌 / 席位飘字 / 爆点 / 横幅 / 中央大字，只在 `_fxRev` 变化时重建。
+class _EffectsLayer extends StatefulWidget {
+  final _GameRoomScreenState host;
+  const _EffectsLayer(this.host);
+  @override
+  State<_EffectsLayer> createState() => _EffectsLayerState();
+}
+
+class _EffectsLayerState extends State<_EffectsLayer> {
+  @override
+  void initState() {
+    super.initState();
+    widget.host._fxRev.addListener(_tick);
+  }
+
+  void _tick() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    widget.host._fxRev.removeListener(_tick);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: widget.host._buildEffects(),
+        ),
+      );
+}
+
+/// 五谷丰登展台层：只在 `_boardRev` 变化时重建（展台内容属于牌桌状态）。
+class _WuGuLayer extends StatefulWidget {
+  final _GameRoomScreenState host;
+  const _WuGuLayer(this.host);
+  @override
+  State<_WuGuLayer> createState() => _WuGuLayerState();
+}
+
+class _WuGuLayerState extends State<_WuGuLayer> {
+  @override
+  void initState() {
+    super.initState();
+    widget.host._boardRev.addListener(_tick);
+  }
+
+  void _tick() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    widget.host._boardRev.removeListener(_tick);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.host._buildWuGuStageLayer();
 }

@@ -27,12 +27,18 @@ const Map<String, String> heroAssetIds = {
   '谋贾诩': 'mou_jiaxu',
   '谋郭嘉': 'mou_guojia',
   '神荀彧': 'shen_xunyu',
+  '神郭嘉': 'shen_guojia',
   '谋马超': 'mou_machao',
   '谋曹丕': 'mou_caopi',
   '谋张角': 'mou_zhangjiao',
   '谋吕蒙': 'mou_lvmeng',
   '傅佥': 'fuqian',
   '界徐盛': 'jiexusheng',
+  '公孙康': 'gongsunkang',
+  '曹髦': 'caomao',
+  '裴秀': 'peixiu',
+  '神鲁肃': 'shenlusu',
+  '司马师': 'simashi',
   // 使命前（火计/看破）用基础立绘；使命成功（觉醒）后切到第二形态立绘，
   // 由 TableSeatCard 按公开标记「观星」切换（两张图已按手杀原画顺序对调）。
   '谋诸葛亮': 'mou_zhugeliang_2',

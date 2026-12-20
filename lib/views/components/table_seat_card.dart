@@ -1,5 +1,4 @@
-import 'dart:math' as math;
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../models/card_model.dart';
 import '../../models/hero_model.dart';
@@ -85,6 +84,17 @@ class TableSeatCard extends StatelessWidget {
   /// 渲染在身份角标正下方的古风小铭牌上；空列表则不显示。
   final List<String> gainedSkills;
 
+  /// 当前回合的倒计时（每秒变化）。只有当前回合的席位卡会订阅它，
+  /// 用来在卡框下沿画一条细进度条，替代旧的「出牌阶段思考中…」大胶囊。
+  final ValueListenable<int>? turnSeconds;
+
+  /// 本轮倒计时总秒数（turnSeconds 的分母）
+  final int turnTotalSeconds;
+
+  /// 主视角装备栏（equipOverlay）实际使用的缩放系数，
+  /// 席位卡据此把标记条抬到装备栏正上方、绝不重叠。
+  final double equipOverlayScale;
+
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final Function(CardModel droppedCard, String targetId)? onCardDropped;
@@ -132,6 +142,9 @@ class TableSeatCard extends StatelessWidget {
     this.wuxieTrick = '',
     this.lordTags = const [],
     this.gainedSkills = const [],
+    this.turnSeconds,
+    this.turnTotalSeconds = 0,
+    this.equipOverlayScale = 0.85,
     this.onTap,
     this.onLongPress,
     this.onCardDropped,
@@ -141,15 +154,25 @@ class TableSeatCard extends StatelessWidget {
   // 把更多空间让给中央出牌结算台与手牌区。
   static const double w = 126;
   static const double cardH = 168;
-  static const double bubbleH = 22;
-  static const double h = cardH + bubbleH;
+  /// 旧版「出牌阶段思考中…」胶囊占的高度。现已改为卡框下沿的细进度条（高度并入卡框内部），
+  /// 这里保留常量名以便外部按总高计算时不用改公式，值恒为 0。
+  static const double bubbleH = 0;
+  // 武将牌面正下方的独立信息栏（玩家名 + 手牌数 + 距离）：
+  // 手牌数/名字从立绘里搬出来后，标记长条与装备栏都不再与它们互相遮挡。
+  static const double infoH = 16;
+  static const double h = cardH + bubbleH + infoH;
 
   static const List<String> _cnNums = ['一', '二', '三', '四', '五', '六', '七', '八'];
 
-  /// 衍生技白名单：只有这些技能是通过觉醒/使命「后获得」的，
+  /// 衍生技白名单：只有这些技能是通过觉醒/使命/潜龙「后获得」的，
   /// 才会以铭牌形式挂在身份角标下方（避免把初始技能也重复展示）。
-  /// 谋诸葛亮使命成功后获得【观星】【空城】，服务端会分别撒布公开标记。
-  static const Set<String> gainedSkillNames = {'渡江', '观星', '空城'};
+  /// 谋诸葛亮使命成功后获得【观星】【空城】，神郭嘉觉醒后获得【天翊】觉醒状态，
+  /// 谋吕蒙觉醒后获得【渡江】；曹髦【潜龙】动态获得【清正】【酒诗】【放逐】【决进】。
+  /// 服务端会分别通过技能列表（SKILLS / OPPSKILLS）或公开标记下发，
+  /// 客户端只把「开局之后新出现」的白名单技能当衍生技（见 _noteGainedSkills）。
+  static const Set<String> gainedSkillNames = {
+    '渡江', '观星', '空城', '天翊', '清正', '酒诗', '放逐', '决进',
+  };
 
   /// 觉醒技铭牌：只认服务端公开标记（MarkDisplay 对已觉醒的谋吕蒙撒布一条「渡江」标记），
   /// 白名单过滤保证角标下方只出现觉醒技名，不会出现【克己】这类基础技或【夺荆】这类衍生技。
@@ -310,11 +333,58 @@ class TableSeatCard extends StatelessWidget {
   }
 
   /// 竖向勾玉：颜色随血量比例变化
+  ///
+  /// 体力上限 > 5（神郭嘉加体力上限、主公加成等）时改为 `当前/上限` 数字，
+  /// 避免 6~10 个圆点竖排把卡框撑爆或挤压布局。
   Widget _hpDotsVertical(double k) {
     final ratio = maxHp <= 0 ? 0.0 : hp / maxHp;
     final color = ratio > 0.6
         ? const Color(0xFF66BB6A)
         : (ratio > 0.3 ? const Color(0xFFFFCA28) : const Color(0xFFEF5350));
+    if (maxHp > 5) {
+      // 体力上限 > 5（神郭嘉加体力上限等）：左侧竖条里用竖排大号数字，
+      // 上方血滴图标，下方大号「当前」，再下面细线 + 上限数字。
+      // 带深色描边阴影，醒目且不会把 6~10 个勾玉塞进卡框。
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('♥',
+              style: TextStyle(
+                  fontSize: 10 * k,
+                  height: 1.0,
+                  color: color,
+                  shadows: const [
+                    Shadow(color: Colors.black, blurRadius: 3, offset: Offset(0, 1)),
+                  ])),
+          SizedBox(height: 1 * k),
+          Text('$hp',
+              style: TextStyle(
+                  fontSize: 17 * k,
+                  height: 1.0,
+                  fontWeight: FontWeight.w900,
+                  color: color,
+                  shadows: const [
+                    Shadow(color: Colors.black, blurRadius: 4, offset: Offset(0, 1)),
+                    Shadow(color: Color(0xCC000000), blurRadius: 2, offset: Offset(0, 0)),
+                  ])),
+          Container(
+            width: 12 * k,
+            height: 1.2 * k,
+            margin: EdgeInsets.symmetric(vertical: 1.5 * k),
+            color: Colors.white38,
+          ),
+          Text('$maxHp',
+              style: TextStyle(
+                  fontSize: 11 * k,
+                  height: 1.0,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white70,
+                  shadows: const [
+                    Shadow(color: Colors.black, blurRadius: 3, offset: Offset(0, 1)),
+                  ])),
+        ],
+      );
+    }
     final count = maxHp.clamp(1, 8);
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -639,25 +709,25 @@ class TableSeatCard extends StatelessWidget {
     // fillHeight 用于主视角：跟手牌区等高，让右下区域被武将卡填满。
     // fillHeight 是「整张卡（含下方 22px 状态气泡）」的总高：
     // 内部卡面必须扣掉 bubbleH，否则父级按总高约束时会溢出 22px。
-    final cardHeight =
-        fillHeight != null ? fillHeight! - bubbleH : (compact ? 240.0 : cardH);
+    final cardHeight = fillHeight != null
+        ? fillHeight! - bubbleH - infoH
+        : (compact ? 240.0 - infoH : cardH);
     // 内部元素缩放系数：主视角（compact）放大，让名字/勾玉/角标清晰可读
     // 紧凑（主视角）卡片：按实际可用高度等比缩放内容，避免固定 1.16 在小高度下溢出
     final double k = compact ? (cardHeight / 232.0).clamp(0.72, 1.15).toDouble() : 1.0;
     final double stripW = 24 * k;
-    final double diamondSize = 20 * k;
-    final double diamondLeft = stripW + 3;
     // 装备栏（自己/对手同一套 EquipStrip，画在卡片底部内侧）实际占用的高度：
-    // 手牌数菱形、昵称、距离角标一律抬到装备栏上方的安全区，互不遮挡。
+    // 状态标记长条一律抬到装备栏上方的安全区，不再互相遮挡。
+    // 装备栏字号/行高收小：紧凑区域只占底部一小条（⚔ ♠6 青釭剑），
+    // 把更多立绘留给标记条与左侧竖条。
+    final double equipScale =
+        equipOverlay != null ? equipOverlayScale : (k * 0.85);
     final int equipRows =
         equipOverlay != null ? equipRowCount : _equipRows().length;
     final double equipBandH =
-        equipRows == 0 ? 0.0 : EquipStrip.heightFor(equipRows, k);
-    final double diamondBottom = 22 * k + equipBandH;
-    // 名字左边界必须让开左下角的菱形手牌数，否则会被压住开头几个字
-    final double nameLeft = diamondLeft + diamondSize + 4;
+        equipRows == 0 ? 0.0 : EquipStrip.heightFor(equipRows, equipScale);
+    final double marksBottom = equipBandH + 4 * k;
     final double statusLeft = stripW + 2;
-    final double distBottom = diamondBottom + diamondSize + 4;
 
     final card = DragTarget<CardModel>(
       onWillAcceptWithDetails: (details) => !isMe && alive,
@@ -766,7 +836,7 @@ class TableSeatCard extends StatelessWidget {
                                 ? '谋诸葛亮·觉醒'
                                 : hero,
                           ),
-                          // 底部渐变，压住名字
+                          // 底部渐变，压住立绘下沿（玩家名/手牌数已移到卡框下方独立信息栏）
                           Positioned(
                             left: 0,
                             right: 0,
@@ -782,22 +852,6 @@ class TableSeatCard extends StatelessWidget {
                                     Colors.black.withValues(alpha: 0.85)
                                   ],
                                 ),
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            left: nameLeft,
-                            right: 6,
-                            bottom: diamondBottom,
-                            child: Text(
-                              name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11 * k,
-                                fontWeight: FontWeight.bold,
-                                color: isMe ? const Color(0xFF7FE7FF) : Colors.white,
-                                shadows: const [Shadow(color: Colors.black, blurRadius: 4)],
                               ),
                             ),
                           ),
@@ -840,54 +894,17 @@ class TableSeatCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        for (final s in _gainedTags.take(2))
+                        // 潜龙最多会一次点亮 4 个衍生技（清正 / 酒诗 / 放逐 / 决进），
+                        // 铭牌栏全部展示，不再只取前 2 个。
+                        for (final s in _gainedTags.take(4))
                           _GainedSkillTag(text: s, scale: k),
                         for (final t in _conversionTags.take(2))
                           _ConversionSkillTag(tag: t, scale: k),
                       ],
                     ),
                   ),
-                // 手牌数菱形（左下）
-                Positioned(
-                  left: diamondLeft,
-                  bottom: diamondBottom,
-                  child: Transform.rotate(
-                    angle: math.pi / 4,
-                    child: Container(
-                      width: diamondSize,
-                      height: diamondSize,
-                      decoration: BoxDecoration(
-                        color: const Color(0xE6B8860B),
-                        border: Border.all(color: const Color(0xFFFFE082), width: 0.8),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                      child: Transform.rotate(
-                        angle: -math.pi / 4,
-                        child: Center(
-                          child: Text('$handCount',
-                              style: TextStyle(
-                                  fontSize: 10 * k,
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.bold)),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                // 状态角标
-                if (distance > 1 && !isMe)
-                  Positioned(
-                    left: statusLeft,
-                    bottom: distBottom,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 0.5),
-                      decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.7),
-                          borderRadius: BorderRadius.circular(3)),
-                      child: Text('距$distance',
-                          style: TextStyle(fontSize: 7.5 * k, color: Colors.white70)),
-                    ),
-                  ),
+                // 手牌数与玩家名已移到卡框正下方的独立信息栏（见 build 末尾），
+                // 这里不再叠加在立绘上，标记长条与装备栏也就不会压住它们。
                 if (isChained)
                   Positioned(
                     right: 3,
@@ -1071,7 +1088,7 @@ class TableSeatCard extends StatelessWidget {
                   Positioned(
                     left: stripW + 5 * k,
                     right: 5 * k,
-                    bottom: cardHeight * 0.30,
+                    bottom: marksBottom,
                     child: Wrap(
                       alignment: WrapAlignment.start,
                       spacing: 3 * k,
@@ -1090,20 +1107,26 @@ class TableSeatCard extends StatelessWidget {
                     ),
                   ),
                 // 装备栏：主视角传入交互式 equipOverlay（_buildEquipOverlay），
-                // 对手用同一套 EquipStrip 渲染在卡片底部内侧（覆盖原画下沿，不再另起一条压住下方胶囊）
+                // 对手用同一套 EquipStrip；统一贴在立绘区最底部，且左边界严格从
+                // stripW 开始 —— 绝不侵入左侧竖条（势力字 / 竖排武将名 / 体力区）。
                 if (equipOverlay != null)
-                  equipOverlay!
+                  Positioned(
+                    left: stripW,
+                    right: 0,
+                    bottom: 0,
+                    child: equipOverlay!,
+                  )
                 else
                   Positioned(
                     left: stripW,
                     right: 0,
                     bottom: 0,
                     child: EquipStrip(
-                      scale: k,
+                      scale: equipScale,
                       rows: _equipRows(),
                       trailing: Text(seatChar,
                           style: TextStyle(
-                              fontSize: 9 * k,
+                              fontSize: 9 * equipScale,
                               color: const Color(0xFFFFD54F),
                               fontWeight: FontWeight.bold)),
                     ),
@@ -1136,6 +1159,20 @@ class TableSeatCard extends StatelessWidget {
                           color: Colors.black87, borderRadius: BorderRadius.circular(2)),
                       child: const Text('可选',
                           style: TextStyle(fontSize: 6.5, color: Color(0xFFFFD54F))),
+                    ),
+                  ),
+                // 当前回合：紧贴卡框下沿的细长进度条（替代旧「出牌阶段思考中…」大胶囊）
+                if (isCurrentTurn)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    height: 3.5 * k,
+                    child: IgnorePointer(
+                      child: _TurnProgressBar(
+                        seconds: turnSeconds,
+                        total: turnTotalSeconds,
+                      ),
                     ),
                   ),
               ],
@@ -1182,30 +1219,120 @@ class TableSeatCard extends StatelessWidget {
                 ),
             ],
           ),
+          // 独立信息栏：玩家名（左）+ 距离 + 手牌数（右）。
+          // 与立绘 / 标记长条 / 装备栏彻底解耦，任何情况下都不会互相遮挡。
           SizedBox(
-            height: bubbleH,
-            child: isCurrentTurn
-                ? Center(
-                    child: Container(
-                      margin: const EdgeInsets.only(top: 2),
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                            colors: [Color(0xFFB8860B), Color(0xFF6D4C00)]),
-                        borderRadius: BorderRadius.circular(9),
-                        border: Border.all(color: const Color(0xFFFFD54F), width: 0.8),
-                      ),
-                      child: Text(
-                        '${currentPhaseName ?? "行动"}思考中…',
-                        style: const TextStyle(
-                            fontSize: 8.5, color: Colors.white, fontWeight: FontWeight.bold),
-                      ),
+            height: infoH,
+            child: Row(
+              children: [
+                // 位次徽章（N 号位）：座次调整 / 服务端下发 seatIndex 后随 SYNC_STATE 立即刷新。
+                Container(
+                  padding: EdgeInsets.symmetric(horizontal: 3.5 * k, vertical: 0.5 * k),
+                  decoration: BoxDecoration(
+                    color: const Color(0xCC1C1408),
+                    borderRadius: BorderRadius.circular(3 * k),
+                    border: Border.all(color: const Color(0x99D4AF37), width: 0.8),
+                  ),
+                  child: Text(
+                    '$seatNo号位',
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 8 * k,
+                      color: const Color(0xFFFFE082),
+                      fontWeight: FontWeight.w700,
+                      height: 1.1,
                     ),
-                  )
-                : const SizedBox.shrink(),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 10.5 * k,
+                      fontWeight: FontWeight.bold,
+                      color: isMe ? const Color(0xFF7FE7FF) : Colors.white,
+                      shadows: const [Shadow(color: Colors.black, blurRadius: 4)],
+                    ),
+                  ),
+                ),
+                if (distance > 1 && !isMe) ...[
+                  const SizedBox(width: 4),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 0.5),
+                    decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.7),
+                        borderRadius: BorderRadius.circular(3)),
+                    child: Text('距$distance',
+                        style: TextStyle(fontSize: 7.5 * k, color: Colors.white70)),
+                  ),
+                ],
+                const SizedBox(width: 5),
+                Container(
+                  padding: EdgeInsets.symmetric(horizontal: 5 * k, vertical: 1 * k),
+                  decoration: BoxDecoration(
+                    color: const Color(0xE6B8860B),
+                    borderRadius: BorderRadius.circular(4 * k),
+                    border: Border.all(color: const Color(0xFFFFE082), width: 0.8),
+                  ),
+                  child: Text('手牌 $handCount',
+                      maxLines: 1,
+                      style: TextStyle(
+                          fontSize: 8.5 * k,
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          height: 1.1)),
+                ),
+              ],
+            ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 卡框下沿的细长倒计时进度条（替代旧版「出牌阶段思考中…」大胶囊）。
+/// 只订阅 turnSeconds 这个 ValueListenable，每秒仅重绘这一条线，不重建整张席位卡。
+class _TurnProgressBar extends StatelessWidget {
+  const _TurnProgressBar({this.seconds, this.total = 0});
+
+  final ValueListenable<int>? seconds;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    final listenable = seconds;
+    if (listenable == null) return const SizedBox.shrink();
+    return ValueListenableBuilder<int>(
+      valueListenable: listenable,
+      builder: (context, value, _) {
+        final double fraction =
+            total <= 0 ? 0.0 : (value / total).clamp(0.0, 1.0).toDouble();
+        final bool low = total > 0 && value <= 5;
+        return DecoratedBox(
+          decoration: const BoxDecoration(
+            color: Color(0xCC0C0905),
+            border: Border(top: BorderSide(color: Color(0x55FFD54F), width: 0.5)),
+          ),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: FractionallySizedBox(
+              widthFactor: fraction,
+              heightFactor: 1.0,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(colors: low
+                      ? const [Color(0xFFFF7043), Color(0xFFD84315)]
+                      : const [Color(0xFFFFE082), Color(0xFFFFB300)]),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

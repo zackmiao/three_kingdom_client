@@ -133,6 +133,11 @@ extension _GameRoomViewExt on _GameRoomScreenState {
           Text('$_myArmor',
               style: const TextStyle(fontSize: 11, color: Color(0xFF64B5F6))),
         ],
+        // 全局光环（如【向死存魏】）：暗红/金小徽章，悬停或点击查看效果说明
+        for (final aura in _auras) ...[
+          const SizedBox(width: 5),
+          _AuraBadge(aura: aura),
+        ],
         if (isDrunk) ...[
           const SizedBox(width: 5),
           const Icon(Icons.local_bar, size: 12, color: Color(0xFFFFB74D)),
@@ -168,19 +173,19 @@ extension _GameRoomViewExt on _GameRoomScreenState {
         const SizedBox(width: 4),
                 sep(),
         // 背景音乐快捷开关：对局中随时一键停/启（同步 AppSettings + MCI）
-        InkWell(
+        // 触控热区兜底：手机端舞台会被缩小，图标外扩到 ≥40dp（桌面端略增到 35~40）
+        _capsuleTap(
           onTap: _toggleBgm,
-          child: Padding(
-            padding: const EdgeInsets.all(2),
-            child: Icon(
-              AppSettings.instance.bgmEnabled ? Icons.music_note : Icons.music_off,
-              size: 15,
-              color: AppSettings.instance.bgmEnabled
-                  ? const Color(0xFFFFD54F)
-                  : Colors.white38,
-            ),
+          tooltip: AppSettings.instance.bgmEnabled ? '关闭背景音乐' : '开启背景音乐',
+          child: Icon(
+            AppSettings.instance.bgmEnabled ? Icons.music_note : Icons.music_off,
+            size: 15,
+            color: AppSettings.instance.bgmEnabled
+                ? const Color(0xFFFFD54F)
+                : Colors.white38,
           ),
-        ),InkWell(
+        ),
+        _capsuleTap(
           onTap: () {
             // 全局浮层（非路由弹窗）：底层牌桌/席位/手牌零重建
             GlobalOverlays.instance
@@ -195,10 +200,27 @@ extension _GameRoomViewExt on _GameRoomScreenState {
               if (ok == true && mounted) _safeExitToLobby();
             });
           },
+          tooltip: '退出对局',
           child: const Icon(Icons.power_settings_new, size: 15, color: Color(0xFFEF9A9A)),
         ),
       ]),
     );
+  }
+
+  /// 顶部胶囊里的小图标按钮：透明热区固定 ≥40dp（长按/点按均可命中），
+  /// 图标本身保持原尺寸，只放大可点范围（桌面端不会显得突兀）。
+  Widget _capsuleTap({
+    required VoidCallback onTap,
+    required Widget child,
+    String? tooltip,
+  }) {
+    final double side = touchTargetMin(22);
+    final Widget body = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: SizedBox(width: side, height: side, child: Center(child: child)),
+    );
+    return tooltip == null ? body : Tooltip(message: tooltip, child: body);
   }
 
   /// 对局内一键开/关背景音乐（与设置页共用 AppSettings，立即写入并作用于 MCI）
@@ -359,9 +381,10 @@ extension _GameRoomViewExt on _GameRoomScreenState {
           judgeCount: (o.judges.isEmpty || o.judges == '-') ? 0 : o.judges.split(',').length,
           judgeNames: (o.judges.isEmpty || o.judges == '-') ? const <String>[] : o.judges.split(','),
         );
-        // 【破降】：只需一名其他存活角色，与所点亮牌的牌型无关（无距离/无手牌要求），
+        // 【破降】/ 服务端【选择目标】类提示（佐幸 · 锦囊等）：只需一名合法角色，与所点亮牌的牌型无关，
         // 因此不套用牌型的合法性预校验，避免点亮【杀】时远处角色被误判不可选。
-        final bool pureSkillPick = _activeSkill == '破降';
+        final bool pureSkillPick = _activeSkill == '破降' ||
+            (_isTargetOnlyPrompt && _selectedSingleTypeKey() == null);
         final String? blockReason =
             (isTargetSelecting && selType != null && !pureSkillPick)
             ? (_yiJueCancelled.contains(o.id)
@@ -379,7 +402,12 @@ extension _GameRoomViewExt on _GameRoomScreenState {
         final String? pureSkill = _isPureSkillTargetMode ? _activeSkill : null;
         final String? pureBlock = pureSkill == null
             ? null
-            : pureSkillTargetBlock(pureSkill, isMe: false, alive: o.alive, handCount: o.handCount);
+            : pureSkillTargetBlock(pureSkill,
+                isMe: false,
+                alive: o.alive,
+                handCount: o.handCount,
+                equipCount: targetCtx.equipCount,
+                judgeCount: targetCtx.judgeCount);
         final bool pureSelectable = pureSkill != null && pureBlock == null;
         return TableSeatCard(
           cardKey: ValueKey(o.id),
@@ -395,8 +423,9 @@ extension _GameRoomViewExt on _GameRoomScreenState {
           lordTags: _gameMode == 'LANDLORD' && o.role == 'LORD'
               ? const ['飞扬', '跋扈']
               : const [],
-          // 觉醒技铭牌由服务端「渡江」公开标记驱动，这里不再按技能列表推断
-          gainedSkills: const [],
+          // 衍生技铭牌：开局后新获得的技能（如【潜龙】的清正/酒诗/放逐/决进）
+          // 以公开标记或技能表新增形式下发，由 _noteGainedSkills 维护
+          gainedSkills: _gainedSkillTags[o.id] ?? const <String>[],
           name: o.name,
           hero: o.hero,
           hp: o.hp,
@@ -421,6 +450,8 @@ extension _GameRoomViewExt on _GameRoomScreenState {
           onLongPress: () => _showOpponentSkills(o),
           seatNo: o.seatNo > 0 ? o.seatNo : (_opponents.indexOf(o) + 2),
           isCurrentTurn: isOppTurn,
+          turnSeconds: isOppTurn ? _secondsVN : null,
+          turnTotalSeconds: _countdownTotal,
           currentPhaseName: isOppTurn ? _currentPhaseName : null,
           isSelectedAsTarget: _selectedTargetIds.contains(o.id),
           isTargetSelectionMode: isTargetSelecting,
@@ -558,7 +589,7 @@ extension _GameRoomViewExt on _GameRoomScreenState {
             alignment: const Alignment(0, 0.70),
             child: DragTarget<CardModel>(
               onWillAcceptWithDetails: (d) =>
-                  _isMyTurn || _isResponding || _isDiscardPhase,
+                  _isMyTurn || _isResponding || _isDiscardPhase || _isJueZhiPick || _isDingZhouPick,
               onAcceptWithDetails: (d) => _playCardByDrop(d.data),
               builder: (ctx, candidates, rejected) {
                 final hot = candidates.isNotEmpty;
@@ -892,4 +923,59 @@ extension _GameRoomViewExt on _GameRoomScreenState {
     );
   }
 
+}
+
+/// 顶部全局状态栏的「全局光环」小徽章（如【向死存魏】）。
+/// 暗红/暗金渐变底 + 金色描边 + 暖色光晕；悬停显示说明，点击弹出详情浮层。
+class _AuraBadge extends StatelessWidget {
+  const _AuraBadge({required this.aura});
+
+  final GlobalAura aura;
+
+  @override
+  Widget build(BuildContext context) {
+    final String desc = aura.description;
+    final Widget badge = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: <Color>[Color(0xFF4A1010), Color(0xFF2A0A0A), Color(0xFF1A0505)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: const Color(0xFFD4AF37), width: 1),
+        boxShadow: const <BoxShadow>[
+          BoxShadow(color: Color(0x66FF5722), blurRadius: 6),
+          BoxShadow(color: Color(0x44FFC107), blurRadius: 12, spreadRadius: 1),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          const Icon(Icons.brightness_7, size: 12, color: Color(0xFFFFD54F)),
+          const SizedBox(width: 3),
+          Text(
+            aura.name,
+            style: const TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800,
+              color: Color(0xFFFFE082),
+              letterSpacing: 0.4,
+            ),
+          ),
+        ],
+      ),
+    );
+    final Widget tappable = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => GlobalOverlays.instance.info(
+        title: aura.name,
+        body: desc.isEmpty ? '全场生效的全局光环。' : desc,
+        width: 460,
+      ),
+      child: MouseRegion(cursor: SystemMouseCursors.click, child: badge),
+    );
+    return desc.isEmpty ? tappable : Tooltip(message: desc, child: tappable);
+  }
 }

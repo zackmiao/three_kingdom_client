@@ -49,12 +49,19 @@ class WuGuDialog {
             onPick(idx);
           }
 
-          return OverlayShell(
+          // 五谷丰登是「选牌」交互：不能用全屏遮罩挡住手牌区，
+          // 否则【无懈可击】询问期间玩家点不到手牌和【确定】按钮。
+          // 这里只用一张不拦截外部点击的浮层卡片（scrim:false），
+          // 卡片自身区域用 opaque 手势吃掉点击，外部区域继续透传给牌桌/手牌。
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {},
+            child: OverlayShell(
             title: '五谷丰登',
             subtitle:
                 '还剩 ${pool.length} 张可选 · 已被选走 ${taken.length} 张（灰掉的不能再选）',
             width: 800,
-            height: 620,
+            height: 560,
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -113,9 +120,11 @@ class WuGuDialog {
                 ],
               ),
             ),
+            ),
           );
         },
         barrierDismissible: false,
+        scrim: false,
         name: 'wugu',
       );
     });

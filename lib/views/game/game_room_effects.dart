@@ -13,8 +13,8 @@ extension _GameRoomEffectsExt on _GameRoomScreenState {
   void _flashSeat(String playerName) {    final id = _findPlayerIdByName(playerName);
     if (id == null || !mounted) return;
     _refresh(() => _hitSeats.add(id));
-    Timer(const Duration(milliseconds: 520), () {
-      if (mounted) _refresh(() => _hitSeats.remove(id));
+    _later(const Duration(milliseconds: 520), () {
+      _refresh(() => _hitSeats.remove(id));
     });
   }
 
@@ -43,8 +43,8 @@ extension _GameRoomEffectsExt on _GameRoomScreenState {
       final fx = _ImmuneFx(seq: _immuneSeq++, pos: pos, label: label);
       _refresh(() => _immuneFx.add(fx));
       AudioService.instance.playHandle('卡牌音效/其他/11【音效】盾破-1.mp3', volume: 0.9);
-      Timer(const Duration(milliseconds: 1250), () {
-        if (mounted) _refresh(() => _immuneFx.remove(fx));
+      _later(const Duration(milliseconds: 1250), () {
+        _refresh(() => _immuneFx.remove(fx));
       });
     });
   }
@@ -117,8 +117,8 @@ extension _GameRoomEffectsExt on _GameRoomScreenState {
       }
       final f = _SeatFloat(seq: _seatFloatSeq++, pos: pos, text: text, color: color);
       _refresh(() => _seatFloats.add(f));
-      Timer(const Duration(milliseconds: 1150), () {
-        if (mounted) _refresh(() => _seatFloats.remove(f));
+      _later(const Duration(milliseconds: 1150), () {
+        _refresh(() => _seatFloats.remove(f));
       });
     });
   }

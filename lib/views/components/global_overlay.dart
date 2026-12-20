@@ -353,7 +353,9 @@ class _OverlayPane extends StatelessWidget {
           // 只做 opacity/transform（合成层），不触发布局；且是 TweenAnimationBuilder，
           // 一次性动画、不需要外部 controller，关闭时直接移除即可（无退场动画 = 零延迟）。
           Positioned.fill(
-            child: TweenAnimationBuilder<double>(
+            child: SafeArea(
+              // 手机端：浮层内容避开刘海/挖孔与底部手势条（桌面端 insets 为 0）
+              child: TweenAnimationBuilder<double>(
               tween: Tween<double>(begin: 0, end: 1),
               duration: const Duration(milliseconds: 150),
               curve: Curves.easeOutCubic,
@@ -362,6 +364,7 @@ class _OverlayPane extends StatelessWidget {
                 opacity: t,
                 child: Transform.scale(scale: 0.98 + 0.02 * t, child: child),
               ),
+            ),
             ),
           ),
         ],
@@ -414,7 +417,9 @@ class OverlayShell extends StatelessWidget {
     // 但绝不超出屏幕 94%。
     final double wanted = width < kOverlayMinWidth ? kOverlayMinWidth : width;
     final double w = wanted > screen.width * 0.94 ? screen.width * 0.94 : wanted;
-    final double h = height ?? (screen.height * 0.64).clamp(240.0, kOverlayMaxHeight);
+    // 手机横屏可用高度只有 360~430dp：短屏取屏高 86%，桌面仍为 64%。
+    final double hFraction = screen.height < 600 ? 0.86 : 0.64;
+    final double h = height ?? (screen.height * hFraction).clamp(240.0, kOverlayMaxHeight);
     final double hh = h > screen.height * 0.9 ? screen.height * 0.9 : h;
 
     return Center(
@@ -536,7 +541,8 @@ class OverlayButton extends StatelessWidget {
         : (primary ? kOverlayGold : kOverlayMuted);
     return SizedBox(
       width: width,
-      height: 38,
+      // 触控热区 ≥40dp（手机手指点得中；桌面仅略增 6px）
+      height: 44,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,

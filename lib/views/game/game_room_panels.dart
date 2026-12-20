@@ -16,7 +16,13 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
         ),
         border: const Border(top: BorderSide(color: Color(0x55FFC94D), width: 1.2)),
       ),
-      child: Row(
+      child: LayoutBuilder(
+        builder: (context, bottomBox) {
+          // 右下角「技能列 + 主视角武将卡」宽度：桌面 1500 基准下 =400，
+          // 手机/窄舞台自动按 34% 收窄（不小于 300），避免把中段手牌区挤没。
+          final double rightWidth =
+              (bottomBox.maxWidth * 0.34).clamp(300.0, 400.0).toDouble();
+          return Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _buildLeftTools(),
@@ -27,11 +33,12 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                       Positioned.fill(
                         child: HandCardArea(
                           key: _handKey,
-                          handCards: _handCards,
+                          handCards: _orderedHandCards,
                           selectedIndices: _selectedIndices,
                           maxHandCards: _maxHandCards,
                           enabled: _askPrompt != null,
                           isPlayable: _isCardPlayableNow,
+                          onReorderCards: _onHandReorder,
                           shaBonus: _myMarks.any((m) => m.name.contains('酒')),
                           // 技能转化：模式一（多选声明）在选中牌中央贴铭牌；
                           // 模式二（唯一声明）改为给所有可转化手牌贴下半部横向铭牌
@@ -59,14 +66,18 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                           onCardDragStart: _beginCardDrag,
                           onCardDragging: (pos, card) => _updateCardDrag(pos),
                           onCardDragEnd: _endCardDrag,
-                          // 弃牌阶段：按住横向滑动即可连续勾选，不必一张张点
-                          onSlideSelect: _isDiscardPhase
-                              ? (idx) {
-                                  if (!_selectedIndices.contains(idx)) {
-                                    _refresh(() => _selectedIndices.add(idx));
-                                  }
-                                }
-                              : null,
+                          // 弃牌阶段 / 爵制 / 定州 多选：按住横向滑动即可连续勾选，不必一张张点
+                          onSlideSelect:
+                              (_isDiscardPhase ||
+                                      _isJueZhiPick ||
+                                      _isDingZhouPick)
+                                  ? (idx) {
+                                      if (!_selectedIndices.contains(idx)) {
+                                        _refresh(
+                                            () => _selectedIndices.add(idx));
+                                      }
+                                    }
+                                  : null,
                           onCardTap: (card) {
                             // 选牌 / 取消选牌：轻点音
                             AudioService.instance
@@ -140,18 +151,18 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                                 return;
                               }
                               final canMultiSelect = _isDiscardPhase ||
+                                  _isJueZhiPick ||
+                                  _isDingZhouPick ||
                                   _isRenDeMode ||
                                   _isZhiHengMode ||
                                   isJuShou ||
                                   _activeSkill == '天妒' ||
-                                  _activeSkill == '清正' ||
                                   _activeSkill == '乱击' ||
                                   _activeSkill == '突袭';
                               if (canMultiSelect) {
                                 if (_selectedIndices.contains(card.index)) {
                                   _selectedIndices.remove(card.index);
                                 } else if (_activeSkill != '天妒' &&
-                                    _activeSkill != '清正' &&
                                     (!isJuShou ||
                                         _selectedIndices.length +
                                                 _juShouEquips.length <
@@ -160,9 +171,6 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                                 } else if (_activeSkill == '天妒' &&
                                     _selectedIndices.length < 2) {
                                   // 【天妒·阳】：固定弃置 2 张，与弃牌阶段同样的多选交互
-                                  _selectedIndices.add(card.index);
-                                } else if (_activeSkill == '清正') {
-                                  // 【清正】：按花色整组勾选，数量由「（3－治世）种花色」决定
                                   _selectedIndices.add(card.index);
                                 }
                               } else if (_isZhangBaMode) {
@@ -215,9 +223,11 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                     ],
                   ),
                 ),
-                _buildRightZone(),
+                _buildRightZone(rightWidth),
               ],
-            ),
+            );
+        },
+      ),
     );
   }
 
@@ -257,12 +267,13 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
         },
         child: HandCardArea(
           key: const ValueKey<String>('star-hand-area'),
-          handCards: _starCards,
+          handCards: _orderedStarCards,
           selectedIndices: _selectedStarIndices,
           maxHandCards: _maxHandCards,
           enabled: _starUsableNow,
           isPlayable: _isStarCardPlayable,
           starBadge: true,
+          onReorderCards: _onStarReorder,
           shaBonus: _myMarks.any((m) => m.name.contains('酒')),
           onCardTap: _onStarCardTap,
           onCardDragStart: _beginCardDrag,
@@ -306,14 +317,21 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
     final Widget bar = ActionPromptBar(
       prompt: _displayPrompt,
       allowZeroSelection: _activeSkill == '据守',
-      exactCount: _isDiscardPhase
-          ? _discardRequired
-          : (_activeSkill == '天妒' ? 2 : null),
+      exactCount: _isDingZhouPick
+          ? _dingZhouNeed
+          : (_isDiscardPhase
+              ? _discardRequired
+              : (_activeSkill == '天妒' ? 2 : null)),
+      // 【爵制】至少弃 2 张：不足时【确定】置灰
+      minCount: _isJueZhiPick ? 2 : null,
       isResponding: _isResponding,
       // 【贯石斧】多选与弃牌阶段共用同一套「已选 n / X 张」计数（手牌 + 装备合计）
       selectedCount: _selectedIndices.length +
           _selectedStarIndices.length +
-          ((_isGuanShiFuDiscard || _activeSkill == '破降')
+          ((_isGuanShiFuDiscard ||
+                  _activeSkill == '破降' ||
+                  _isJueZhiPick ||
+                  _isDingZhouPick)
               ? _discardEquipKeys.length
               : 0),
       isZhangBaMode: _isZhangBaMode,
@@ -343,7 +361,9 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
       // 纯选目标技能（解围/行殇/放逐）同样要走「先选目标高亮 → 再点【确定】」的确认约定
       isTargetOnly: _isTargetOnlyPrompt || _isPureSkillTargetMode,
       hasTarget: _selectedTargetIds.isNotEmpty,
-      isConfirmAsk: _isConfirmAsk,
+      // 确认型主动技（慧识/佐幸/扬威/乱武）与「是否发动」询问共用同一套底部交互：
+      // 【发动】/【取消】，取消只退出待确认态、不会结束出牌阶段。
+      isConfirmAsk: _isConfirmAsk || _pendingSkill != null,
       // 无懈并发询问：点手牌只进高亮选中，必须点【确定打出】才发包（防误触）
       isWuxieAsk: _wuxieAskId != null,
       // 濒死求桃：横幅里额外显示「还需 N 张【桃】」，随服务端每次新询问递减
@@ -360,11 +380,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
         _refresh(() => _countValue = v.clamp(range.$1, range.$2));
       },
       isSkillConvert: _isConverting,
-      onCancelSkill: () => _refresh(() {
-        _activeSkill = null;
-        _selectedIndices.clear();
-        _selectedTargetIds.clear();
-      }),
+      onCancelSkill: _cancelSkillSelection,
       onConfirm: _isConfirmAsk ? () => _sendResponse('1') : _onConfirmAction,
       onCancelSelection: () {
         _refresh(() {
@@ -427,6 +443,13 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
         // 【无懈可击】并发询问：放弃 = 告知服务端 PASS
         if (_wuxieAskId != null) {
           _answerWuXie(false);
+          return;
+        }
+        // 待确认的主动技（慧识/佐幸/扬威/乱武…）：点【取消】只退出待确认态，
+        // 绝不发送 PASS（那会直接结束自己的出牌阶段）。
+        // 与「再次点击技能取消」共用同一个复位入口，恢复本阶段原本的操作栏。
+        if (_pendingSkill != null && !_isConfirmAsk) {
+          _cancelSkillSelection();
           return;
         }
         _sendResponse(_isConfirmAsk ? '0' : 'PASS');
@@ -493,11 +516,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
               lockedOptions:
                   _conversionOptions.where(_conversionOptionLocked).toSet(),
               onSelect: (i) => _refresh(() => _conversionOption = i),
-              onCancel: () => _refresh(() {
-                _activeSkill = null;
-                _selectedIndices.clear();
-                _selectedTargetIds.clear();
-              }),
+              onCancel: _cancelSkillSelection,
             ),
           ),
         ),
@@ -574,17 +593,43 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           tool(Icons.sort, '按类型', () {
-            _refresh(() => _handCards.sort((a, b) => a.typePriority.compareTo(b.typePriority)));
+            _sortHandBy((a, b) => a.typePriority.compareTo(b.typePriority));
           }),
           tool(Icons.sort_by_alpha, '按点数', () {
-            _refresh(() => _handCards.sort((a, b) => a.pointValue.compareTo(b.pointValue)));
+            _sortHandBy((a, b) => a.pointValue.compareTo(b.pointValue));
           }),
+          // 根 build 不再随 _refresh 重建：打开战况抽屉前主动重建一次，
+          // 让抽屉拿到最新的战报日志列表。
           if (AppSettings.instance.showBattleLog)
-            tool(Icons.receipt_long, '战况', () => _scaffoldKey.currentState?.openEndDrawer()),
-          tool(Icons.settings, '设置', () => SettingsDialog.show(context)),
+            tool(Icons.receipt_long, '战况', () {
+              _rebuildRoot();
+              _scaffoldKey.currentState?.openEndDrawer();
+            }),
+          // 设置里可改 UI 缩放 / 动画速度 / 音效开关，关闭后重建根层让改动生效。
+          tool(Icons.settings, '设置', () {
+            SettingsDialog.show(context).then((_) => _rebuildRoot());
+          }),
         ],
       ),
     );
+  }
+
+  /// 按给定比较器重排手牌：写入本地顺序（cardId 左→右），
+  /// 手牌区用 AnimatedPositioned 让每张牌各自平滑滑到新槽位，并配一声轻快的理牌音。
+  void _sortHandBy(int Function(CardModel, CardModel) compare) {
+    final List<CardModel> sorted = List<CardModel>.of(_orderedHandCards)
+      ..sort(compare);
+    final List<int> newIds = sorted.map((c) => c.cardId).toList();
+    if (_sameIds(newIds, _orderedHandCards.map((c) => c.cardId).toList())) {
+      AudioService.instance.playSfx('click', volume: 0.35);
+      return;
+    }
+    AudioService.instance.playSfx('click', volume: 0.35);
+    _refresh(() {
+      _localCardOrder
+        ..clear()
+        ..addAll(newIds);
+    });
   }
 
   /// 主视角席位作为目标时的拦截原因（null = 可以指定，例如【火攻】对自己 /【铁索】连环自己）
@@ -612,7 +657,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
   /// 统一由 _computeTargetSelecting() 判定：閃 / 桃 / 酒 / 無懈可擊 的转化永不进入选目标态。
   bool get _targetSelecting => _computeTargetSelecting();
 
-  Widget _buildRightZone() {
+  Widget _buildRightZone([double width = 400]) {
     final bool isTargetSelecting = _targetSelecting;
     // 展示全部技能（含锁定/被动技），被动技点击只能查看描述
     final manualSkills = _skills;
@@ -626,7 +671,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
     ];
 
     return SizedBox(
-      width: 400,
+      width: width,
       child: LayoutBuilder(
         builder: (context, cardBox) {
           final double cardH = cardBox.maxHeight.isFinite && cardBox.maxHeight > 120
@@ -677,8 +722,8 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                         lordTags: _gameMode == 'LANDLORD' && _myRole == 'LORD'
                             ? const ['飞扬', '跋扈']
                             : const [],
-                        // 觉醒技铭牌由服务端「渡江」公开标记驱动，这里不再按技能列表推断
-                        gainedSkills: const [],
+                        // 衍生技铭牌：开局后新获得的技能（如【潜龙】的清正/酒诗/放逐/决进）
+                        gainedSkills: _gainedSkillTags[widget.playerId] ?? const <String>[],
                         name: widget.playerName,
                         hero: _heroName,
                         hp: _hp,
@@ -709,6 +754,8 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                         // 与右侧可用高度等高，宽度由外层按 0.75 比例锁定
                         fillHeight: cardH,
                         isCurrentTurn: _turnPlayerId == widget.playerId,
+          turnSeconds: _turnPlayerId == widget.playerId ? _secondsVN : null,
+          turnTotalSeconds: _countdownTotal,
                         currentPhaseName:
                             _turnPlayerId == widget.playerId ? _currentPhaseName : null,
                         isSelectedAsTarget:
@@ -721,6 +768,10 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                                         alive: !_isDead,
                                         handCount: _handCards.length) ==
                                     null) ||
+                            // 服务端【选择目标】纯点选（如【慧识】交牌对象）：自己也可以是合法目标
+                            (isTargetSelecting &&
+                                _selectedSingleTypeKey() == null &&
+                                (_askPrompt?.contains('【选择目标】') ?? false)) ||
                             (isTargetSelecting &&
                                 _selectedSingleTypeKey() != null &&
                                 _selfTargetBlockReason(_selectedSingleTypeKey()!) == null),
@@ -749,6 +800,21 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                             return;
                           }
                           final String? selType = _selectedSingleTypeKey();
+                          // 服务端【选择目标】纯点选（如【慧识】交牌对象）：点自己即选中
+                          if (isTargetSelecting &&
+                              selType == null &&
+                              (_askPrompt?.contains('【选择目标】') ?? false)) {
+                            _refresh(() {
+                              if (_selectedTargetIds.contains(widget.playerId)) {
+                                _selectedTargetIds.remove(widget.playerId);
+                              } else {
+                                _selectedTargetIds
+                                  ..clear()
+                                  ..add(widget.playerId);
+                              }
+                            });
+                            return;
+                          }
                           if (!isTargetSelecting || selType == null) return;
                           final String? reason = _selfTargetBlockReason(selType);
                           if (reason != null) {
@@ -793,6 +859,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
     required bool compact,
     SkillRarity rarity = SkillRarity.common,
     String? lockReason,
+    String? hint,
   }) {
     // 品阶：非普通技能用品阶色描边、高阶带微光，右上角挂品阶角标。
     // 置灰/锁定态也要保留品阶描边与角标（只是整体变暗），否则改版后会「丢品阶」
@@ -812,7 +879,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
             : const [BoxShadow(color: Color(0x66FFB300), blurRadius: 8)]);
     // 紧凑横条：高度再收一档（36/42 → 30/34），贴合主将卡左边缘
     final double chipH = compact ? 30 : 34;
-    return GestureDetector(
+    final Widget plaque = GestureDetector(
       onTap: () {
         // 技能按钮点击音（主动技切换转化模式 / 被动技看描述都会响）
         AudioService.instance.playSfx('skill', volume: 0.7);
@@ -931,7 +998,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
               right: -2,
               bottom: -2,
               child: Tooltip(
-                message: '已锁定：$lockReason',
+                message: hint ?? '已锁定：$lockReason',
                 child: Container(
                   padding: const EdgeInsets.all(2),
                   decoration: BoxDecoration(
@@ -951,6 +1018,11 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
         ],
       ),
     );
+    // 【封印系统】破封免疫期（未封印）只给悬停提示，不压暗、不挂锁
+    if (hint != null && lockReason == null) {
+      return Tooltip(message: hint, child: plaque);
+    }
+    return plaque;
   }
 
   /// 牌匾左右两侧的菱形角饰（48 度旋转的小方块）。
@@ -1009,7 +1081,12 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
     final bool active =
         isGuanXing ? (guanXingLit && _starExpanded) : _activeSkill == sk.name;
     // 「锁」只在技能被外部效果封印时出现；条件不满足（次数用完/背面朝上/护甲或颂不足…）只置灰
-    final String? lockReason = isGuanXing ? null : _skillSealedReason(sk);
+    // 【封印系统】品阶封印：复用暗铁灰置灰 + 锁头，文案「已封印（无限 / 剩 N 回合）」
+    final String? sealReason = isGuanXing || !sk.isSealed ? null : sk.sealText;
+    final String? immuneHint =
+        isGuanXing || sealReason != null || !sk.isSealImmune ? null : sk.sealText;
+    final String? lockReason =
+        isGuanXing ? null : (sealReason ?? _skillSealedReason(sk));
     final String? condReason = isGuanXing ? null : _skillConditionReason(sk);
     final bool dim = isGuanXing
         ? !guanXingLit
@@ -1030,9 +1107,10 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                     : (_isResponding ? '可用' : '发动'))));
     return _skillChipBase(
       name: chipName,
-      badge: badge,
+      badge: sealReason != null ? '已封印' : badge,
       rarity: sk.rarity,
       lockReason: lockReason,
+      hint: sealReason ?? immuneHint,
       gradient: isGuanXing
           ? (guanXingLit
               ? (active
@@ -1070,6 +1148,10 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
             _showSkillDesc(sk);
             return;
           }
+          if (sealReason != null) {
+            _showToast('【${sk.name}】$sealReason');
+            return;
+          }
           if (lockReason != null) {
             _showToast('【${sk.name}】已被封印：$lockReason');
             return;
@@ -1085,13 +1167,15 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
     );
   }
 
-  /// 技能是否被外部效果封印（【放逐·封技】/【咆哮·非锁定技失效】）。
+  /// 技能是否被外部效果封印（【放逐·封技】所有技能失效 /【非锁定技失效】）。
   String? _skillSealedReason(SkillModel sk) {
+    // 【放逐·封技】「所有技能失效」：最高优先级，锁定技/被动技同样叠加锁图标
+    if (_myMarks.any((m) => m.name.contains('放逐·封技'))) {
+      return '所有技能失效';
+    }
     if (!sk.isManual) return null;
     final bool sealed = _myMarks.any(
-        (m) => m.name.contains('非锁定技失效') ||
-            m.name.contains('放逐·封技') ||
-            m.name == '铁骑封技');
+        (m) => m.name.contains('非锁定技失效') || m.name == '铁骑封技');
     return sealed ? '非锁定技失效' : null;
   }
 
@@ -1105,10 +1189,12 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
       if (_handCards.any((c) => basic.contains(c.typeKey))) return null;
     }
     if (!sk.usable) {
-      return sk.hasCounter ? '本阶段次数已用完' : '当前不可发动';
+      return (sk.hasCounter && sk.remain <= 0) ? '本阶段次数已用完' : '当前不可发动';
     }
     switch (sk.name) {
       case '清正':
+        // 曹髦的【清正】只在出牌阶段开始时由服务端自动询问（不由「3－治世」花色规则校验）。
+        if (_heroName == '曹髦') break;
         // 只压暗置灰、不挂锁：需弃置（3－治世数）种花色，手牌花色不够就不能发动
         if (_handCards.isEmpty) return '没有手牌';
         // ignore: unnecessary_this
@@ -1140,8 +1226,20 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
         if (_songCount < 2) return '「颂」不足（需 ≥2）';
         break;
       case '放逐':
-        if (!_skills.any((s) => s.name == '行殇')) return '已失去【行殇】';
-        if (_songCount < 2) return '「颂」不足（需 ≥2）';
+        // 谋曹丕的【放逐】依赖【行殇】与「颂」；曹髦的【放逐】由【潜龙】解锁，不消耗颂
+        if (_heroName != '曹髦') {
+          if (!_skills.any((s) => s.name == '行殇')) return '已失去【行殇】';
+          if (_songCount < 2) return '「颂」不足（需 ≥2）';
+        }
+        break;
+      case '酒诗':
+        if (_myFlipped) return '武将牌背面朝上';
+        break;
+      case '爵制':
+        final equipCount = [_weapon, _armor, _offHorse, _defHorse]
+            .where((n) => n.isNotEmpty && n != '无')
+            .length;
+        if (_handCards.length + equipCount < 2) return '没有足够的牌（需 ≥2 张）';
         break;
       case '龙胆':
         if (_chargeCount < 1) return '蓄力点不足（需 ≥1）';
@@ -1236,7 +1334,10 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
       // 【破降】：原生点选，已装备的牌可点亮（最多 1 张，与手牌互斥）
       final bool poJiangPicking = _activeSkill == '破降' && has;
       final bool poJiangPicked = poJiangPicking && _discardEquipKeys.contains(eqKey);
-      final bool lit = picked || gsfPicked || poJiangPicked;
+      // 【爵制】/【定州】：手牌与装备牌皆可弃置 / 交出
+      final bool jueZhiPicking = (_isJueZhiPick || _isDingZhouPick) && has;
+      final bool jueZhiPicked = jueZhiPicking && _discardEquipKeys.contains(eqKey);
+      final bool lit = picked || gsfPicked || poJiangPicked || jueZhiPicked;
       final String suit = _equipSuit[eqKey] ?? '';
       final String point = _equipPoint[eqKey] ?? '';
       final String symbol = switch (suit) {
@@ -1271,6 +1372,14 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                 _selectedIndices.clear();
               }
             });
+      } else if (jueZhiPicking) {
+        onTap = () => _refresh(() {
+              if (_discardEquipKeys.contains(eqKey)) {
+                _discardEquipKeys.remove(eqKey);
+              } else {
+                _discardEquipKeys.add(eqKey);
+              }
+            });
       }
       rows.add(
         EquipStripRow(
@@ -1293,14 +1402,12 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
     add('🐎', '-1 马', _offHorse, 'OFFENSIVE_HORSE');
     add('🐴', '+1 马', _defHorse, 'DEFENSIVE_HORSE');
     if (rows.isEmpty) return const SizedBox.shrink();
-    return Positioned(
-      left: 0,
-      right: 0,
-      bottom: 0,
-      child: KeyedSubtree(
-        key: _equipKey,
-        child: EquipStrip(rows: rows, scale: 1.0),
-      ),
+    // 定位由 TableSeatCard 统一负责（Positioned(left: stripW, right: 0, bottom: 0)），
+    // 这里只返回装备条本身；scale 与席位卡 equipOverlayScale 一致（0.85），
+    // 字号/行高收小后给标记条让出空间。
+    return KeyedSubtree(
+      key: _equipKey,
+      child: EquipStrip(rows: rows, scale: 0.85),
     );
   }
 
@@ -1361,8 +1468,8 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
             ),
           ),
         ),
-      // 五谷丰登共享选牌台（盖住整桌中央，所有玩家同步看到同一份牌池）
-      _buildWuGuStageLayer(),
+      // 五谷丰登共享选牌台已移入牌桌区域（Expanded 内、手牌区之上），
+      // 这里不再放在特效层，避免遮罩压住手牌区与提示条。
       // 牌滑动层（摸牌 / 出牌 / 弃牌 / 装备）
       for (final f in _flying) _buildFlight(f),
       // 席位飘字层（掉血 -1 / 回复 +1 / 护甲 🛡，落在对应武将头上）

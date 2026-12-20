@@ -97,6 +97,7 @@ class BottomOptionBar extends StatelessWidget {
                   onTap: o.locked ? null : () => onPick(o.key),
                   dim: o.locked,
                   cost: o.cost,
+                  beishui: o.isBeishui,
                 ),
             ],
           ),
@@ -126,6 +127,7 @@ class BottomOptionBar extends StatelessWidget {
     required VoidCallback? onTap,
     bool dim = false,
     String? cost,
+    bool beishui = false,
   }) {
     return GestureDetector(
       onTap: onTap,
@@ -136,12 +138,24 @@ class BottomOptionBar extends StatelessWidget {
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: dim
-                ? const <Color>[Color(0xFF2A2620), Color(0xFF191512)]
-                : const <Color>[Color(0xFF3A2C10), Color(0xFF1E170E)],
+            colors: beishui
+                ? (dim
+                    ? const <Color>[Color(0xFF1A1F2B), Color(0xFF0B0F18)]
+                    : const <Color>[Color(0xFF1B2A52), Color(0xFF0D1730)])
+                : (dim
+                    ? const <Color>[Color(0xFF2A2620), Color(0xFF191512)]
+                    : const <Color>[Color(0xFF3A2C10), Color(0xFF1E170E)]),
           ),
-          borderRadius: BorderRadius.circular(5),
-          border: Border.all(color: dim ? const Color(0x33C9A227) : _gold, width: 1),
+          borderRadius: BorderRadius.circular(beishui ? 8 : 5),
+          border: Border.all(
+              color: dim ? const Color(0x33C9A227) : _gold,
+              width: beishui ? 1.6 : 1),
+          boxShadow: beishui && !dim
+              ? const <BoxShadow>[
+                  BoxShadow(color: Color(0x88FFC107), blurRadius: 10),
+                  BoxShadow(color: Color(0x5500B0FF), blurRadius: 16),
+                ]
+              : null,
         ),
         child: Center(
           widthFactor: 1,
@@ -149,10 +163,46 @@ class BottomOptionBar extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
+              // 【背水】徽章式艺术字标签（深蓝/暗金底 + 金边）
+              if (beishui) ...<Widget>[
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: <Color>[
+                        Color(0xFFFFF3C4),
+                        Color(0xFFD4AF37),
+                        Color(0xFF8A6A12),
+                      ],
+                    ),
+                    borderRadius: BorderRadius.circular(4),
+                    border:
+                        Border.all(color: const Color(0xFFFFF3C4), width: 0.8),
+                  ),
+                  child: Text(
+                    '背水',
+                    style: TextStyle(
+                      color: dim
+                          ? const Color(0x882A2A2A)
+                          : const Color(0xFF0B1B3A),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 2,
+                      height: 1.1,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
               Text(
                 label,
                 style: TextStyle(
-                  color: dim ? const Color(0x66F0E3C2) : _text,
+                  color: dim
+                      ? const Color(0x66F0E3C2)
+                      : (beishui ? const Color(0xFFFFE082) : _text),
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 0.6,

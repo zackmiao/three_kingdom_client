@@ -32,11 +32,15 @@ class QingZhengWatchDialog extends StatefulWidget {
   /// 关闭回调：返回选中的花色 key（SPADE / CLUB / HEART / DIAMOND），取消返回 null。
   final ValueChanged<String?> onClose;
 
+  /// 副标题；为空时使用默认的「其只弃 1 张」文案（谋曹操版）。
+  final String? subtitle;
+
   const QingZhengWatchDialog({
     super.key,
     required this.targetName,
     required this.groups,
     required this.onClose,
+    this.subtitle,
   });
 
   @override
@@ -109,7 +113,8 @@ class _QingZhengWatchDialogState extends State<QingZhengWatchDialog> {
               ),
               const SizedBox(height: 2),
               Text(
-                '观看 ${widget.targetName} 的手牌，选择要弃置的一种花色',
+                widget.subtitle ??
+                    '观看 ${widget.targetName} 的手牌，选择要弃置的花色（其只弃 1 张）',
                 style: const TextStyle(fontSize: 12, color: Color(0xFFC8B992)),
               ),
               const SizedBox(height: 10),

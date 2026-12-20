@@ -2,6 +2,7 @@
 // 运行： flutter run -d windows -t lib/preview_lobby.dart
 import 'package:flutter/material.dart';
 
+import 'views/components/global_overlay.dart';
 import 'views/lobby_screen.dart';
 
 void main() {
@@ -17,6 +18,13 @@ class _PreviewApp extends StatelessWidget {
       title: 'Lobby Preview',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark(useMaterial3: true),
+      // 与正式入口一致：把全局浮层挂在 App 根节点，预览里设置/更新弹窗同样可用。
+      builder: (context, child) => Stack(
+        children: [
+          child ?? const SizedBox.shrink(),
+          const GlobalOverlayLayer(),
+        ],
+      ),
       home: const _LobbyPreview(),
     );
   }
