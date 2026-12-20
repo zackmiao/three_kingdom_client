@@ -46,6 +46,11 @@ class HeroTiers {
     // 神鲁肃 / 司马师：图鉴按「弱」展示
     '神鲁肃': HeroTier.weak,
     '司马师': HeroTier.weak,
+    // 十常侍：图鉴按「弱」展示
+    '十常侍': HeroTier.weak,
+    // 谋甄姬 / 谋大乔：图鉴按「弱」展示
+    '谋甄姬': HeroTier.weak,
+    '谋大乔': HeroTier.weak,
   };
 
   /// 扩展包 → 默认档位

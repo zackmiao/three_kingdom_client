@@ -512,6 +512,9 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
               options: _conversionOptions,
               selectedIndex: _conversionOption,
               collapsed: _selectedIndices.isNotEmpty,
+              // 多牌型转化（如【滔乱】18 项）用三列网格 + 可滚动，避免压到操作栏与手牌区
+              columns: _conversionOptions.length > 8 ? 3 : 1,
+              width: _conversionOptions.length > 8 ? 660 : 560,
               // 次数用尽的声明项灰化并加锁（杀/雷杀/火杀 用尽、酒已喝过）
               lockedOptions:
                   _conversionOptions.where(_conversionOptionLocked).toSet(),
@@ -634,6 +637,9 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
 
   /// 主视角席位作为目标时的拦截原因（null = 可以指定，例如【火攻】对自己 /【铁索】连环自己）
   String? _selfTargetBlockReason(String selType) {
+    if (_restingIds.contains(widget.playerId)) {
+      return '该角色正在休整（下轮回归），无法成为目标';
+    }
     return targetBlockReason(
       selType,
       TargetContext(
@@ -667,7 +673,6 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
     final chips = <Widget>[
       if (_weapon.contains('丈八蛇矛')) _zhangBaChip(compactSkills),
       for (final sk in manualSkills) _skillChip(sk, compactSkills),
-      if (manualSkills.any((s) => s.name == '国色')) _guoSeChip(),
     ];
 
     return SizedBox(
@@ -725,7 +730,11 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                         // 衍生技铭牌：开局后新获得的技能（如【潜龙】的清正/酒诗/放逐/决进）
                         gainedSkills: _gainedSkillTags[widget.playerId] ?? const <String>[],
                         name: widget.playerName,
-                        hero: _heroName,
+                        hero: _changShiMain[widget.playerId] ?? _heroName,
+                        // 双将副将 / 休整（移出游戏）状态：卡面并排主副立绘 + 蒙灰印章
+                        subHero: _changShiSub[widget.playerId] ??
+                            (_subHeroes[widget.playerId] ?? ''),
+                        resting: _restingIds.contains(widget.playerId),
                         hp: _hp,
                         maxHp: _maxHp,
                         handCount: _handCards.length,
@@ -1241,6 +1250,20 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
             .length;
         if (_handCards.length + equipCount < 2) return '没有足够的牌（需 ≥2 张）';
         break;
+      case '倾国':
+        // 只能在需要打出【闪】的响应窗口使用/打出（黑色手牌当【闪】）
+        if (!(_isResponding || _inResponseAsk) ||
+            !(_askPrompt?.contains('【闪】') ?? false) ||
+            (_askPrompt?.contains('视为【杀】') ?? true)) {
+          return '只能在需要打出【闪】时使用';
+        }
+        if (!_handCards.any((c) {
+          final s = c.suitKey.toUpperCase();
+          return s == 'SPADE' || s == 'CLUB';
+        })) {
+          return '没有黑色手牌';
+        }
+        break;
       case '龙胆':
         if (_chargeCount < 1) return '蓄力点不足（需 ≥1）';
         if (_longDanUpgraded) {
@@ -1271,24 +1294,6 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
       if (m.name == '颂') return int.tryParse(m.count) ?? 0;
     }
     return 0;
-  }
-
-  Widget _guoSeChip() {
-    return GestureDetector(
-      onTap: () => _sendResponse('GUOSECLEAR'),
-      child: Container(
-        height: 44,
-        decoration: BoxDecoration(
-          color: const Color(0xFF5D4037),
-          borderRadius: BorderRadius.circular(7),
-          border: Border.all(color: const Color(0xFFFFD54F)),
-        ),
-        child: const Center(
-          child: Text('弃乐',
-              style: TextStyle(fontSize: 13, color: Colors.white)),
-        ),
-      ),
-    );
   }
 
   /// 【贯石斧】弃牌多选：点亮 / 取消一个装备槽。

@@ -97,6 +97,11 @@ enum Command {
   RESPOND_WUXIE,
     ASK_ACTION,
     ASK_RESPONSE,
+    /// 选将 / 选副将询问（【十常侍·结党】等双将技能）：
+    /// data 与 `[[HEROPICK:...]]` 同构（`MODE|标题|提示|key~武将~副标题~技能1,技能2;...`），
+    /// 也接受自由文本 `主将：张让（滔乱）|候选：赵忠,毕岚,段珪,郭胜`；
+    /// 玩家点【确定】后回 RESPOND_CARD：HERO 模式回候选 key（缺省即武将名）。
+    ASK_PICK_HERO,
     RESPOND_CARD,
   /// 技能转化出牌：`技能key|源手牌UID|目标牌名key|目标角色ID`（如 `WUSHENG|57|SHA|P_2`）
   USE_SKILL_CONVERT,

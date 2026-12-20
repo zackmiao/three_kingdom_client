@@ -105,8 +105,8 @@ void main() {
   });
 
   test('AppConfig 版本展示', () {
-    expect(AppConfig.version, '1.4.0');
-    expect(AppConfig.displayVersion, 'v1.4.0');
+    expect(AppConfig.version, '1.4.5');
+    expect(AppConfig.displayVersion, 'v1.4.5');
     expect(AppConfig.latestReleaseApi,
         'https://api.github.com/repos/${AppConfig.githubOwner}/${AppConfig.githubRepo}/releases/latest');
   });

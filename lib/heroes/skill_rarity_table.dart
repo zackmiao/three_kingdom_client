@@ -77,6 +77,28 @@ class SkillRarityTable {
       '败移': SkillRarity.rare,
       '擅立': SkillRarity.rare,
     },
+    '十常侍': {
+      '党锢': SkillRarity.common,
+      '殁亡': SkillRarity.rare,
+      '滔乱': SkillRarity.rare,
+      '鸩咽': SkillRarity.rare,
+      '自谋': SkillRarity.rare,
+      '广材': SkillRarity.rare,
+      '谣诼': SkillRarity.rare,
+      '宵赂': SkillRarity.rare,
+      '窥机': SkillRarity.rare,
+      '叱吓': SkillRarity.rare,
+      '逆取': SkillRarity.rare,
+      '妙语': SkillRarity.rare,
+    },
+    '谋甄姬': {
+      '洛神': SkillRarity.rare,
+      '倾国': SkillRarity.rare,
+    },
+    '谋大乔': {
+      '国色': SkillRarity.rare,
+      '流离': SkillRarity.rare,
+    },
     '司马昭': {
       '镇主': SkillRarity.rare,
       '昭然': SkillRarity.common,

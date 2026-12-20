@@ -533,6 +533,53 @@ extension _GameRoomStateExt on _GameRoomScreenState {
     }
   }
 
+  /// 十常侍【党锢】：从技能表反推当前亮出的主 / 副将常侍人名。
+  ///
+  /// 服务端 SUBHERO 段只带副将名，主将只体现在技能表里（主将技能在前、副将技能在后），
+  /// 所以这里按技能顺序提取常侍人名并区分主/副，供牌桌切换将面立绘与双将名。
+  void _syncChangShiSeats() {
+    _changShiMain.clear();
+    _changShiSub.clear();
+
+    bool isChangShiSeat(String seatHero) => seatHero.trim() == '十常侍';
+
+    void apply(String seatId, String seatHero, Iterable<String> skills) {
+      if (seatId.isEmpty) return;
+      // 只有【十常侍】才有主 / 副常侍：其它武将绝不生成常侍缓存（防止串台）
+      if (!isChangShiSeat(seatHero)) return;
+      final List<String> persons = changShiPersonsFromSkills(skills);
+      if (persons.isEmpty) {
+        // 技能表还没下发常侍技能时，仅凭 SUBHERO 段也能亮出副将名
+        final String sub = _subHeroes[seatId] ?? '';
+        if (sub.isNotEmpty) _changShiSub[seatId] = changShiPersonOf(sub);
+        return;
+      }
+      _changShiMain[seatId] = persons.first;
+      if (persons.length > 1) {
+        _changShiSub[seatId] = persons[1];
+        return;
+      }
+      final String sub = _subHeroes[seatId] ?? '';
+      if (sub.isEmpty) return;
+      final String person = changShiPersonOf(sub);
+      if (person != persons.first) _changShiSub[seatId] = person;
+    }
+
+    apply(widget.playerId, _heroName, _skills.map((s) => s.name));
+    for (final o in _opponents) {
+      apply(
+        o.id,
+        o.hero,
+        (_oppSkills[o.id] ?? const <SkillModel>[]).map((s) => s.name),
+      );
+    }
+    // 防串台：非十常侍席位残留的 SUBHERO 缓存一律丢弃 —— 单将卡面绝不显示副将。
+    if (!isChangShiSeat(_heroName)) _subHeroes.remove(widget.playerId);
+    for (final o in _opponents) {
+      if (!isChangShiSeat(o.hero)) _subHeroes.remove(o.id);
+    }
+  }
+
   /// 让「摸牌 / 弃牌 / 装备」这些播报也飞牌（不只自己，所有人都有）
   void _parseState(String raw) {
     final prevHandCount = _handCards.length;
@@ -545,9 +592,20 @@ extension _GameRoomStateExt on _GameRoomScreenState {
     final prevOffHorse = _offHorse;
     // 全局光环每次同步都以服务端为准重新下发（没有 AURAS 段即视为已清空）
     _auras = <GlobalAura>[];
+    _restingIds.clear();
+    _subHeroes.clear();
     final parts = raw.split('|');
     for (String part in parts) {
-      if (part.startsWith('武将:')) _heroName = part.substring(3);
+      if (part.startsWith('武将:')) {
+        final String incoming = part.substring(3).trim();
+        // 换将 / 新开一局：旧武将的主副常侍与副将缓存立即作废，避免串到新武将身上
+        if (_heroName.isNotEmpty && _heroName != incoming) {
+          _subHeroes.clear();
+          _changShiMain.clear();
+          _changShiSub.clear();
+        }
+        _heroName = incoming;
+      }
       if (part.startsWith('HP:')) {
         final hpParts = part.substring(3).split('/');
         _hp = int.tryParse(hpParts[0]) ?? 4;
@@ -644,6 +702,34 @@ extension _GameRoomStateExt on _GameRoomScreenState {
       if (part.startsWith('MARKS:')) {
         final mStr = part.substring(6);
         _myMarks = PlayerMark.parseList(mStr);
+        // 休整也可以公开标记「休整」下发（对手段 / 本段都认）
+        if (_myMarks.any((m) => m.name.contains('休整'))) {
+          _restingIds.add(widget.playerId);
+        }
+      }
+      if (part.startsWith('REST:') || part.startsWith('RESTING:')) {
+        final String body = part.startsWith('REST:')
+            ? part.substring(5)
+            : part.substring(8);
+        for (final String id in body.split(RegExp(r'[,，;；]'))) {
+          final String t = id.trim();
+          if (t.isNotEmpty) _restingIds.add(t);
+        }
+      }
+      if (part.startsWith('SUBHERO:') || part.startsWith('SUB:')) {
+        final String body = part.startsWith('SUBHERO:')
+            ? part.substring(8)
+            : part.substring(4);
+        for (final String item in body.split(RegExp(r'[,，;；]'))) {
+          final String t = item.trim();
+          if (t.isEmpty) continue;
+          final RegExpMatch? m =
+              RegExp(r'^([^~=^:]+)[~=^:](.+)$').firstMatch(t);
+          if (m == null) continue;
+          final String id = m.group(1)!.trim();
+          final String sub = m.group(2)!.trim();
+          if (id.isNotEmpty && sub.isNotEmpty) _subHeroes[id] = sub;
+        }
       }
       if (part.startsWith('OPPONENTS:')) {
         final oppContent = part.substring(10).trim();
@@ -654,6 +740,11 @@ extension _GameRoomStateExt on _GameRoomScreenState {
                 .map((t) => OpponentModel.parse(t))
                 .whereType<OpponentModel>()
                 .toList();
+        for (final o in _opponents) {
+          if (o.resting) _restingIds.add(o.id);
+          if (o.subHero.isNotEmpty) _subHeroes[o.id] = o.subHero;
+          if (o.marks.contains('休整')) _restingIds.add(o.id);
+        }
       }
       if (part.startsWith('CARDS:')) {
         final cardsContent = part.substring(6).trim();
@@ -799,6 +890,7 @@ extension _GameRoomStateExt on _GameRoomScreenState {
         GlobalAura(name: m.name, desc: m.desc),
       ];
     }
+    _syncChangShiSeats();
     _isDead = _hp <= 0;
     _isMyTurn = _turnPlayerId == widget.playerId;
     // 背景音乐：自己濒死（1 血）切鏖战曲，恢复后回到经典曲

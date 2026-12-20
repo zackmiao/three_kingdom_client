@@ -46,6 +46,7 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
   static const List<String> _centralPanelMarkers = <String>[
     '【清正】', // 谋曹操 · 2×2 四花色网格面板（专属）
     '【破军】', // 界徐盛 · 横排手牌/装备抽牌面板（专属）
+    '【鸩咽】', // 赵忠 · 与破军同款盲扣手牌/装备面板（专属，不亮明手牌牌面）
     '【顺手牵羊】', // 指定角色选牌
     '【过河拆桥】', // 指定角色选牌
     '【五谷丰登】', // 牌池选牌
@@ -278,7 +279,7 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
           // 提示语里统一用「点【确定】…点【取消】…」表述，不再出现 0 = / 1 = 之类的协议编号。
           _isConfirmAsk = !_isDingZhouPick &&
               (packet.data.contains('点【确定】') ||
-                  RegExp(r'0\s*=\s*放弃').hasMatch(packet.data));
+                  RegExp(r'0\s*=\s*(放弃|停止|只转化)').hasMatch(packet.data));
           // 数量询问（`[[COUNT:min-max]]`）：默认值取上界，例如【奸雄】开局默认选满 2 个【治世】
           final countRange =
               RegExp(r'\[\[COUNT:(\d+)-(\d+)\]\]').firstMatch(packet.data);
@@ -408,9 +409,11 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
               onPick: (k) => _sendResponse(k),
             );
           }
-        } else if (packet.data.contains('【破军】') && packet.data.contains('|')) {
-          // 【破军】扣置：专属「手牌背面 + 装备明牌」横排面板，可多选、带实时进度，
-          // 绝不走纯文字按钮列表。
+        } else if ((packet.data.contains('【破军】') ||
+                packet.data.contains('【鸩咽】')) &&
+            packet.data.contains('|')) {
+          // 【破军】/【鸩咽】扣置：专属「手牌背面 + 装备明牌」横排面板，可多选/单选，
+          // 只暴露数量与装备名，绝不把目标手牌亮给发动者，也不走纯文字按钮列表。
           _refresh(() => _isConfirmAsk = false);
           PoJunPickDialog.show(context, packet.data, _sendResponse);
         } else if (packet.data.contains('【清正】') && packet.data.contains('|')) {
@@ -585,22 +588,40 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
               _pickJingLueCard(cands);
               return;
             }
-            final String title = packet.data.contains('【慧识】')
-                ? '慧识 · 交给一名角色'
-                : packet.data.contains('【辉逝】')
-                    ? '辉逝 · 选择角色'
-                    : packet.data.contains('【天翊】')
-                        ? '天翊 · 授予【佐幸】'
-                        : packet.data.contains('【景略】')
-                            ? '景略 · 选择「死士」牌'
-                            : packet.data.contains('【擅立】')
+            final String head =
+                packet.data.substring(0, packet.data.indexOf('|CAND|'));
+            String bracket = '';
+            final int lb = head.indexOf('【');
+            final int rb = head.indexOf('】');
+            if (lb >= 0 && rb > lb) bracket = head.substring(lb + 1, rb).trim();
+            String rest = rb >= 0 ? head.substring(rb + 1).trim() : '';
+            rest = rest.replaceAll(RegExp(r'\[\[[^\]]*\]\]'), '').trim();
+            // 手牌选牌类询问（`cardId~牌名标签`，如【妙语】【宵赂】【窥机】【谣诼】【鸩咽】）：
+            // 同样渲染真实 5:7 牌面，让玩家看清牌画后再选（复用真实牌面选牌浮层）。
+            if (rest.contains('请选择一张牌')) {
+              _pickCandCard(cands, bracket.isEmpty ? '选择一张牌' : bracket);
+              return;
+            }
+            final String title = bracket.isEmpty
+                ? '请选择角色'
+                : bracket == '慧识'
+                    ? '慧识 · 交给一名角色'
+                    : bracket == '辉逝'
+                        ? '辉逝 · 选择角色'
+                        : bracket == '天翊'
+                            ? '天翊 · 授予【佐幸】'
+                            : bracket == '擅立'
                                 ? '擅立 · 授予主公技'
-                                : packet.data.contains('【智盟】')
+                                : bracket == '智盟'
                                     ? '智盟 · 选择角色'
-                                    : '请选择角色';
-            final String hint = packet.data.contains('【景略】')
-                ? '选其一张手牌标记为「死士」牌（取消则不发动）'
-                : '请选择一个角色（可以是你自己）';
+                                    : bracket == '党锢'
+                                        ? '党锢 · 选择副将'
+                                        : bracket.contains(' · ')
+                                            ? bracket
+                                            : '$bracket · 选择目标';
+            final String hint = rest.isEmpty || rest == '（可以是你自己）'
+                ? '可以选择自己（点【取消】则放弃）'
+                : rest;
             _openChoice(
               title: title,
               hint: hint,
@@ -640,6 +661,13 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
               onCancel: () => _sendResponse(''),
             );
           }
+        } else if (packet.data.contains('【宵赂】') &&
+            packet.data.contains('请选择：')) {
+          // 【宵赂】二选一（弃置 2 张手牌 / 将 2 张手牌交给一名其他角色）：
+          // 选项文案里带「手牌」，会被 _isCardPickPrompt 误判成选牌询问，
+          // 必须在此走底部古风按钮条立即回传 0 / 1。
+          _refresh(() => _isConfirmAsk = false);
+          _showBottomOptions(packet.data);
         } else if (ChoicePromptDialog.matches(packet.data) &&
             !_isConfirmAsk &&
             // 【贯石斧】强命弃牌是「手牌区 + 装备区直接点选 2 张」的交互，
@@ -654,6 +682,7 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
             !packet.data.contains('【遗计】') &&
             !packet.data.contains('【破降】') &&
             !packet.data.contains('【破军】') &&
+            !packet.data.contains('【鸩咽】') &&
             !packet.data.contains('【定汉】') &&
             // 【看破】/【观星】的牌名/星列表已走上方 AncientChoiceOverlay 专属分支
             !packet.data.contains('【看破】') &&
@@ -700,6 +729,10 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
         } else if (packet.data.contains("拼点")) {
           PinDianDialog.show(context, packet.data, _handCards, (idx) => _sendResponse(idx.toString()));
         }
+        break;
+      case Command.ASK_PICK_HERO:
+        // 双将选副将（【十常侍·结党】等）：与 [[HEROPICK:...]] 同一套浮层与回包。
+        _onAskPickHero(packet.data);
         break;
       default:
         break;

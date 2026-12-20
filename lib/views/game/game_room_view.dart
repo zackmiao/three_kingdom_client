@@ -350,7 +350,17 @@ extension _GameRoomViewExt on _GameRoomScreenState {
         for (final id in _selectedTargetIds) {
           beamTo.add(centerOf(id));
         }
+      } else if (_isPureSkillTargetMode && _selectedTargetIds.isNotEmpty) {
+        // 纯选目标技能（辉逝 / 定州 / 景略 / 谣诼 / 窥机 / 逆取…）：
+        // 点目标只高亮锁定并画金色光束，必须再点【确定】才发包（全局统一防误触）。
+        beamFrom = Offset(boardW - sw / 2 - 12, boardH - 6);
+        for (final id in _selectedTargetIds) {
+          beamTo.add(id == widget.playerId
+              ? Offset(boardW - sw / 2 - 12, boardH - 6)
+              : centerOf(id));
+        }
       }
+      final bool pureSkillBeam = _isPureSkillTargetMode && _selectedTargetIds.isNotEmpty;
 
       // 技能指定目标的光效线（【武圣】【协力】等）：复用【杀】的贝塞尔渲染，
       // 从发动者席位指向目标席位，服务端下发后 1.2 秒自动淡出。
@@ -385,29 +395,35 @@ extension _GameRoomViewExt on _GameRoomScreenState {
         // 因此不套用牌型的合法性预校验，避免点亮【杀】时远处角色被误判不可选。
         final bool pureSkillPick = _activeSkill == '破降' ||
             (_isTargetOnlyPrompt && _selectedSingleTypeKey() == null);
-        final String? blockReason =
-            (isTargetSelecting && selType != null && !pureSkillPick)
-            ? (_yiJueCancelled.contains(o.id)
-                ? '受【义绝】影响，本回合不能对其使用牌'
-                : targetBlockReason(
-                    selType,
-                    targetCtx,
-                    attackRange: _attackRange,
-                    wuShengLocked: _activeSkill == '武圣' && _selectedTargetIds.isNotEmpty,
-                  ))
-            : null;
+        // 【休整】（移出游戏，下轮回归）：既不能成为牌的目标，也不能成为技能目标；
+        // 卡面由 TableSeatCard 蒙灰并盖「休整中（下轮回归）」印章。
+        final bool resting = _restingIds.contains(o.id);
+        final String? restBlock =
+            resting ? '该角色正在休整（下轮回归），无法成为目标' : null;
+        final String? blockReason = restBlock ??
+            ((isTargetSelecting && selType != null && !pureSkillPick)
+                ? (_yiJueCancelled.contains(o.id)
+                    ? '受【义绝】影响，本回合不能对其使用牌'
+                    : targetBlockReason(
+                        selType,
+                        targetCtx,
+                        attackRange: _attackRange,
+                        wuShengLocked: _activeSkill == '武圣' && _selectedTargetIds.isNotEmpty,
+                      ))
+                : null);
         final bool selectable =
             isTargetSelecting && (selType != null || pureSkillPick) && blockReason == null;
         // 纯选目标技能（解围/行殇/放逐）：点技能后直接点亮合法目标
         final String? pureSkill = _isPureSkillTargetMode ? _activeSkill : null;
         final String? pureBlock = pureSkill == null
             ? null
-            : pureSkillTargetBlock(pureSkill,
-                isMe: false,
-                alive: o.alive,
-                handCount: o.handCount,
-                equipCount: targetCtx.equipCount,
-                judgeCount: targetCtx.judgeCount);
+            : (restBlock ??
+                pureSkillTargetBlock(pureSkill,
+                    isMe: false,
+                    alive: o.alive,
+                    handCount: o.handCount,
+                    equipCount: targetCtx.equipCount,
+                    judgeCount: targetCtx.judgeCount));
         final bool pureSelectable = pureSkill != null && pureBlock == null;
         return TableSeatCard(
           cardKey: ValueKey(o.id),
@@ -427,7 +443,7 @@ extension _GameRoomViewExt on _GameRoomScreenState {
           // 以公开标记或技能表新增形式下发，由 _noteGainedSkills 维护
           gainedSkills: _gainedSkillTags[o.id] ?? const <String>[],
           name: o.name,
-          hero: o.hero,
+          hero: _changShiMain[o.id] ?? o.hero,
           hp: o.hp,
           maxHp: o.maxHp,
           handCount: o.handCount,
@@ -449,6 +465,8 @@ extension _GameRoomViewExt on _GameRoomScreenState {
           exileCount: o.exileCount,
           onLongPress: () => _showOpponentSkills(o),
           seatNo: o.seatNo > 0 ? o.seatNo : (_opponents.indexOf(o) + 2),
+          subHero: _changShiSub[o.id] ?? (_subHeroes[o.id] ?? ''),
+          resting: resting,
           isCurrentTurn: isOppTurn,
           turnSeconds: isOppTurn ? _secondsVN : null,
           turnTotalSeconds: _countdownTotal,
@@ -457,6 +475,11 @@ extension _GameRoomViewExt on _GameRoomScreenState {
           isTargetSelectionMode: isTargetSelecting,
           onCardDropped: (card, targetId) => _onCardDroppedToTarget(card, targetId),
           onTap: () {
+            // 休整（移出游戏）角色：任何选目标 / 技能点选都拒绝，并给出原因提示
+            if (restBlock != null) {
+              _flash('${o.name}：$restBlock', Colors.orangeAccent);
+              return;
+            }
             // 纯选目标技能：点目标即发动
             if (pureSkill != null) {
               if (pureBlock != null) {
@@ -517,7 +540,7 @@ extension _GameRoomViewExt on _GameRoomScreenState {
                   painter: TargetArrowPainter(
                     fromOffset: beamFrom,
                     toOffsets: beamTo,
-                    nature: _activeNature,
+                    nature: pureSkillBeam ? 'SKILL' : _activeNature,
                   ),
                 ),
               ),

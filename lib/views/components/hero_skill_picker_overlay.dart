@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../models/changshi.dart';
 import '../../models/hero_model.dart';
 import 'global_overlay.dart';
 import 'hero_portrait.dart';
@@ -57,6 +58,167 @@ class HeroPickResult {
   String get payload => mode == HeroPickMode.skill ? (skill ?? '') : key;
 }
 
+/// 选将 / 选副将负载（`[[HEROPICK:...]]` 与 `Command.ASK_PICK_HERO` 共用）。
+///
+/// 结构化格式（推荐，服务端 2 号对接用）：
+/// `HERO|结党|主将：张让（滔乱）|<key>~<武将>~<副标题>~<技能1,技能2>;...`
+/// 自由文本格式（兼容）：
+/// `主将：张让（滔乱）|候选：赵忠,毕岚,段珪,郭胜`
+class HeroPickPayload {
+  const HeroPickPayload({
+    required this.mode,
+    this.title = '',
+    this.hint = '',
+    this.mainHero = '',
+    this.mainHeroSkills = const <String>[],
+    this.candidates = const <HeroPickCandidate>[],
+  });
+
+  final HeroPickMode mode;
+  final String title;
+  final String hint;
+
+  /// 双将（【十常侍·结党】）已翻出的主将名。为空表示普通选将 / 选技。
+  final String mainHero;
+
+  /// 主将技能名（弹窗顶部把主将将面与技能一并展示）。
+  final List<String> mainHeroSkills;
+
+  final List<HeroPickCandidate> candidates;
+
+  /// 是否双将选副将（顶部要展示主将将面）。
+  bool get isDualPick => mainHero.isNotEmpty;
+}
+
+/// 剥掉 `[[HEROPICK:...]]` 外壳（若存在），返回内部负载。
+String _heroPickBody(String raw) {
+  final int i = raw.indexOf('HEROPICK:');
+  if (i < 0) return raw.trim();
+  String s = raw.substring(i + 'HEROPICK:'.length);
+  final int end = s.indexOf(']]');
+  if (end >= 0) s = s.substring(0, end);
+  return s.trim();
+}
+
+/// 主将信息：`主将：张让（滔乱）` → main=张让, skills=[滔乱]。
+({String hero, List<String> skills}) _parseMainHero(String text) {
+  final RegExp re = RegExp(
+      r'主将\s*[：:=]\s*([^（(()）\|,，;；~\s]+)(?:\s*[（(]([^）)]*)[）)])?');
+  final RegExpMatch? m = re.firstMatch(text);
+  if (m == null) return (hero: '', skills: const <String>[]);
+  final String hero = (m.group(1) ?? '').trim();
+  final String skillText = (m.group(2) ?? '').trim();
+  final List<String> skills = skillText.isEmpty
+      ? const <String>[]
+      : skillText
+          .split(RegExp(r'[,，、/／\s]+'))
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+  return (hero: hero, skills: skills);
+}
+
+List<HeroPickCandidate> _parseHeroCandidateFields(String body) {
+  final List<HeroPickCandidate> out = <HeroPickCandidate>[];
+  for (final String chunk in body.split(';')) {
+    final String t = chunk.trim();
+    if (t.isEmpty) continue;
+    final List<String> f = t.split('~').map((e) => e.trim()).toList();
+    if (f.length < 2) continue;
+    final List<String> skills = f.length > 3 && f[3].isNotEmpty
+        ? f[3].split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList()
+        : const <String>[];
+    out.add(HeroPickCandidate(
+      key: f[0],
+      hero: f[1],
+      extra: f.length > 2 ? f[2] : '',
+      skills: skills,
+    ));
+  }
+  return out;
+}
+
+List<HeroPickCandidate> _parseHeroNameList(String raw) {
+  final List<HeroPickCandidate> out = <HeroPickCandidate>[];
+  for (final String chunk in raw.split(RegExp(r'[,，、;；]'))) {
+    final String t = chunk.trim();
+    if (t.isEmpty) continue;
+    if (t.contains('~')) {
+      out.addAll(_parseHeroCandidateFields(t));
+      continue;
+    }
+    final RegExpMatch? m = RegExp(r'^([^（(]+?)\s*(?:[（(]([^）)]*)[）)])?$').firstMatch(t);
+    final String hero = (m?.group(1) ?? t).trim();
+    final String extra = (m?.group(2) ?? '').trim();
+    if (hero.isEmpty) continue;
+    out.add(HeroPickCandidate(key: hero, hero: hero, extra: extra));
+  }
+  return out;
+}
+
+/// 解析 `[[HEROPICK:...]]` / `Command.ASK_PICK_HERO` 的负载；无法识别时返回 null。
+HeroPickPayload? parseHeroPickPayload(String raw) {
+  final String body = _heroPickBody(raw);
+  if (body.isEmpty) return null;
+  final List<String> parts = body.split('|').map((e) => e.trim()).toList();
+  final String first = parts.first.toUpperCase();
+  final bool structured = first == 'HERO' || first == 'SKILL';
+
+  final String title;
+  final String hint;
+  final List<HeroPickCandidate> candidates;
+
+  if (structured) {
+    title = parts.length > 1 ? parts[1] : '';
+    hint = parts.length > 2 ? parts[2] : '';
+    final String candBody = parts.length > 3 ? parts.sublist(3).join('|') : '';
+    candidates = _parseHeroCandidateFields(candBody);
+  } else {
+    String freeTitle = '';
+    final RegExpMatch? titleMatch = RegExp(r'【([^】]+)】').firstMatch(body);
+    if (titleMatch != null) freeTitle = titleMatch.group(1)!.trim();
+    title = freeTitle;
+    hint = parts.where((e) => e.isNotEmpty).join(' ');
+    String candRaw = '';
+    for (final String p in parts) {
+      final RegExpMatch? m =
+          RegExp(r'候选(?:武将|副将)?\s*[：:]\s*(.*)').firstMatch(p);
+      if (m != null) {
+        candRaw = m.group(1)!.trim();
+        break;
+      }
+    }
+    if (candRaw.isEmpty) {
+      // 没有「候选：」关键字时，把含逗号且不是主将说明的那一段当候选名单
+      for (final String p in parts) {
+        if (p.contains('主将')) continue;
+        if (p.contains(',') || p.contains('，') || p.contains('、')) {
+          candRaw = p;
+          break;
+        }
+      }
+    }
+    candidates = _parseHeroNameList(candRaw);
+    if (candidates.isEmpty) return null;
+  }
+
+  final ({String hero, List<String> skills}) main = _parseMainHero(body);
+  HeroPickMode mode = structured && first == 'SKILL'
+      ? HeroPickMode.skill
+      : HeroPickMode.hero;
+  // 双将选副将永远是「选武将」模式
+  if (main.hero.isNotEmpty) mode = HeroPickMode.hero;
+
+  return HeroPickPayload(
+    mode: mode,
+    title: title,
+    hint: hint,
+    mainHero: main.hero,
+    mainHeroSkills: main.skills,
+    candidates: candidates,
+  );
+}
+
 /// 通用「选武将 / 选武将技能」浮层。
 ///
 /// 供【追思】【司马师·擅立】等一切"选一名武将"或"选其一个技能"的技能复用：
@@ -71,6 +233,9 @@ class HeroSkillPickerOverlay extends StatefulWidget {
     required this.candidates,
     this.title,
     this.hint,
+    this.mainHero = '',
+    this.mainHeroSkills = const <String>[],
+    this.mainHeroLabel = '主将',
     required this.onConfirm,
     this.onCancel,
   });
@@ -79,8 +244,17 @@ class HeroSkillPickerOverlay extends StatefulWidget {
   final List<HeroPickCandidate> candidates;
   final String? title;
   final String? hint;
+
+  /// 双将（【十常侍·结党】）：已翻出的主将名与技能，显示在候选副将上方。
+  final String mainHero;
+  final List<String> mainHeroSkills;
+  final String mainHeroLabel;
+
   final ValueChanged<HeroPickResult> onConfirm;
   final VoidCallback? onCancel;
+
+  /// 是否双将选副将（顶部展示主将将面）。
+  bool get isDualPick => mainHero.isNotEmpty;
 
   /// 浮层栈名称：阶段推进清理过期浮层时按此名保留（选将/选技面板正等着玩家应答）。
   static String overlayNameFor({required HeroPickMode mode, String? title}) =>
@@ -95,6 +269,9 @@ class HeroSkillPickerOverlay extends StatefulWidget {
     required List<HeroPickCandidate> candidates,
     String? title,
     String? hint,
+    String mainHero = '',
+    List<String> mainHeroSkills = const <String>[],
+    String mainHeroLabel = '主将',
   }) {
     return GlobalOverlays.instance.push<HeroPickResult>(
       (_) => HeroSkillPickerOverlay(
@@ -102,6 +279,9 @@ class HeroSkillPickerOverlay extends StatefulWidget {
         candidates: candidates,
         title: title,
         hint: hint,
+        mainHero: mainHero,
+        mainHeroSkills: mainHeroSkills,
+        mainHeroLabel: mainHeroLabel,
         onConfirm: (r) => GlobalOverlays.instance.pop<HeroPickResult>(r),
         onCancel: () => GlobalOverlays.instance.pop<HeroPickResult>(null),
       ),
@@ -178,7 +358,13 @@ class _HeroSkillPickerOverlayState extends State<HeroSkillPickerOverlay> {
     final String title =
         widget.title ?? (_skillMode ? '选择技能' : '选择武将');
     final String subtitle = widget.hint ??
-        (_skillMode ? '先点武将，再点其技能，最后点【确定】' : '点选一名武将后点【确定】');
+        (widget.isDualPick
+            ? '已翻出主将，点选一名副将后点【确定】'
+            : (_skillMode ? '先点武将，再点其技能，最后点【确定】' : '点选一名武将后点【确定】'));
+    // 双将（【十常侍·结党】）最多给 4 张副将候选，横向一排展示
+    final List<HeroPickCandidate> visible = widget.isDualPick
+        ? widget.candidates.take(4).toList()
+        : widget.candidates;
 
     return OverlayShell(
       title: title,
@@ -198,7 +384,23 @@ class _HeroSkillPickerOverlayState extends State<HeroSkillPickerOverlay> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            if (widget.candidates.isEmpty)
+            if (widget.isDualPick) ...<Widget>[
+              _mainHeroPanel(),
+              const SizedBox(height: 16),
+              Container(height: 1, color: kOverlayGoldDim),
+              const SizedBox(height: 12),
+              const Text(
+                '选择副将',
+                style: TextStyle(
+                  color: kOverlayGold,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.6,
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
+            if (visible.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 40),
                 child: Center(
@@ -214,8 +416,7 @@ class _HeroSkillPickerOverlayState extends State<HeroSkillPickerOverlay> {
                 spacing: 12,
                 runSpacing: 12,
                 children: <Widget>[
-                  for (final HeroPickCandidate c in widget.candidates)
-                    _heroTile(c),
+                  for (final HeroPickCandidate c in visible) _heroTile(c),
                 ],
               ),
             if (_skillMode) ...<Widget>[
@@ -230,9 +431,144 @@ class _HeroSkillPickerOverlayState extends State<HeroSkillPickerOverlay> {
     );
   }
 
+  /// 双将选副将时，在候选上方展示已翻出的主将将面与技能。
+  Widget _mainHeroPanel() {
+    final String hero = widget.mainHero;
+    final HeroModel? model = HeroCatalog.instance.byName(hero);
+    List<String> skills = widget.mainHeroSkills;
+    if (skills.isEmpty) {
+      skills = (model?.skills ?? const <HeroSkillModel>[])
+          .map((s) => s.name)
+          .toList();
+    }
+    return Container(
+      key: const ValueKey<String>('hero-pick-main'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: <Color>[Color(0xFF2A2010), Color(0xFF16110A)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: kOverlayGold, width: 1.4),
+        boxShadow: <BoxShadow>[
+          BoxShadow(color: kOverlayGold.withValues(alpha: 0.20), blurRadius: 14),
+        ],
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: SizedBox(
+              width: 86,
+              height: 120,
+              child: HeroPortrait(hero: hero),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: kOverlayGold.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: kOverlayGoldDim),
+                      ),
+                      child: Text(
+                        widget.mainHeroLabel,
+                        style: const TextStyle(
+                          color: kOverlayGold,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        hero,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: kOverlayText,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+                    ),
+                    if (model != null) ...<Widget>[
+                      const SizedBox(width: 8),
+                      Text(
+                        '${model.force} · ${model.hp} 血',
+                        style: const TextStyle(
+                          color: kOverlayMuted,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 10),
+                if (skills.isEmpty)
+                  const Text(
+                    '主将技已锁定',
+                    style: TextStyle(color: kOverlayMuted, fontSize: 12),
+                  )
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: <Widget>[
+                      for (final String name in skills)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 9, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF241A0C),
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(
+                              color: kOverlayGold.withValues(alpha: 0.55),
+                            ),
+                          ),
+                          child: Text(
+                            '【$name】',
+                            style: const TextStyle(
+                              color: Color(0xFFFFE082),
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _heroTile(HeroPickCandidate c) {
     final bool selected = _heroKey == c.key;
     final HeroModel? model = HeroCatalog.instance.byName(c.hero);
+    // 十常侍【结党】候选：服务端候选的 hero 字段是常侍牌（技能）名、extra 是宦官人名。
+    // 此时立绘与主名称按宦官人名展示，副标题改为【常侍牌名】，保证十常侍独立原画能正确切换。
+    final bool changShiSkill = changShiSkillPersons.containsKey(c.hero.trim());
+    final String person = changShiSkill ? changShiPersonOf(c.hero) : '';
+    final String portraitHero = changShiSkill ? person : c.hero;
+    final String tileName =
+        changShiSkill ? person : (c.hero.isEmpty ? '未知武将' : c.hero);
+    final String tileSub = changShiSkill ? '【${c.hero.trim()}】' : c.extra;
     final String force = c.force.isNotEmpty ? c.force : (model?.force ?? '');
     final Color forceColor = HeroModel.forceColor(force);
     final int hp = model?.hp ?? 0;
@@ -285,7 +621,7 @@ class _HeroSkillPickerOverlayState extends State<HeroSkillPickerOverlay> {
                             size: 30, color: kOverlayMuted),
                       )
                     else
-                      HeroPortrait(hero: c.hero),
+                      HeroPortrait(hero: portraitHero),
                     if (force.isNotEmpty)
                       Positioned(
                         left: 4,
@@ -342,7 +678,7 @@ class _HeroSkillPickerOverlayState extends State<HeroSkillPickerOverlay> {
             ),
             const SizedBox(height: 6),
             Text(
-              c.hero.isEmpty ? '未知武将' : c.hero,
+              tileName,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
@@ -352,10 +688,10 @@ class _HeroSkillPickerOverlayState extends State<HeroSkillPickerOverlay> {
                 fontWeight: FontWeight.w700,
               ),
             ),
-            if (c.extra.isNotEmpty) ...<Widget>[
+            if (tileSub.isNotEmpty) ...<Widget>[
               const SizedBox(height: 1),
               Text(
-                c.extra,
+                tileSub,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,

@@ -18,6 +18,7 @@ class SkillConversionOverlay extends StatelessWidget {
     this.collapsed = false,
     this.lockedOptions = const <String>{},
     this.width = 560,
+    this.columns = 1,
   });
 
   /// 技能名（如「武圣」），渲染为大字标题。
@@ -42,12 +43,59 @@ class SkillConversionOverlay extends StatelessWidget {
 
   final double width;
 
+  /// 选项列数：默认单列纵向横幅（武圣 / 龙胆 原样）；多牌型技能（如【滔乱】18 项）
+  /// 用多列网格排布，并限制最大高度可滚动，确保绝不压到屏幕底部操作栏与手牌区。
+  final int columns;
+
   @override
   Widget build(BuildContext context) {
     // 未激活时返回裸的 0 尺寸占位，且屏蔽 pointer，避免桌面端 hitTest 断言
     if (collapsed) {
       return const IgnorePointer(ignoring: true, child: SizedBox.shrink());
     }
+    Widget option(int i) => GestureDetector(
+          onTap: (onSelect == null || lockedOptions.contains(options[i]))
+              ? null
+              : () => onSelect!(i),
+          child: _BannerOption(
+            text: options[i],
+            active: i == selectedIndex,
+            locked: lockedOptions.contains(options[i]),
+          ),
+        );
+
+    final Widget optionList;
+    if (columns > 1) {
+      final List<Widget> rows = <Widget>[];
+      for (var i = 0; i < options.length; i += columns) {
+        rows.add(Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            for (var j = 0; j < columns; j++) ...<Widget>[
+              if (j > 0) const SizedBox(width: 8),
+              if (i + j < options.length)
+                option(i + j)
+              else
+                const SizedBox(width: 206),
+            ],
+          ],
+        ));
+        if (i + columns < options.length) rows.add(const SizedBox(height: 9));
+      }
+      optionList = Column(mainAxisSize: MainAxisSize.min, children: rows);
+    } else {
+      optionList = Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          for (var i = 0; i < options.length; i++) ...<Widget>[
+            option(i),
+            if (i != options.length - 1) const SizedBox(height: 9),
+          ],
+        ],
+      );
+    }
+
+    final double maxListHeight = MediaQuery.of(context).size.height * 0.52;
     return SizedBox(
       width: width,
       child: Column(
@@ -86,20 +134,10 @@ class SkillConversionOverlay extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          // 纵向古风横幅选项
-          for (var i = 0; i < options.length; i++) ...[
-            GestureDetector(
-              onTap: (onSelect == null || lockedOptions.contains(options[i]))
-                  ? null
-                  : () => onSelect!(i),
-              child: _BannerOption(
-                text: options[i],
-                active: i == selectedIndex,
-                locked: lockedOptions.contains(options[i]),
-              ),
-            ),
-            if (i != options.length - 1) const SizedBox(height: 9),
-          ],
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxListHeight),
+            child: SingleChildScrollView(child: optionList),
+          ),
         ],
       ),
     );

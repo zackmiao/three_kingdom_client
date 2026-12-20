@@ -23,6 +23,9 @@ import 'caomao/caomao_plugin.dart';
 import 'peixiu/peixiu_plugin.dart';
 import 'shenlusu/shenlusu_plugin.dart';
 import 'simashi/simashi_plugin.dart';
+import 'shichangshi/shichangshi_plugin.dart';
+import 'mouzhenji/mouzhenji_plugin.dart';
+import 'moudaqiao/moudaqiao_plugin.dart';
 
 /// 武将客户端插件注册表（与服务端 `com.threekingdom.hero` 一一对应）。
 ///
@@ -62,6 +65,9 @@ class HeroPlugins {
       peiXiuPlugin,
       shenLuSuPlugin,
       siMaShiPlugin,
+      shiChangShiPlugin,
+      mouZhenJiPlugin,
+      mouDaQiaoPlugin,
     ]) {
       _registry[p.name] = p;
     }

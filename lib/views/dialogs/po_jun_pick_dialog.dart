@@ -18,6 +18,8 @@ class PoJunPickDialog {
     final parts = rawData.split('|');
     if (parts.length < 2) return;
     final prompt = parts[0];
+    final skillTitleMatch = RegExp(r'【([^】]+)】').firstMatch(prompt);
+    final skillTitle = skillTitleMatch?.group(1) ?? '破军';
 
     final maxMatch = RegExp(r'至多\s*(\d+)\s*张').firstMatch(prompt);
     final maxPick = int.tryParse(maxMatch?.group(1) ?? '') ?? 1;
@@ -38,6 +40,7 @@ class PoJunPickDialog {
 
     GlobalOverlays.instance.push<void>(
       (ctx) => _PoJunPickBody(
+        title: skillTitle,
         targetName: targetName,
         handCount: handCount,
         equips: equips,
@@ -59,6 +62,7 @@ class PoJunPickDialog {
 
 class _PoJunPickBody extends StatefulWidget {
   const _PoJunPickBody({
+    required this.title,
     required this.targetName,
     required this.handCount,
     required this.equips,
@@ -67,6 +71,7 @@ class _PoJunPickBody extends StatefulWidget {
     required this.onCancel,
   });
 
+  final String title;
   final String targetName;
   final int handCount;
   final List<String> equips;
@@ -253,7 +258,7 @@ class _PoJunPickBodyState extends State<_PoJunPickBody> {
   @override
   Widget build(BuildContext context) {
     return OverlayShell(
-      title: '破军',
+      title: widget.title,
       subtitle: '选择要扣置于 ${widget.targetName} 武将牌上的牌（本回合结束时归还）',
       width: 760,
       height: 560,

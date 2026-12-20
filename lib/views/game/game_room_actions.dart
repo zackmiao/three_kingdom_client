@@ -77,6 +77,13 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     if (_isConverting) {
       final String target = _conversionLabel;
       final String tail = _isResponding ? '（点手牌后点【确定】）' : '（点手牌后选择目标）';
+      final String srcWord = _activeSkill == '龙胆'
+          ? '基本牌'
+          : _activeSkill == '倾国'
+              ? '黑色手牌'
+              : _activeSkill == '国色'
+                  ? '♦牌'
+                  : '手牌';
       if (_conversionAllLocked) {
         // 本回合【杀】/【酒】次数已用尽：面板与手牌全部不可转化
         return '本回合的【杀】次数已用尽${_wineUsedThisTurn ? '、且【酒】已用' : ''}，'
@@ -84,22 +91,31 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       }
       if (_selectedIndices.isEmpty) {
         if (!_conversionNeedsPanel) {
-          // 模式二：唯一可声明牌型 —— 不弹面板，直接引导选一张可转化的基本牌
-          return '请选择一张基本牌转化为【$target】$tail';
+          // 模式二：唯一可声明牌型 —— 不弹面板，直接引导选一张可转化的源牌
+          return '请选择一张$srcWord转化为【$target】$tail';
         }
         final String charge = _activeSkill == '龙胆' ? '（已蓄力 $_chargeCount/3）' : '';
         if (_conversionSelfTarget) {
           // 【桃】【酒】是自用牌：选完手牌直接点【确定】，不提示选角色
           return _isResponding
-              ? '你可发动$_activeSkill，将 1 张手牌当【$target】用在自己身上$charge（点手牌后点【确定】）'
-              : '你可发动$_activeSkill，将 1 张手牌当【$target】使用$charge（点手牌后点【确定】，目标是自己）';
+              ? '你可发动$_activeSkill，将 1 张$srcWord当【$target】用在自己身上$charge（点手牌后点【确定】）'
+              : '你可发动$_activeSkill，将 1 张$srcWord当【$target】使用$charge（点手牌后点【确定】，目标是自己）';
+        }
+        if (!_conversionNeedsTarget) {
+          // 无目标牌（无中生有 / 南蛮 / 万箭 / 桃园 / 五谷 等）：点牌后直接点【确定】
+          return _isResponding
+              ? '你可发动$_activeSkill，将 1 张$srcWord当【$target】打出$charge（点手牌后点【确定】）'
+              : '你可发动$_activeSkill，将 1 张$srcWord当【$target】使用$charge（点手牌后点【确定】）';
         }
         return _isResponding
-            ? '你可发动$_activeSkill，将 1 张手牌当【$target】打出$charge（点手牌后点【确定】）'
-            : '你可发动$_activeSkill，将 1 张手牌当【$target】使用$charge（点手牌后选择目标）';
+            ? '你可发动$_activeSkill，将 1 张$srcWord当【$target】打出$charge（点手牌后点【确定】）'
+            : '你可发动$_activeSkill，将 1 张$srcWord当【$target】使用$charge（点手牌后选择目标）';
       }
       if (_conversionSelfTarget) {
-        return '已选定 1 张手牌，点【确定】把它当【$target】用在自己身上';
+        return '已选定 1 张$srcWord，点【确定】把它当【$target】用在自己身上';
+      }
+      if (!_conversionNeedsTarget) {
+        return '已选定 1 张$srcWord，点【确定】把它当【$target】使用';
       }
       return '选择 1 名角色，作为【$target】的目标';
     }
@@ -147,6 +163,15 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     }
     if (_activeSkill == '景略') {
       return '【景略】请点击一名有手牌的其他角色（点击即发动）';
+    }
+    if (_activeSkill == '谣诼') {
+      return '【谣诼】请点击一名有手牌的其他角色（点击即发动拼点）';
+    }
+    if (_activeSkill == '窥机') {
+      return '【窥机】请点击一名有手牌的其他角色（点击即发动观看其手牌）';
+    }
+    if (_activeSkill == '逆取') {
+      return '【逆取】请点击一名角色（点击即对其造成 1 点火焰伤害）';
     }
     return _askPromptText;
   }
@@ -214,6 +239,12 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
   String? _selectedSingleTypeKey() {
     // 【天妒】阳面：目标合法性按「印出来的锦囊」判定，而不是按被弃置的源手牌
     if (_activeSkill == '天妒' && _tianDuTrick != null) return _tianDuTrick;
+    // 转化类技能（武圣 / 龙胆 / 滔乱 等）：目标合法性按「声明的牌型」判定，
+    // 而不是按源手牌（否则源牌是【桃】时【武圣】宣称【杀】会绕过距离校验）。
+    if (_isConverting) {
+      final declared = _conversionDeclared;
+      if (declared != null && declared.needsTarget) return declared.typeKey;
+    }
     // 「星」牌（观星 / 看破 放在武将牌上的牌）被选中时，按星牌的类型判目标
     for (final c in _starCards) {
       if (_selectedStarIndices.contains(c.index)) return c.typeKey;
@@ -351,6 +382,66 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
             _conversionOption = 0;
           });
           return;
+        case '滔乱':
+          if (list.isEmpty) {
+            _showToast('【滔乱】请选择一张手牌');
+            return;
+          }
+          if (_conversionAllLocked) {
+            _showToast('本回合的【杀】/【酒】次数已用尽，无法发动【滔乱】');
+            return;
+          }
+          final taoLuanCard = _handCards.firstWhere(
+            (c) => c.index == list.first,
+            orElse: () => _handCards.first,
+          );
+          final taoLuanDeclared = _conversionDeclared?.typeKey ?? 'SHA';
+          if (_isResponding || _inResponseAsk) {
+            _sendResponse('CONVERT:TAOLUAN:${taoLuanCard.cardId}:$taoLuanDeclared:');
+            _refresh(() {
+              _activeSkill = null;
+              _selectedIndices.clear();
+              _selectedTargetIds.clear();
+              _conversionOption = 0;
+            });
+            return;
+          }
+          if (taoLuanDeclared == 'SHAN') {
+            _showToast('【滔乱】把牌当【闪】只能在需要打出【闪】时使用');
+            return;
+          }
+          if (taoLuanDeclared == 'WU_XIE_KE_JI') {
+            _showToast('【滔乱】把牌当【无懈可击】只能在响应锦囊时使用');
+            return;
+          }
+          final bool taoLuanNeedsTarget = _conversionNeedsTarget;
+          final bool taoLuanSelfUse = _conversionDeclared?.selfUse ?? false;
+          if (taoLuanNeedsTarget && _selectedTargetIds.isEmpty) {
+            _showToast('【滔乱】请指定一名目标');
+            return;
+          }
+          // 无需目标的牌 / 自用牌（桃、酒）也要给非空 targetId：
+          // 服务端 doSkillConvert 用 split(":") 解析，末尾空串会被丢弃导致「格式不正确」。
+          final String taoLuanTarget = !taoLuanNeedsTarget || taoLuanSelfUse
+              ? widget.playerId
+              : (taoLuanDeclared == 'TIE_SUO_LIAN_HUAN'
+                  ? _selectedTargetIds.join(',')
+                  : _selectedTargetIds.first);
+          _socket.sendPacket(Packet(
+            command: Command.USE_SKILL_CONVERT,
+            senderId: widget.playerId,
+            data: 'TAOLUAN|${taoLuanCard.cardId}|$taoLuanDeclared|$taoLuanTarget',
+          ));
+          if (kShaTypeKeys.contains(taoLuanDeclared)) {
+            _flashConvertBeam(taoLuanTarget, taoLuanDeclared);
+          }
+          _refresh(() {
+            _activeSkill = null;
+            _selectedIndices.clear();
+            _selectedTargetIds.clear();
+            _conversionOption = 0;
+          });
+          return;
         case '克己':
           if (list.isEmpty) {
             _showToast("【克己】请选择一张要弃置的手牌");
@@ -445,11 +536,51 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
           });
           return;
         case '国色':
-          if (list.isEmpty || target == null) {
-            _showToast("【国色】请选择一张♦牌并指定目标");
+          if (list.isEmpty) {
+            _showToast('【国色】请选择一张♦牌');
             return;
           }
-          _sendResponse('GUOSE:${list.first}:$target');
+          final guoSeCard = _handCards.firstWhere(
+            (c) => c.index == list.first,
+            orElse: () => _handCards.first,
+          );
+          final guoSeDeclared = _conversionDeclared?.typeKey ?? 'LE_BU_SI_SHU';
+          if (target == null) {
+            _showToast('【国色】请指定一名目标角色');
+            return;
+          }
+          _socket.sendPacket(Packet(
+            command: Command.USE_SKILL_CONVERT,
+            senderId: widget.playerId,
+            data: 'GUOSE|${guoSeCard.cardId}|$guoSeDeclared|$target',
+          ));
+          _refresh(() {
+            _activeSkill = null;
+            _selectedIndices.clear();
+            _selectedTargetIds.clear();
+            _conversionOption = 0;
+          });
+          return;
+        case '倾国':
+          if (list.isEmpty) {
+            _showToast('【倾国】请选择一张黑色手牌');
+            return;
+          }
+          if (!(_isResponding || _inResponseAsk)) {
+            _showToast('【倾国】把黑色手牌当【闪】只能在需要打出【闪】时使用');
+            return;
+          }
+          final qingGuoCard = _handCards.firstWhere(
+            (c) => c.index == list.first,
+            orElse: () => _handCards.first,
+          );
+          _sendResponse('CONVERT:QINGGUO:${qingGuoCard.cardId}:SHAN:');
+          _refresh(() {
+            _activeSkill = null;
+            _selectedIndices.clear();
+            _selectedTargetIds.clear();
+            _conversionOption = 0;
+          });
           return;
         case '明策':
           if (list.isEmpty || target == null) {
@@ -612,6 +743,49 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
             return;
           }
           _sendResponse('CHENGWU:$chengWuType:$target$chengWuSuffix');
+          return;
+        // ===== 纯选目标技能（全局统一：点目标只高亮，必须再点【确定】才发包）=====
+        case '辉逝':
+          if (target == null) {
+            _showToast('【辉逝】请先点选一名目标角色');
+            return;
+          }
+          _sendResponse('HUISHI_LIMITED:$target');
+          return;
+        case '定州':
+          if (target == null) {
+            _showToast('【定州】请先点选一名目标角色');
+            return;
+          }
+          _sendResponse('DINGZHOU:$target');
+          return;
+        case '景略':
+          if (target == null) {
+            _showToast('【景略】请先点选一名目标角色');
+            return;
+          }
+          _sendResponse('JINGLUE:$target');
+          return;
+        case '谣诼':
+          if (target == null) {
+            _showToast('【谣诼】请先点选一名目标角色');
+            return;
+          }
+          _sendResponse('YAOZHUO:$target');
+          return;
+        case '窥机':
+          if (target == null) {
+            _showToast('【窥机】请先点选一名目标角色');
+            return;
+          }
+          _sendResponse('KUIJI:$target');
+          return;
+        case '逆取':
+          if (target == null) {
+            _showToast('【逆取】请先点选一名目标角色');
+            return;
+          }
+          _sendResponse('NIQU:$target');
           return;
         default:
           break;
@@ -1018,8 +1192,10 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
 
   /// 「纯选目标」技能：点击后不需要选手牌，直接点亮场上合法目标。
   /// 谋诸葛亮【火计】出牌阶段限一次，只需指定一名其他存活角色；
-  /// 神郭嘉【辉逝】纯选人，点目标武将卡即刻发动（不再二次确认）；
-  /// 神鲁肃【定州】/ 司马师【景略】同样点目标武将卡即刻发包（选牌交给服务端追问）。
+  /// 神郭嘉【辉逝】、神鲁肃【定州】、司马师【景略】、十常侍【谣诼/窥机/逆取】等同样只选目标。
+  ///
+  /// 全局统一交互（防误触）：点击目标卡**只**高亮锁定（画光束）并点亮底部【确定】，
+  /// 必须再点一次【确定】才向服务端发包；任何情况下都不允许「点目标即发包」。
   static const Set<String> pureTargetSkills = <String>{
     '解围',
     '行殇',
@@ -1028,6 +1204,9 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     '辉逝',
     '定州',
     '景略',
+    '谣诼',
+    '窥机',
+    '逆取',
   };
 
   bool get _isPureSkillTargetMode =>
@@ -1065,34 +1244,30 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
         if (isMe) return '【景略】只能对其他角色发动';
         if (handCount < 1) return '目标没有手牌';
         return null;
+      case '谣诼':
+        if (isMe) return '【谣诼】只能对其他角色发动';
+        if (handCount < 1) return '目标没有手牌';
+        return null;
+      case '窥机':
+        if (isMe) return '【窥机】只能对其他角色发动';
+        if (handCount < 1) return '目标没有手牌';
+        return null;
+      case '逆取':
+        // 【逆取】可对任意存活角色（含自己）造成 1 点火焰伤害
+        return null;
       default:
         return null;
     }
   }
 
-  /// 点击目标武将卡（纯选目标技能：解围 / 行殇 / 放逐）。
+  /// 点击目标武将卡（纯选目标技能：解围 / 行殇 / 放逐 / 火计 / 辉逝 / 定州 / 景略 / 谣诼 / 窥机 / 逆取）。
   ///
-  /// 统一交互约定（防误触）：点击目标只进入「已选目标」高亮态并点亮底部【确定】，
+  /// 统一交互约定（防误触，全技能一致）：点击目标**只**进入「已选目标」高亮态并点亮底部【确定】，
   /// 必须再点一次【确定】才由 `_onConfirmAction` 正式向服务端发包；
-  /// 再点同一名角色可取消选择。
+  /// 再点同一名角色可取消选择。任何技能都不允许「点目标即发包」。
   void onPureSkillTargetTap(String targetId) {
     final String? skill = _activeSkill;
     if (skill == null || !pureTargetSkills.contains(skill)) return;
-    // 神郭嘉【辉逝】：纯选人技能 —— 点目标武将卡即刻发动（可含自己），不进入选牌也不二次确认
-    if (skill == '辉逝') {
-      _sendResponse('HUISHI_LIMITED:$targetId');
-      return;
-    }
-    // 神鲁肃【定州】/ 司马师【景略】：点目标武将卡即刻发包，
-    // 由服务端紧接着下发选牌询问（交牌 / 标记「死士」牌）。
-    if (skill == '定州') {
-      _sendResponse('DINGZHOU:$targetId');
-      return;
-    }
-    if (skill == '景略') {
-      _sendResponse('JINGLUE:$targetId');
-      return;
-    }
     _refresh(() {
       if (_selectedTargetIds.length == 1 && _selectedTargetIds.first == targetId) {
         _selectedTargetIds.clear();
@@ -1137,7 +1312,7 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
   void _onSkillTap(String name) {
     // 非选择类（确认型）技能：点技能只进入「高亮选中待确认」态并点亮底部【确定】，
     // 必须再点一次【确定】才发包，避免手滑一碰就发动。
-    // 【辉逝】是纯选人技能（点目标武将卡即发），不在确认型里，走下方 pureTargetSkills 分支。
+    // 【辉逝】等纯选人技能不在确认型里，走下方 pureTargetSkills 分支（选目标 → 点【确定】才发包）。
     if (name == '扬威' ||
         name == '乱武' ||
         name == '慧识' ||
@@ -1234,6 +1409,25 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       });
       return;
     }
+    // 十常侍常侍牌：点技能按钮即发指令，由服务端依次发起后续询问
+    // （广材：判定循环后选接牌人；宵赂：摸 2 后二选一；妙语：选牌转化）。
+    if (name == '广材') {
+      _sendResponse('GUANGCAI');
+      return;
+    }
+    if (name == '宵赂') {
+      _sendResponse('XIAOLU');
+      return;
+    }
+    if (name == '妙语') {
+      _sendResponse('MIAOYU');
+      return;
+    }
+    // 谋大乔【国色】：二选一 —— ♦牌当【乐不思蜀】使用（转化），或弃置场上的一张【乐不思蜀】
+    if (name == '国色') {
+      _pickGuoSeOption();
+      return;
+    }
     // 纯选目标技能：不进入手牌选牌，直接点亮场上合法目标
     if (pureTargetSkills.contains(name)) {
       if (_activeSkill == name) {
@@ -1271,6 +1465,41 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       _isZhiHengMode = false;
       _isChuHaiMode = false;
     });
+  }
+
+  /// 【国色】二选一：1) ♦牌当【乐不思蜀】使用（接入通用转化引擎）；
+  /// 2) 弃置场上一张【乐不思蜀】。两者结算后各摸 1 张牌（服务端负责）。
+  void _pickGuoSeOption() {
+    _refresh(() => _isConfirmAsk = false);
+    _openChoice(
+      title: '国色',
+      hint: '选择一项发动【国色】（结算后摸 1 张牌）',
+      twoColumn: true,
+      options: const <AncientChoiceOption>[
+        AncientChoiceOption(
+            key: 'convert',
+            label: '♦当【乐不思蜀】',
+            subtitle: '将一张♦牌当【乐不思蜀】使用'),
+        AncientChoiceOption(
+            key: 'clear',
+            label: '弃置【乐不思蜀】',
+            subtitle: '弃置场上一张【乐不思蜀】，然后摸 1 张牌'),
+      ],
+      onPick: (k) {
+        if (k == 'clear') {
+          _sendResponse('GUOSECLEAR');
+          return;
+        }
+        _snapshotPhasePrompt();
+        _refresh(() {
+          _activeSkill = '国色';
+          _askPrompt = '【国色】';
+          _conversionOption = 0;
+          _selectedIndices.clear();
+          _selectedTargetIds.clear();
+        });
+      },
+    );
   }
 
   /// 【克己】本阶段是否已发动过：直接读服务端公开标记「克己 X」的说明文案。
@@ -1753,12 +1982,43 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
   /// 【景略 · 选择「死士」牌】：把目标手牌的真实 5:7 牌面渲染出来，
   /// 玩家看清牌画 / 花色 / 点数后点选 + 【确定】，不再走纯文字按钮条。
   /// 确定回包所选牌 id；取消 / 关闭回空串（服务端收到空串 = 取消发动）。
+  /// 通用「真实牌面选牌」浮层：给 `|CAND|` 返回的手牌候选（`cardId~牌名标签`）
+  /// 渲染 5:7 牌面。【景略】「死士」牌、【妙语】【宵赂】【窥机】【谣诼】【鸩咽】等共用。
+  void _pickCandCard(List<List<String>> cands, String title) {
+    const String overlayName = 'skill:牌面选牌';
+    _pinnedOverlay = overlayName;
+    GlobalOverlays.instance.push<void>(
+      (ctx) => _JingLueCardPicker(
+        cands: cands,
+        title: title,
+        subtitle: '看清牌面后点击一张牌，再点【确定】（取消则不发动）',
+        onPick: (id) {
+          _pinnedOverlay = null;
+          GlobalOverlays.instance.pop<void>();
+          _sendResponse(id);
+        },
+        onCancel: () {
+          _pinnedOverlay = null;
+          GlobalOverlays.instance.pop<void>();
+          _sendResponse('');
+        },
+      ),
+      name: overlayName,
+      scrim: true,
+      barrierDismissible: false,
+    ).then<void>((_) {
+      if (_pinnedOverlay == overlayName) _pinnedOverlay = null;
+    });
+  }
+
   void _pickJingLueCard(List<List<String>> cands) {
     const String overlayName = 'skill:景略·死士牌';
     _pinnedOverlay = overlayName;
     GlobalOverlays.instance.push<void>(
       (ctx) => _JingLueCardPicker(
         cands: cands,
+        title: '景略 · 选择「死士」牌',
+        subtitle: '看清牌面后点击一张牌标记为「死士」，再点【确定】',
         onPick: (id) {
           _pinnedOverlay = null;
           GlobalOverlays.instance.pop<void>();
@@ -2128,7 +2388,10 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
             }
             return isSha;
           }
-          if (_activeSkill == '倾国') return true;
+          if (_activeSkill == '倾国') {
+            final s = card.suitKey.toUpperCase();
+            return s == 'SPADE' || s == 'CLUB';
+          }
           return card.typeKey == 'SHAN';
         }
         if (prompt != null && _promptAsksSha(prompt)) {
@@ -2490,56 +2753,82 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     });
   }
 
-  /// 通用原语②：选武将 / 选技能 `[[HEROPICK:...]]`（【追思】【司马师·擅立】等复用）。
+  /// 通用原语②：选武将 / 选技能 `[[HEROPICK:...]]`（【追思】【司马师·擅立】【十常侍·结党】等复用）。
   ///
   /// payload 形如 `HERO|追思|选择一名已阵亡角色|<key>~<武将>~<副标题>~<技能1,技能2>;...`
   /// 依次为：模式（HERO / SKILL）、标题、提示、候选列表（`;` 分候选、`~` 分字段）。
+  /// 双将（【结党】）时 title/hint 里可带 `主将：张让（滔乱）`，
+  /// 顶部会展示主将将面与技能，下方是副将候选（最多 4 张）。
   /// 确定后回包：HERO → 候选 key；SKILL → 选中的技能名。
   void _openHeroSkillPicker(String raw) {
-    final head = raw.split('|');
-    if (head.length < 2) return;
-    final HeroPickMode mode =
-        head[0].trim().toUpperCase() == 'SKILL' ? HeroPickMode.skill : HeroPickMode.hero;
-    final String title = head.length > 1 ? head[1].trim() : '';
-    final String hint = head.length > 2 ? head[2].trim() : '';
-    final String body = head.length > 3 ? head.sublist(3).join('|') : '';
-    final cands = <HeroPickCandidate>[];
-    for (final chunk in body.split(';')) {
-      final t = chunk.trim();
-      if (t.isEmpty) continue;
-      final f = t.split('~').map((e) => e.trim()).toList();
-      if (f.length < 2) continue;
-      final List<String> skills = f.length > 3 && f[3].isNotEmpty
-          ? f[3].split(',').map((e) => e.trim()).where((e) => e.isNotEmpty).toList()
-          : const <String>[];
-      cands.add(HeroPickCandidate(
-        key: f[0],
-        hero: f[1],
-        extra: f.length > 2 ? f[2] : '',
-        skills: skills,
-      ));
-    }
-    if (cands.isEmpty) {
+    final HeroPickPayload? payload = parseHeroPickPayload(raw);
+    if (payload == null || payload.candidates.isEmpty) {
       _showToast('没有可选择的武将');
       return;
     }
+    final HeroPickMode mode = payload.mode;
+    final String title = payload.title;
+    final String hint = payload.hint;
+    final String mainHero = payload.mainHero;
+    final bool dual = payload.isDualPick;
+    final String effectiveTitle =
+        title.isNotEmpty ? title : (dual ? '双将 · 选择副将' : '');
     _refresh(() => _isConfirmAsk = false);
     final String overlayName = HeroSkillPickerOverlay.overlayNameFor(
       mode: mode,
-      title: title.isEmpty ? null : title,
+      title: effectiveTitle.isEmpty ? null : effectiveTitle,
     );
     _pinnedOverlay = overlayName;
     HeroSkillPickerOverlay.show(
       context,
       mode: mode,
-      candidates: cands,
-      title: title.isEmpty ? null : title,
+      candidates: payload.candidates,
+      title: effectiveTitle.isEmpty ? null : effectiveTitle,
       hint: hint.isEmpty ? null : hint,
+      mainHero: mainHero,
+      mainHeroSkills: payload.mainHeroSkills,
     ).then<void>((HeroPickResult? r) {
       if (_pinnedOverlay == overlayName) _pinnedOverlay = null;
       if (!mounted) return;
       _sendResponse(r?.payload ?? '');
     });
+  }
+
+  /// 服务端 `Command.ASK_PICK_HERO`（【十常侍·结党】等双将选副将）：
+  /// 与 `[[HEROPICK:...]]` 同一套浮层与回包（key / 武将名）。
+  void _onAskPickHero(String raw) {
+    final HeroPickPayload? payload = parseHeroPickPayload(raw);
+    if (payload == null || payload.candidates.isEmpty) {
+      _showToast('没有可选择的武将');
+      return;
+    }
+    final String title = payload.title.isNotEmpty
+        ? payload.title
+        : (payload.isDualPick ? '双将 · 选择副将' : '选择武将');
+    final String hint = payload.hint;
+    _refresh(() {
+      _isResponding = true;
+      _isConfirmAsk = false;
+      _isDiscardPhase = false;
+      _discardRequired = null;
+      _isGuanShiFuDiscard = false;
+      _isJueZhiPick = false;
+      _isDingZhouPick = false;
+      _dingZhouNeed = 0;
+      _discardEquipKeys.clear();
+      _askPrompt = hint.isEmpty ? '【$title】' : '【$title】$hint';
+      _phasePrompt = _askPrompt;
+      _phaseConfirmAsk = false;
+      _selectedIndices.clear();
+      _selectedTargetIds.clear();
+      _isZhangBaMode = false;
+      _isRenDeMode = false;
+      _isZhiHengMode = false;
+      _isChuHaiMode = false;
+    });
+    _startCountdown();
+    _purgeStaleOverlays();
+    _openHeroSkillPicker(raw);
   }
 
   /// 追思：已阵亡角色池（`playerId|玩家名|武将名;...`），选一名复制其技能。
@@ -2862,11 +3151,15 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
 class _JingLueCardPicker extends StatefulWidget {
   /// 每项 `[牌 id, 文字标签]`（服务端 `|CAND|` 的 `id~label` 解析结果）。
   final List<List<String>> cands;
+  final String title;
+  final String subtitle;
   final void Function(String id) onPick;
   final VoidCallback onCancel;
 
   const _JingLueCardPicker({
     required this.cands,
+    required this.title,
+    required this.subtitle,
     required this.onPick,
     required this.onCancel,
   });
@@ -2881,8 +3174,8 @@ class _JingLueCardPickerState extends State<_JingLueCardPicker> {
   @override
   Widget build(BuildContext context) {
     return OverlayShell(
-      title: '景略 · 选择「死士」牌',
-      subtitle: '看清牌面后点击一张牌标记为「死士」，再点【确定】',
+      title: widget.title,
+      subtitle: widget.subtitle,
       width: 760,
       height: 520,
       child: Wrap(
@@ -2894,7 +3187,10 @@ class _JingLueCardPickerState extends State<_JingLueCardPicker> {
             Builder(
               builder: (_) {
                 final String id = widget.cands[i][0];
-                final String label = widget.cands[i][1];
+                String label = widget.cands[i][1];
+                // 服务端手牌候选标签会带「（持有者名）」后缀：先剥掉再解析牌名/花色/点数。
+                final int paren = label.lastIndexOf('（');
+                if (paren > 0) label = label.substring(0, paren).trim();
                 final parsed = parseCardLabel(label);
                 final String name = parsed?.$1 ?? label;
                 final String suit = parsed?.$2 ?? '♠';

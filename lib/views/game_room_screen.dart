@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../models/card_catalog.dart';
 import '../models/card_label.dart';
 import '../models/card_model.dart';
+import '../models/changshi.dart';
 import '../models/global_aura.dart';
 import '../models/hand_order.dart';
 import '../models/player_mark.dart';
@@ -80,6 +81,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   final List<String> _logs = [];
   final ScrollController _scrollController = ScrollController();
   StreamSubscription<Packet>? _subscription;
+  StreamSubscription<String>? _disconnectSub;
 
   // ===== 服务端同步的状态 =====
   String _heroName = "未选将";
@@ -536,6 +538,30 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   int _mySeat = 1;
   int _seatCount = 0;
 
+  /// 休整（移出游戏，下轮回归）角色 id 集合：卡面蒙灰盖印章，且不能成为目标。
+  final Set<String> _restingIds = <String>{};
+
+  /// 副将名映射（双将，如【十常侍·结党】）：玩家 id → 副将名。
+  final Map<String, String> _subHeroes = <String, String>{};
+
+  /// 十常侍【党锢】当前亮出的主将 / 副将常侍人名（玩家 id → 宦官人名）。
+  ///
+  /// 由技能表里挂载的常侍技能反推（主将在前、副将在后）：
+  /// 服务端 SUBHERO 段只带副将名，主将必须从技能列表还原，
+  /// 牌桌据此把将面立绘与名称切到当前亮出的 mainChangShi / subChangShi。
+  final Map<String, String> _changShiMain = <String, String>{};
+  final Map<String, String> _changShiSub = <String, String>{};
+
+  /// 清空本地残留的副将 / 主副常侍缓存。
+  ///
+  /// 这些缓存只对当前这一局的【十常侍】有效：新开一局、换将、断线重连时必须清空，
+  /// 否则上一局残留的副将（如【毕岚】）会被错误贴到单将（如【曹髦】）的卡面上。
+  void _resetSubHeroCaches() {
+    _subHeroes.clear();
+    _changShiMain.clear();
+    _changShiSub.clear();
+  }
+
   List<String> get _conversionOptions =>
       _conversionOptionList.map((o) => o.label).toList(growable: false);
 
@@ -705,7 +731,14 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   @override
   void initState() {
     super.initState();
+    // 新一局 / 重新进入牌桌：先清空本地残留的副将与常侍缓存
+    _resetSubHeroCaches();
     _subscription = _socket.packetStream.listen(_handlePacket);
+    // 断线重连：旧局的副将 / 常侍缓存立即作废，等新的 SYNC_STATE 重新建立
+    _disconnectSub = _socket.disconnectStream.listen((_) {
+      if (!mounted) return;
+      _refresh(_resetSubHeroCaches);
+    });
     // 判定展台（【慧识】常驻）里的【✓ 继续】/【✕ 停止】按钮直接回包给服务端。
     JudgeStage.instance.onRespond = _sendResponse;
     // 对局背景音乐（鏖战/经典由血量自动切换，见 _syncBgm）
@@ -939,7 +972,17 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       ..write('|')
       ..write(_mySeat)
       ..write('/')
-      ..write(_seatCount);
+      ..write(_seatCount)
+      // 双将副将 / 休整状态：任一变化都要重建牌桌层（将面、蒙灰、目标可选性）。
+      ..write('|')
+      ..write(_restingIds.join(','))
+      ..write('|')
+      ..write(_subHeroes.entries.map((e) => '${e.key}=${e.value}').join(','))
+      // 十常侍结党：当前亮出的主/副将常侍变化 → 立即切换将面立绘与双将名。
+      ..write('|')
+      ..write(_changShiMain.entries.map((e) => '${e.key}=${e.value}').join(','))
+      ..write('|')
+      ..write(_changShiSub.entries.map((e) => '${e.key}=${e.value}').join(','));
     for (final o in _opponents) {
       sb
         ..write(';')
@@ -963,7 +1006,9 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
         ..write(o.shield)
         ..write(o.exileCount)
         ..write(o.dying)
-        ..write(o.seatNo);
+        ..write(o.seatNo)
+        ..write(o.subHero)
+        ..write(o.resting);
     }
     return sb.toString();
   }
@@ -1094,6 +1139,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   @override
   void dispose() {
     _subscription?.cancel();
+    _disconnectSub?.cancel();
     _cardDisplayTimer?.cancel();
     _cardSweepTimer?.cancel();
     _countdownTimer?.cancel();

@@ -23,9 +23,9 @@ if not exist "%SERVER_DIR%\pom.xml" (
 if not exist "%DIST%" mkdir "%DIST%"
 if not exist "%DIST%\server" mkdir "%DIST%\server"
 
-rem ---------- version from pubspec.yaml (version: 1.4.0+1) ----------
+rem ---------- version from pubspec.yaml (version: 1.4.5+1) ----------
 rem 回退值必须与 pubspec.yaml / app_config.dart / Main.java / setup.iss 保持同一版本
-set "APP_VERSION=1.4.0"
+set "APP_VERSION=1.4.5"
 for /f "tokens=2 delims=:" %%v in ('findstr /b /c:"version:" "pubspec.yaml"') do (
   for /f "tokens=1 delims=+ " %%a in ("%%v") do set "APP_VERSION=%%a"
 )

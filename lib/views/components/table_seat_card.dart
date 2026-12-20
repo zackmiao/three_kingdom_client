@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../models/card_model.dart';
+import '../../models/changshi.dart';
 import '../../models/hero_model.dart';
+import '../../models/hero_names.dart';
 import '../../models/player_mark.dart';
 import 'hero_portrait.dart';
 import 'equip_strip.dart';
@@ -62,6 +64,12 @@ class TableSeatCard extends StatelessWidget {
   final int armor;
   final bool flipped;
   final int seatNo;
+
+  /// 副将名（双将，如【十常侍·结党】张让·赵忠）：立绘主副并排、左侧竖条双列。
+  final String subHero;
+
+  /// 休整（移出游戏，下轮回归）：卡面蒙灰、中央盖印章，且不能成为目标。
+  final bool resting;
   final bool compact; // 紧凑模式（主视角右下角使用）
   /// 酒加成（>0 时武将牌泛血色红光，表示下一张【杀】伤害 +N）
   final int wineBonus;
@@ -133,6 +141,8 @@ class TableSeatCard extends StatelessWidget {
     this.armor = 0,
     this.flipped = false,
     this.seatNo = 1,
+    this.subHero = '',
+    this.resting = false,
     this.compact = false,
     this.wineBonus = 0,
     this.faction = "",
@@ -462,10 +472,122 @@ class TableSeatCard extends StatelessWidget {
         return '';
     }
   }
+  /// 竖排武将名：逐字一列（最多 4 字）。双将时字号略小，主副各占一列。
+  List<Widget> _verticalNameChars(String name, double k, {bool small = false}) {
+    final double fontSize = (small ? 9.0 : 11.0) * k;
+    return name
+        .split('')
+        .take(4)
+        .map((ch) => Text(ch,
+            style: TextStyle(
+                fontSize: fontSize,
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+                height: 1.12)))
+        .toList();
+  }
+
+  /// 休整（移出游戏）蒙灰用的灰度矩阵。
+  static const ColorFilter _restGrey = ColorFilter.matrix(<double>[
+    0.2126, 0.7152, 0.0722, 0, 0,
+    0.2126, 0.7152, 0.0722, 0, 0,
+    0.2126, 0.7152, 0.0722, 0, 0,
+    0, 0, 0, 0.85, 0,
+  ]);
+
+  /// 左侧竖条 + 立绘主区（单将 / 双将并排 / 谋诸葛亮觉醒切换）。
+  Widget _bodyRow(double k, DualHeroName dual) {
+    final bool awaken =
+        hero == '谋诸葛亮' && markList.any((m) => m.name == '观星');
+    return Row(
+      children: [
+        _strip(k),
+        Expanded(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (dual.hasSub)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: HeroPortrait(hero: dual.main)),
+                    Container(width: 1.2, color: const Color(0x99FFC94D)),
+                    Expanded(child: HeroPortrait(hero: dual.sub)),
+                  ],
+                )
+              else
+                HeroPortrait(hero: awaken ? '谋诸葛亮·觉醒' : hero),
+              // 底部渐变，压住立绘下沿（玩家名/手牌数已移到卡框下方独立信息栏）
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: 46,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.transparent,
+                        Colors.black.withValues(alpha: 0.85)
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              if (dual.hasSub)
+                Positioned(
+                  left: 2 * k,
+                  right: 2 * k,
+                  bottom: 3 * k,
+                  child: IgnorePointer(
+                    child: Text(
+                      dual.display,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 8.5 * k,
+                        color: const Color(0xFFFFE082),
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.6,
+                        shadows: const <Shadow>[
+                          Shadow(color: Colors.black, blurRadius: 4),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 严格守卫后的双将名：**只有【十常侍】允许出现副将**。
+  ///
+  /// 其它单将（曹髦、谋关羽、…）即使本地残留或服务端误发了 `subHero`
+  /// （例如上一局的「毕岚」缓存），也必须强制按单将渲染，绝不能出现
+  /// 「曹髦 | 毕岚」这种双将名 / 双拼立绘。
+  DualHeroName get _resolvedDual {
+    final DualHeroName parsed = DualHeroName.of(hero, subHero: subHero);
+    if (!parsed.hasSub) return parsed;
+    final String mainPerson = changShiPersonOf(parsed.main);
+    final String subPerson = changShiPersonOf(parsed.sub);
+    final bool changShiSeat = parsed.main == '十常侍' ||
+        (changShiPersonNames.contains(mainPerson) &&
+            changShiPersonNames.contains(subPerson));
+    return changShiSeat ? parsed : DualHeroName(main: hero);
+  }
+
   Widget _strip(double k) {
+    final DualHeroName dual = _resolvedDual;
+    final String mainName = dual.hasSub ? dual.main : hero;
     final force = faction.isNotEmpty
         ? factionCn(faction)
-        : guessForce(hero.replaceFirst('谋', ''));
+        : guessForce(mainName.replaceFirst('谋', ''));
     final forceColor =
         faction.isNotEmpty ? factionColor(faction) : HeroModel.forceColor(force);
     return Container(
@@ -497,20 +619,23 @@ class TableSeatCard extends StatelessWidget {
             ),
           ),
           SizedBox(height: 3 * k),
-          // 竖排武将名
+          // 竖排武将名（双将时主副两列并排，中间一道暗金细线）
           Expanded(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.start,
-              children: hero
-                  .split('')
-                  .take(4)
-                  .map((ch) => Text(ch,
-                      style: TextStyle(
-                          fontSize: 11 * k,
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                          height: 1.15)))
-                  .toList(),
+              children: [
+                ..._verticalNameChars(dual.main, k, small: dual.hasSub),
+                if (dual.hasSub) ...<Widget>[
+                  SizedBox(height: 1.6 * k),
+                  Container(
+                    width: 11 * k,
+                    height: 1,
+                    color: const Color(0x66FFC94D),
+                  ),
+                  SizedBox(height: 1.6 * k),
+                  ..._verticalNameChars(dual.sub, k, small: true),
+                ],
+              ],
             ),
           ),
           // 竖向勾玉（护甲显示在体力上方）
@@ -618,6 +743,10 @@ class TableSeatCard extends StatelessWidget {
     } else if (label.startsWith('烈弓')) {
       bg = const Color(0xFF00796B);
       border = const Color(0xFF4DB6AC);
+    } else if (label.startsWith('流离')) {
+      // 谋大乔【流离】：绿色标记（其回合开始时执行一个额外出牌阶段并移去此标记）
+      bg = const Color(0xFF2E7D32);
+      border = const Color(0xFF81C784);
     } else {
       bg = const Color(0xCC8D2F00);
       border = const Color(0x66FFCC80);
@@ -728,9 +857,12 @@ class TableSeatCard extends StatelessWidget {
         equipRows == 0 ? 0.0 : EquipStrip.heightFor(equipRows, equipScale);
     final double marksBottom = equipBandH + 4 * k;
     final double statusLeft = stripW + 2;
+    // 双将（【十常侍·结党】张让·赵忠）：主副并排立绘、名称双列；休整（移出游戏）整脸蒙灰。
+    // `_resolvedDual` 内含严格守卫：仅十常侍允许副将，其它武将一律单将。
+    final DualHeroName dual = _resolvedDual;
 
     final card = DragTarget<CardModel>(
-      onWillAcceptWithDetails: (details) => !isMe && alive,
+      onWillAcceptWithDetails: (details) => !isMe && alive && !resting,
       onAcceptWithDetails: (details) {
         if (onCardDropped != null) onCardDropped!(details.data, id);
       },
@@ -821,45 +953,15 @@ class TableSeatCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                Row(
-                  children: [
-                    _strip(k),
-                    Expanded(
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          // 谋诸葛亮使命成功：服务端在获得【观星】后撒布公开标记「观星」，
-                          // 这里据此切换到第二形态（使命成功）立绘。
-                          HeroPortrait(
-                            hero: (hero == '谋诸葛亮' &&
-                                    markList.any((m) => m.name == '观星'))
-                                ? '谋诸葛亮·觉醒'
-                                : hero,
-                          ),
-                          // 底部渐变，压住立绘下沿（玩家名/手牌数已移到卡框下方独立信息栏）
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            height: 46,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    Colors.transparent,
-                                    Colors.black.withValues(alpha: 0.85)
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+                // 立绘区：单将直接铺满；双将主副并排（中间一道暗金细线）。
+                // 休整（移出游戏）：整脸套灰度矩阵蒙灰，视觉上明确「暂时离场」。
+                if (resting)
+                  ColorFiltered(
+                    colorFilter: _restGrey,
+                    child: _bodyRow(k, dual),
+                  )
+                else
+                  _bodyRow(k, dual),
                 // 身份角标（右上）：身份未知时可点击循环标记 忠/反/内
                 Positioned(
                   right: 3 * k,
@@ -1131,7 +1233,38 @@ class TableSeatCard extends StatelessWidget {
                               fontWeight: FontWeight.bold)),
                     ),
                   ),
-                // 阵亡
+                // 休整（移出游戏，下轮回归）：整体压暗 + 中央古风半透明印章
+                if (resting)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Container(
+                        color: const Color(0x66000000),
+                        alignment: Alignment.center,
+                        child: Transform.rotate(
+                          angle: -0.12,
+                          child: Container(
+                            padding: EdgeInsets.symmetric(
+                                horizontal: 7 * k, vertical: 4 * k),
+                            decoration: BoxDecoration(
+                              color: const Color(0xB3140F08),
+                              borderRadius: BorderRadius.circular(3),
+                              border: Border.all(
+                                  color: const Color(0xCCD4AF37), width: 1.2),
+                            ),
+                            child: Text(
+                              '休整中（下轮回归）',
+                              style: TextStyle(
+                                fontSize: 10.5 * k,
+                                color: const Color(0xFFE8C766),
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 1.2,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 // 阵亡（濒死阶段不算阵亡，卡面由 isDying 单独写「濒死」）
                 if (!alive && !isDying)
                   Container(

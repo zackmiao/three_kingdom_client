@@ -2,7 +2,7 @@ name: three_kingdom_client
 description: "A local LAN card game client for Three Kingdoms built with Flutter."
 publish_to: 'none'
 
-version: 1.4.0+1
+version: 1.4.5+1
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -23,6 +23,8 @@ flutter:
 
   assets:
     - assets/heroes/
+    # 十常侍 10 位常侍的独立原画（结党后按主/副将切换）
+    - assets/heroes/shichangshi/
     - assets/cards/
     - assets/config/
     - assets/audio/sfx/

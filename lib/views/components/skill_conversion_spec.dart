@@ -13,6 +13,7 @@
 // ignore_for_file: prefer_const_constructors, prefer_const_literals_to_create_immutables
 
 import '../../models/card_model.dart';
+import '../../models/target_rules.dart';
 
 /// 基本牌类型键（【龙胆】的源牌与声明牌都必须是基本牌）。
 const Set<String> kBasicTypeKeys = <String>{
@@ -27,6 +28,10 @@ const Set<String> kBasicTypeKeys = <String>{
 /// 杀类类型键。
 const Set<String> kShaTypeKeys = <String>{'SHA', 'FIRE_SHA', 'THUNDER_SHA'};
 
+/// 全局禁令：任何技能都不得把牌转化为这些牌型，只能使用牌堆中的实体牌。
+/// 【奇正相生】硬编码禁止进入任何转化候选列表（即使场上存在【神荀彧】也不允许转化）。
+const Set<String> kConversionBannedTypeKeys = <String>{'QI_ZHENG_XIANG_SHENG'};
+
 bool isShaTypeKey(String typeKey) => kShaTypeKeys.contains(typeKey.toUpperCase());
 
 bool isBasicTypeKey(String typeKey) => kBasicTypeKeys.contains(typeKey.toUpperCase());
@@ -37,15 +42,10 @@ bool isBasicTypeKey(String typeKey) => kBasicTypeKeys.contains(typeKey.toUpperCa
 /// 绝不再进入「选择目标」状态（不拉红色目标线）。这是客户端与服务端共用的唯一口径，
 /// 之前【谋赵云】响应求【闪】后仍然拉红线，就是因为各处各写了一套判断。
 bool conversionTypeNeedsTarget(String typeKey) {
-  switch (typeKey.toUpperCase()) {
-    case 'SHAN':
-    case 'TAO':
-    case 'JIU':
-    case 'WU_XIE_KE_JI':
-      return false;
-    default:
-      return true;
-  }
+  // 统一口径：与服务端目标规则（target_rules.dart 的 cardNeedsTarget）一致。
+  // 除【闪】【桃】【酒】【无懈可击】外，无中生有 / 南蛮入侵 / 万箭齐发 / 桃园结义 /
+  // 五谷丰登 等无目标锦囊同样不需要选目标（不漏判为「需要目标」而多弹选目标态）。
+  return cardNeedsTarget(typeKey.toUpperCase());
 }
 
 /// 一次转化中「可声明」的一个牌型。
@@ -156,6 +156,7 @@ abstract class ConversionSpec {
 
   /// 这张源牌能否转化成本次声明的牌型（服务端 canConvert 的客户端镜像）。
   bool canConvert(CardModel card, ConversionOption declared, ConversionState st) =>
+      !kConversionBannedTypeKeys.contains(declared.typeKey.toUpperCase()) &&
       acceptsSource(card, st);
 
   /// declaredOptions：当前局面下可声明的牌型（≥2 弹古风面板，唯一则直接贴铭牌）。
@@ -329,6 +330,90 @@ class LieGongSpec extends ConversionSpec {
   List<ConversionOption> declaredOptions(ConversionState st) => const <ConversionOption>[];
 }
 
+/// 【十常侍 · 滔乱】：出牌阶段限一次，将 1 张手牌当任意一张基本牌或普通锦囊牌使用。
+/// 任意 1 张手牌可作源牌；可声明的牌型为 6 张基本牌 + 12 张普通锦囊牌。
+class TaoLuanSpec extends ConversionSpec {
+  const TaoLuanSpec();
+
+  static const List<ConversionOption> _options = <ConversionOption>[
+    ConversionOption(label: '杀', typeKey: 'SHA', consumesSha: true),
+    ConversionOption(label: '雷杀', typeKey: 'THUNDER_SHA', consumesSha: true),
+    ConversionOption(label: '火杀', typeKey: 'FIRE_SHA', consumesSha: true),
+    ConversionOption(label: '闪', typeKey: 'SHAN'),
+    ConversionOption(label: '桃', typeKey: 'TAO', selfUse: true),
+    ConversionOption(label: '酒', typeKey: 'JIU', selfUse: true, consumesWine: true),
+    ConversionOption(label: '过河拆桥', typeKey: 'GUO_HE_CHAI_QIAO'),
+    ConversionOption(label: '顺手牵羊', typeKey: 'SHUN_SHOU_QIAN_YANG'),
+    ConversionOption(label: '无中生有', typeKey: 'WU_ZHONG_SHENG_YOU'),
+    ConversionOption(label: '决斗', typeKey: 'DUEL'),
+    ConversionOption(label: '无懈可击', typeKey: 'WU_XIE_KE_JI'),
+    ConversionOption(label: '南蛮入侵', typeKey: 'NAN_MAN_RU_QIN'),
+    ConversionOption(label: '万箭齐发', typeKey: 'WAN_JIAN_QI_FA'),
+    ConversionOption(label: '桃园结义', typeKey: 'TAO_YUAN_JIE_YI'),
+    ConversionOption(label: '五谷丰登', typeKey: 'WU_GU_FENG_DENG'),
+    ConversionOption(label: '火攻', typeKey: 'HUO_GONG'),
+    ConversionOption(label: '铁索连环', typeKey: 'TIE_SUO_LIAN_HUAN'),
+  ];
+
+  @override
+  String get skillKey => 'TAOLUAN';
+
+  @override
+  String get skillName => '滔乱';
+
+  @override
+  bool acceptsSource(CardModel card, ConversionState st) => true;
+
+  @override
+  List<ConversionOption> declaredOptions(ConversionState st) => _options;
+}
+
+/// 【谋甄姬 · 倾国】：你可以将 1 张黑色手牌当【闪】使用或打出。
+class QingGuoSpec extends ConversionSpec {
+  const QingGuoSpec();
+
+  static const ConversionOption _shan = ConversionOption(label: '闪', typeKey: 'SHAN');
+
+  @override
+  String get skillKey => 'QINGGUO';
+
+  @override
+  String get skillName => '倾国';
+
+  @override
+  bool acceptsSource(CardModel card, ConversionState st) {
+    final s = card.suitKey.toUpperCase();
+    return s == 'SPADE' || s == 'CLUB';
+  }
+
+  @override
+  List<ConversionOption> declaredOptions(ConversionState st) =>
+      const <ConversionOption>[_shan];
+}
+
+/// 【谋大乔 · 国色】：你可以将 1 张 ♦ 牌当【乐不思蜀】使用。
+/// （另一种用法「弃置场上的 1 张【乐不思蜀】」由技能入口单独选择，不走转化声明。）
+class GuoSeSpec extends ConversionSpec {
+  const GuoSeSpec();
+
+  static const ConversionOption _le =
+      ConversionOption(label: '乐不思蜀', typeKey: 'LE_BU_SI_SHU');
+
+  @override
+  String get skillKey => 'GUOSE';
+
+  @override
+  String get skillName => '国色';
+
+  @override
+  bool acceptsSource(CardModel card, ConversionState st) =>
+      card.suitKey.toUpperCase() == 'DIAMOND';
+
+  @override
+  List<ConversionOption> declaredOptions(ConversionState st) =>
+      const <ConversionOption>[_le];
+}
+
 /// 转化规范注册表：技能名 / 协议键 → 规范。
 class ConversionRegistry {
   const ConversionRegistry._();
@@ -337,10 +422,19 @@ class ConversionRegistry {
     WuShengSpec(),
     LongDanSpec(),
     LieGongSpec(),
+    TaoLuanSpec(),
+    QingGuoSpec(),
+    GuoSeSpec(),
   ];
 
-  /// 主动转化技能（有声明面板）：武圣 / 龙胆。
-  static const List<String> activeSkillNames = <String>['武圣', '龙胆'];
+  /// 主动转化技能（有声明面板）：武圣 / 龙胆 / 滔乱 / 倾国 / 国色。
+  static const List<String> activeSkillNames = <String>[
+    '武圣',
+    '龙胆',
+    '滔乱',
+    '倾国',
+    '国色',
+  ];
 
   static ConversionSpec? bySkillName(String? name) {
     if (name == null || name.isEmpty) return null;

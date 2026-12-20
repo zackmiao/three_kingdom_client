@@ -24,6 +24,7 @@ class TargetArrowPainter extends CustomPainter {
   static const Color _dismantleGlow = Color(0x666A1B9A);
   static const Color _snatchGlow = Color(0x6600BFA5);
   static const Color _duelGlow = Color(0x66FF3D00);
+  static const Color _skillGlow = Color(0x55FFD54F);
 
   (Color, Color, Color) get _palette {
     switch (nature) {
@@ -45,6 +46,10 @@ class TargetArrowPainter extends CustomPainter {
       case 'DUEL':
         return (const Color(0xFFFFD180), const Color(0xFFBF360C),
             const Color(0xFFFF7043));
+      case 'SKILL':
+        // 纯选目标技能（点击目标只高亮 → 再点【确定】才发动）：金色光束
+        return (const Color(0xFFFFF3C4), const Color(0xFFD4AF37),
+            const Color(0xFFFFE082));
       default:
         return (const Color(0xFFFFE082), const Color(0xFFFF8F00),
             const Color(0xFFFFC107));
@@ -65,6 +70,8 @@ class TargetArrowPainter extends CustomPainter {
         return _snatchGlow;
       case 'DUEL':
         return _duelGlow;
+      case 'SKILL':
+        return _skillGlow;
       default:
         return _otherGlow;
     }

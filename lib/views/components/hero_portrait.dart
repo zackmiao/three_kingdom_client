@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../models/changshi.dart';
 import '../../models/hero_model.dart';
 import '../../services/hero_video.dart';
 
@@ -39,6 +40,19 @@ const Map<String, String> heroAssetIds = {
   '裴秀': 'peixiu',
   '神鲁肃': 'shenlusu',
   '司马师': 'simashi',
+  '十常侍': 'shichangshi',
+  // 十常侍·【党锢】结党后亮出的主/副将常侍（子目录原画）。
+  // 结党浮层候选里的 hero 字段是常侍牌（技能）名，`[changShiPersonOf]` 会解析成人名再查表。
+  '张让': 'shichangshi/zhangrang',
+  '赵忠': 'shichangshi/zhaozhong',
+  '孙璋': 'shichangshi/sunzhang',
+  '毕岚': 'shichangshi/bilan',
+  '夏恽': 'shichangshi/xiayun',
+  '韩悝': 'shichangshi/hankui',
+  '栗嵩': 'shichangshi/lisong',
+  '段珪': 'shichangshi/duangui',
+  '郭胜': 'shichangshi/guosheng',
+  '高望': 'shichangshi/gaowang',
   // 使命前（火计/看破）用基础立绘；使命成功（觉醒）后切到第二形态立绘，
   // 由 TableSeatCard 按公开标记「观星」切换（两张图已按手杀原画顺序对调）。
   '谋诸葛亮': 'mou_zhugeliang_2',
@@ -53,6 +67,17 @@ class HeroPortrait extends StatefulWidget {
   final String hero;
   final BoxFit fit;
   final bool showFallbackText;
+
+  /// 武将名（或常侍技能名）→ assets/heroes 下的文件 id。
+  ///
+  /// 支持三种写法：`张让`、`张让（滔乱）`、`滔乱`（十常侍结党候选里 hero 字段即技能名）。
+  static String? assetIdOf(String hero) {
+    final String? direct = heroAssetIds[hero];
+    if (direct != null) return direct;
+    final String person = changShiPersonOf(hero);
+    if (person != hero) return heroAssetIds[person];
+    return null;
+  }
 
   const HeroPortrait({
     super.key,
@@ -71,7 +96,7 @@ class _HeroPortraitState extends State<HeroPortrait> {
     super.initState();
     HeroVideoSupport.ensureLoaded().then((_) {
       if (!mounted) return;
-      final id = heroAssetIds[widget.hero];
+      final id = HeroPortrait.assetIdOf(widget.hero);
       if (id != null && HeroVideoSupport.has(id)) setState(() {});
     });
   }
@@ -101,7 +126,7 @@ class _HeroPortraitState extends State<HeroPortrait> {
   }
 
   Future<void> _play() async {
-    final id = heroAssetIds[widget.hero];
+    final id = HeroPortrait.assetIdOf(widget.hero);
     if (id == null) return;
     final ok = await HeroVideoSupport.open(HeroVideoSupport.keyOf(id));
     if (!ok && mounted) {
@@ -113,7 +138,7 @@ class _HeroPortraitState extends State<HeroPortrait> {
 
   @override
   Widget build(BuildContext context) {
-    final id = heroAssetIds[widget.hero];
+    final id = HeroPortrait.assetIdOf(widget.hero);
     if (id == null) return _fallback();
     final portrait = Image.asset(
       'assets/heroes/$id.jpg',

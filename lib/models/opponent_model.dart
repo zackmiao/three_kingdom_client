@@ -28,6 +28,13 @@ class OpponentModel {
   /// 每个武将框旁还会标注「N 号位」。
   final int seatNo;
 
+  /// 副将名（双将，如【十常侍·结党】）：服务端可把 `hero` 直接写成 `张让·赵忠`，
+  /// 也可通过追加字段 / SYNC_STATE 的 `SUBHERO:` 段单独下发。
+  final String subHero;
+
+  /// 休整（移出游戏，下轮回归）：卡面蒙灰盖印章，且不能成为任何牌 / 技能的目标。
+  final bool resting;
+
   OpponentModel({
     required this.id,
     required this.name,
@@ -49,12 +56,33 @@ class OpponentModel {
     this.exileCount = 0,
     this.dying = false,
     this.seatNo = 0,
+    this.subHero = '',
+    this.resting = false,
   });
 
   static OpponentModel? parse(String token) {
     if (token.trim().isEmpty) return null;
     final p = token.split('#');
     if (p.length < 8) return null;
+    // 追加字段（第 21 位起）保持宽容：`1` 视为休整标志，其余非空非 `-` 的文本视为副将名。
+    // 这样无论服务端把「副将 / 休整」谁排在前面都能正确识别。
+    String subHero = '';
+    bool resting = false;
+    for (int i = 20; i < p.length; i++) {
+      final String t = p[i].trim();
+      if (t.isEmpty || t == '-') continue;
+      if (t == '1') {
+        resting = true;
+        continue;
+      }
+      if (t == '0') continue;
+      if (subHero.isEmpty) subHero = t;
+    }
+    // 兼容：休整也允许以公开标记 `休整` 下发
+    if (!resting) {
+      final String marks = p.length > 8 ? p[8] : '';
+      if (marks.contains('休整')) resting = true;
+    }
     return OpponentModel(
       id: p[0],
       name: p[1],
@@ -76,6 +104,8 @@ class OpponentModel {
       exileCount: p.length > 17 ? (int.tryParse(p[17]) ?? 0) : 0,
       dying: p.length > 18 && p[18].trim() == '1',
       seatNo: p.length > 19 ? (int.tryParse(p[19]) ?? 0) : 0,
+      subHero: subHero,
+      resting: resting,
     );
   }
 
