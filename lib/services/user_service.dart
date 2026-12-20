@@ -42,6 +42,25 @@ class AppSettings {
   String savedUser = '';
   String savedPasswordEncoded = '';
 
+  /// 管理员口令（同样做混淆保存；认证通过后自动续验，无需每次重复输入）
+  String savedAdminPasswordEncoded = '';
+
+  /// 还原后的管理员口令明文
+  String get savedAdminPassword => _deobfuscate(savedAdminPasswordEncoded);
+
+  /// 认证成功后保存管理员口令，供下次启动/重开大厅时静默续验。
+  Future<void> saveAdminCredential(String password) async {
+    savedAdminPasswordEncoded = _obfuscate(password.trim());
+    await save();
+  }
+
+  /// 退出管理员或口令失效时清除本地凭证，下次需重新输入。
+  Future<void> clearAdminCredential() async {
+    if (savedAdminPasswordEncoded.isEmpty) return;
+    savedAdminPasswordEncoded = '';
+    await save();
+  }
+
   /// 上次使用的服务器地址与端口
   String lastHost = '127.0.0.1';
   String lastPort = '9050';
@@ -122,6 +141,8 @@ class AppSettings {
       autoLogin = map['autoLogin'] as bool? ?? autoLogin;
       savedUser = map['savedUser'] as String? ?? savedUser;
       savedPasswordEncoded = map['savedPassword'] as String? ?? savedPasswordEncoded;
+      savedAdminPasswordEncoded =
+          map['savedAdminPasswordEncoded'] as String? ?? savedAdminPasswordEncoded;
       lastHost = map['lastHost'] as String? ?? lastHost;
       lastPort = map['lastPort'] as String? ?? lastPort;
       revision.value++;
@@ -149,6 +170,7 @@ class AppSettings {
         'autoLogin': autoLogin,
         'savedUser': savedUser,
         'savedPassword': savedPasswordEncoded,
+        'savedAdminPasswordEncoded': savedAdminPasswordEncoded,
         'lastHost': lastHost,
         'lastPort': lastPort,
       }));

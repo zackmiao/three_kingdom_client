@@ -106,6 +106,45 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                               return;
                             }
                             if (_askPrompt == null) return;
+                            // 【拼点】选牌：直接在底部真实手牌区点一张（高亮上浮），
+                            // 上方展台只展示对阵牌槽 / 规则 /【确定】【取消】，绝不内嵌手牌。
+                            if (_isPindianPick) {
+                              _refresh(() {
+                                if (_selectedIndices.length == 1 &&
+                                    _selectedIndices.contains(card.index)) {
+                                  _selectedIndices.clear();
+                                  PindianStage.instance.setPicked(null);
+                                } else {
+                                  _selectedIndices
+                                    ..clear()
+                                    ..add(card.index);
+                                  _selectedTargetIds.clear();
+                                  PindianStage.instance.setPicked(card);
+                                }
+                              });
+                              return;
+                            }
+                            // `|CAND|` 自己的手牌选牌（【流离】【嬉战】【妙语】【却敌】【洛神】等）：
+                            // 直接在底部真实手牌区点选（选中上浮），点【确定】回包 cardId。
+                            if (_isCandOwnPick) {
+                              if (!_candOwnHandCardIds.contains(card.cardId)) {
+                                _showToast('这张牌不在本次可选范围内');
+                                return;
+                              }
+                              _refresh(() {
+                                if (_selectedIndices.length == 1 &&
+                                    _selectedIndices.contains(card.index)) {
+                                  _selectedIndices.clear();
+                                } else {
+                                  _selectedIndices
+                                    ..clear()
+                                    ..add(card.index);
+                                  _discardEquipKeys.clear();
+                                }
+                                _selectedTargetIds.clear();
+                              });
+                              return;
+                            }
                             // 【火攻】两步（展示 / 弃同花色）都是「只选一张」，点新牌即替换
                             if (_huoGongExposeMine || _huoGongDiscardSuit != null) {
                               _refresh(() {
@@ -148,6 +187,44 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                                   _showToast(
                                       '【贯石斧】最多只能弃置 2 张牌，请先取消已选的一张');
                                 }
+                                return;
+                              }
+                              // 【宵赂】给牌：手牌区原生多选，恰好 2 张
+                              if (_isXiaoLuGive) {
+                                if (_selectedIndices.contains(card.index)) {
+                                  _selectedIndices.remove(card.index);
+                                } else if (_selectedIndices.length < 2) {
+                                  _selectedIndices.add(card.index);
+                                } else {
+                                  _showToast('【宵赂】最多只能选择 2 张手牌');
+                                }
+                                return;
+                              }
+                              // 【妙语】标准转化：点手牌即选，最多 2 张且必须同花色
+                              if (_activeSkill == '妙语') {
+                                if (_selectedIndices.contains(card.index)) {
+                                  _selectedIndices.remove(card.index);
+                                  return;
+                                }
+                                if (_selectedIndices.length >= 2) {
+                                  _showToast('【妙语】最多只能选择 2 张同花色手牌');
+                                  return;
+                                }
+                                if (_selectedIndices.isNotEmpty) {
+                                  String? firstSuit;
+                                  for (final c in _handCards) {
+                                    if (_selectedIndices.contains(c.index)) {
+                                      firstSuit = c.suitKey.toUpperCase();
+                                      break;
+                                    }
+                                  }
+                                  if (firstSuit != null &&
+                                      firstSuit != card.suitKey.toUpperCase()) {
+                                    _showToast('【妙语】只能选择同花色的牌');
+                                    return;
+                                  }
+                                }
+                                _selectedIndices.add(card.index);
                                 return;
                               }
                               final canMultiSelect = _isDiscardPhase ||
@@ -220,6 +297,8 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                       ),
                       // 「星」扩展栏：观星 / 看破 放在武将牌上的牌，与手牌一样点选使用
                       _buildStarBar(),
+                      // 自己手牌 + 装备区混合选牌：装备区牌从右侧滑入手牌区（左上角标注原装备区域）
+                      _buildEquipSlideIn(),
                     ],
                   ),
                 ),
@@ -227,6 +306,233 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
               ],
             );
         },
+      ),
+    );
+  }
+
+  /// 当前是否处于「自己手牌 + 装备区」混合选牌态：
+  /// 进入选牌态时，装备区里的牌从右侧平滑滑入手牌区，左上角标注原装备区域；
+  /// 结束后未被选中的装备牌再滑回装备区。
+  bool get _equipSlideAllowed {
+    if (_isAskDiscard) return _askDiscardAllowEquip;
+    if (_isZhiHengMode ||
+        _isGuanShiFuDiscard ||
+        _isJueZhiPick ||
+        _isDingZhouPick) {
+      return true;
+    }
+    if (_activeSkill == '破降') return true;
+    if (_isCandOwnPick && _candOwnEquipIds.isNotEmpty) return true;
+    return false;
+  }
+
+  void _toggleSlideEquipPick(String eqKey) {
+    _refresh(() {
+      if (_isGuanShiFuDiscard) {
+        if (_discardEquipKeys.contains(eqKey)) {
+          _discardEquipKeys.remove(eqKey);
+        } else if (_selectedIndices.length + _discardEquipKeys.length < 2) {
+          _discardEquipKeys.add(eqKey);
+        } else {
+          _showToast('【贯石斧】最多只能弃置 2 张牌，请先取消已选的一张');
+        }
+        return;
+      }
+      if (_activeSkill == '破降') {
+        if (_discardEquipKeys.contains(eqKey)) {
+          _discardEquipKeys.clear();
+        } else {
+          _discardEquipKeys
+            ..clear()
+            ..add(eqKey);
+          _selectedIndices.clear();
+        }
+        return;
+      }
+      if (_isCandOwnPick) {
+        if (!_candOwnEquipIds.containsKey(eqKey)) return;
+        if (_discardEquipKeys.contains(eqKey)) {
+          _discardEquipKeys.clear();
+        } else {
+          _discardEquipKeys
+            ..clear()
+            ..add(eqKey);
+          _selectedIndices.clear();
+        }
+        return;
+      }
+      if (_isAskDiscard) {
+        final int need = _discardRequired ?? 0;
+        if (_discardEquipKeys.contains(eqKey)) {
+          _discardEquipKeys.remove(eqKey);
+        } else if (_selectedIndices.length + _discardEquipKeys.length < need) {
+          _discardEquipKeys.add(eqKey);
+        } else {
+          _showToast('【弃牌】最多只能弃置 $need 张牌，请先取消已选的一张');
+        }
+        return;
+      }
+      // 制衡 / 爵制 / 定州：手牌区与装备区任意张混合选择
+      if (_discardEquipKeys.contains(eqKey)) {
+        _discardEquipKeys.remove(eqKey);
+      } else {
+        _discardEquipKeys.add(eqKey);
+      }
+    });
+  }
+
+  Widget _buildEquipSlideIn() {
+    final List<(String, String, String)> items = <(String, String, String)>[
+      ('WEAPON', '武器', _weapon),
+      ('ARMOR', '防具', _armor),
+      ('OFFENSIVE_HORSE', '-1马', _offHorse),
+      ('DEFENSIVE_HORSE', '+1马', _defHorse),
+    ].where((e) => e.$3 != '无' && e.$3.isNotEmpty).toList();
+    if (items.isEmpty) return const SizedBox.shrink();
+    final bool show = _equipSlideAllowed;
+    return Positioned(
+      right: 2,
+      top: 0,
+      bottom: 0,
+      child: IgnorePointer(
+        ignoring: !show,
+        child: AnimatedSlide(
+          offset: show ? Offset.zero : const Offset(0.35, 0),
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          child: AnimatedOpacity(
+            opacity: show ? 1 : 0,
+            duration: const Duration(milliseconds: 160),
+            child: Center(child: _buildEquipSlideStrip(items)),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEquipSlideStrip(List<(String, String, String)> items) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+      decoration: BoxDecoration(
+        color: const Color(0xE6100C08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0x88D4AF37)),
+        boxShadow: const [
+          BoxShadow(color: Color(0x66000000), blurRadius: 10),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          for (final (String eqKey, String zoneLabel, String name) in items)
+            _equipSlideCard(eqKey, zoneLabel, name),
+        ],
+      ),
+    );
+  }
+
+  Widget _equipSlideCard(String eqKey, String zoneLabel, String name) {
+    final bool picked = _discardEquipKeys.contains(eqKey);
+    final bool canPick = _equipSlideAllowed &&
+        (!_isCandOwnPick || _candOwnEquipIds.containsKey(eqKey));
+    final String suit = _equipSuit[eqKey] ?? '';
+    final String point = _equipPoint[eqKey] ?? '';
+    final String symbol = switch (suit) {
+      'SPADE' => '♠',
+      'HEART' => '♥',
+      'CLUB' => '♣',
+      'DIAMOND' => '♦',
+      _ => '',
+    };
+    final bool red = suit == 'HEART' || suit == 'DIAMOND';
+    final String? typeKey = CardCatalog.typeKeyOfName(name);
+    return Padding(
+      padding: const EdgeInsets.only(left: 6),
+      child: MouseRegion(
+        cursor: canPick ? SystemMouseCursors.click : SystemMouseCursors.basic,
+        child: GestureDetector(
+          onTap: canPick ? () => _toggleSlideEquipPick(eqKey) : null,
+          child: Transform.translate(
+            offset: Offset(0, picked ? -10 : 0),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(7),
+                boxShadow: picked
+                    ? const [
+                        BoxShadow(color: Color(0xCCFFD54F), blurRadius: 12),
+                      ]
+                    : null,
+              ),
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  if (typeKey != null && CardFace.hasArt(typeKey))
+                    CardFace(
+                      typeKey: typeKey,
+                      name: name,
+                      suitSymbol: symbol,
+                      points: point,
+                      isRed: red,
+                      index: 0,
+                      showIndex: false,
+                      width: 60,
+                      height: 84,
+                    )
+                  else
+                    Container(
+                      width: 60,
+                      height: 84,
+                      decoration: BoxDecoration(
+                        color: kOverlayInkRaised,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                            color: picked
+                                ? const Color(0xFFFFD54F)
+                                : const Color(0x66FFD9A0),
+                            width: picked ? 1.6 : 1),
+                      ),
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(4),
+                          child: Text(name,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                  color: kOverlayMuted, fontSize: 10)),
+                        ),
+                      ),
+                    ),
+                  Positioned(
+                    left: 2,
+                    top: 2,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 4, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: const Color(0xE60C0906),
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: const Color(0x99D4AF37)),
+                      ),
+                      child: Text(zoneLabel,
+                          style: const TextStyle(
+                              color: Color(0xFFFFD54F),
+                              fontSize: 9,
+                              fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                  if (picked)
+                    const Positioned(
+                      right: 2,
+                      top: 2,
+                      child: Icon(Icons.check_circle,
+                          size: 16, color: Color(0xFFFFD54F)),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -317,11 +623,15 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
     final Widget bar = ActionPromptBar(
       prompt: _displayPrompt,
       allowZeroSelection: _activeSkill == '据守',
-      exactCount: _isDingZhouPick
-          ? _dingZhouNeed
-          : (_isDiscardPhase
-              ? _discardRequired
-              : (_activeSkill == '天妒' ? 2 : null)),
+      exactCount: _isCandOwnPick
+          ? 1
+          : (_isXiaoLuGive
+              ? 2
+              : (_isDingZhouPick
+                  ? _dingZhouNeed
+                  : (_isDiscardPhase
+                      ? _discardRequired
+                      : (_activeSkill == '天妒' ? 2 : null)))),
       // 【爵制】至少弃 2 张：不足时【确定】置灰
       minCount: _isJueZhiPick ? 2 : null,
       isResponding: _isResponding,
@@ -329,9 +639,12 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
       selectedCount: _selectedIndices.length +
           _selectedStarIndices.length +
           ((_isGuanShiFuDiscard ||
+                  _isCandOwnPick ||
+                  _isAskDiscard ||
                   _activeSkill == '破降' ||
                   _isJueZhiPick ||
-                  _isDingZhouPick)
+                  _isDingZhouPick ||
+                  _isZhiHengMode)
               ? _discardEquipKeys.length
               : 0),
       isZhangBaMode: _isZhangBaMode,
@@ -391,6 +704,8 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
           _isRenDeMode = false;
           _isZhiHengMode = false;
           _isChuHaiMode = false;
+          // 拼点选牌：清空底部选区时，上方展台的我方牌槽也要同步清空。
+          if (_isPindianPick) PindianStage.instance.setPicked(null);
         });
       },
       onToggleZhangBa: () {
@@ -424,6 +739,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
           _activeSkill = null;
           _selectedIndices.clear();
           _selectedTargetIds.clear();
+          _discardEquipKeys.clear();
         });
       },
       onToggleChuHai: () {
@@ -443,6 +759,11 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
         // 【无懈可击】并发询问：放弃 = 告知服务端 PASS
         if (_wuxieAskId != null) {
           _answerWuXie(false);
+          return;
+        }
+        // 【拼点】：放弃 = 回 PASS 并收起上方展台
+        if (_isPindianPick) {
+          _cancelPindianPick();
           return;
         }
         // 待确认的主动技（慧识/佐幸/扬威/乱武…）：点【取消】只退出待确认态，
@@ -729,6 +1050,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                             : const [],
                         // 衍生技铭牌：开局后新获得的技能（如【潜龙】的清正/酒诗/放逐/决进）
                         gainedSkills: _gainedSkillTags[widget.playerId] ?? const <String>[],
+                        failedMissions: _failedMissions,
                         name: widget.playerName,
                         hero: _changShiMain[widget.playerId] ?? _heroName,
                         // 双将副将 / 休整（移出游戏）状态：卡面并排主副立绘 + 蒙灰印章
@@ -1094,9 +1416,14 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
     final String? sealReason = isGuanXing || !sk.isSealed ? null : sk.sealText;
     final String? immuneHint =
         isGuanXing || sealReason != null || !sk.isSealImmune ? null : sk.sealText;
-    final String? lockReason =
-        isGuanXing ? null : (sealReason ?? _skillSealedReason(sk));
+    // 【回合内禁用】通用禁技标记（如谋周瑜【反间】）：自动显示锁头，回合结束服务端自动恢复
+    final String? disabledReason =
+        isGuanXing || !sk.disabledThisTurn ? null : '本回合内已失效';
+    final String? lockReason = isGuanXing
+        ? null
+        : (sealReason ?? disabledReason ?? _skillSealedReason(sk));
     final String? condReason = isGuanXing ? null : _skillConditionReason(sk);
+    final bool lordInactive = sk.lord && !(_gameMode == 'IDENTITY' && _myRole == 'MAIN');
     final bool dim = isGuanXing
         ? !guanXingLit
         : (!sk.isManual || !sk.usable || lockReason != null || condReason != null);
@@ -1116,10 +1443,12 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                     : (_isResponding ? '可用' : '发动'))));
     return _skillChipBase(
       name: chipName,
-      badge: sealReason != null ? '已封印' : badge,
+      badge: sealReason != null
+          ? '已封印'
+          : (disabledReason != null ? '已禁用' : (lordInactive ? '主公技' : badge)),
       rarity: sk.rarity,
       lockReason: lockReason,
-      hint: sealReason ?? immuneHint,
+      hint: sealReason ?? disabledReason ?? immuneHint,
       gradient: isGuanXing
           ? (guanXingLit
               ? (active
@@ -1162,7 +1491,9 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
             return;
           }
           if (lockReason != null) {
-            _showToast('【${sk.name}】已被封印：$lockReason');
+            _showToast(disabledReason != null
+                ? '【${sk.name}】$disabledReason'
+                : '【${sk.name}】已被封印：$lockReason');
             return;
           }
           if (condReason != null) {
@@ -1190,6 +1521,10 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
 
   /// 技能「条件不满足」的原因（只置灰压暗，不挂锁）：返回 null 表示条件满足。
   String? _skillConditionReason(SkillModel sk) {
+    // 主公技闸门：仅身份场且自己为主公时生效（2v2 / 斗地主 / 忠反内一律置灰）
+    if (sk.lord && !(_gameMode == 'IDENTITY' && _myRole == 'MAIN')) {
+      return '主公技仅在身份场且你为主公时生效';
+    }
     if (!sk.isManual) return null; // 被动/锁定技常驻生效
     // 响应期转化技（武圣 / 龙胆）：服务端把技能标成「不可发动」，
     // 但只要手里还有可转化的基本牌，这一手就该保持可点。
@@ -1342,7 +1677,26 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
       // 【爵制】/【定州】：手牌与装备牌皆可弃置 / 交出
       final bool jueZhiPicking = (_isJueZhiPick || _isDingZhouPick) && has;
       final bool jueZhiPicked = jueZhiPicking && _discardEquipKeys.contains(eqKey);
-      final bool lit = picked || gsfPicked || poJiangPicked || jueZhiPicked;
+      // 【制衡】：通用多区弃牌协议 —— 手牌区 + 装备区任意张牌一次性弃置
+      final bool zhiHengPicking = _isZhiHengMode && has;
+      final bool zhiHengPicked =
+          zhiHengPicking && _discardEquipKeys.contains(eqKey);
+      // `|CAND|` 自己的装备选牌（【流离】【嬉战】等）：只有候选装备槽可点亮
+      final bool candEquipPicking =
+          _isCandOwnPick && has && _candOwnEquipIds.containsKey(eqKey);
+      final bool candEquipPicked =
+          candEquipPicking && _discardEquipKeys.contains(eqKey);
+      // 通用【多区弃牌协议】ASK_DISCARD：允许手牌区 + 装备区任意组合
+      final bool askDiscardPicking = _isAskDiscard && _askDiscardAllowEquip && has;
+      final bool askDiscardPicked =
+          askDiscardPicking && _discardEquipKeys.contains(eqKey);
+      final bool lit = picked ||
+          gsfPicked ||
+          poJiangPicked ||
+          jueZhiPicked ||
+          zhiHengPicked ||
+          candEquipPicked ||
+          askDiscardPicked;
       final String suit = _equipSuit[eqKey] ?? '';
       final String point = _equipPoint[eqKey] ?? '';
       final String symbol = switch (suit) {
@@ -1377,12 +1731,43 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                 _selectedIndices.clear();
               }
             });
+      } else if (candEquipPicking) {
+        onTap = () => _refresh(() {
+              if (_discardEquipKeys.contains(eqKey)) {
+                _discardEquipKeys.clear();
+              } else {
+                _discardEquipKeys
+                  ..clear()
+                  ..add(eqKey);
+                _selectedIndices.clear();
+              }
+            });
       } else if (jueZhiPicking) {
         onTap = () => _refresh(() {
               if (_discardEquipKeys.contains(eqKey)) {
                 _discardEquipKeys.remove(eqKey);
               } else {
                 _discardEquipKeys.add(eqKey);
+              }
+            });
+      } else if (zhiHengPicking) {
+        onTap = () => _refresh(() {
+              if (_discardEquipKeys.contains(eqKey)) {
+                _discardEquipKeys.remove(eqKey);
+              } else {
+                _discardEquipKeys.add(eqKey);
+              }
+            });
+      } else if (askDiscardPicking) {
+        onTap = () => _refresh(() {
+              final int need = _discardRequired ?? 0;
+              if (_discardEquipKeys.contains(eqKey)) {
+                _discardEquipKeys.remove(eqKey);
+              } else if (_selectedIndices.length + _discardEquipKeys.length <
+                  need) {
+                _discardEquipKeys.add(eqKey);
+              } else {
+                _showToast('【弃牌】最多只能弃置 $need 张牌，请先取消已选的一张');
               }
             });
       }

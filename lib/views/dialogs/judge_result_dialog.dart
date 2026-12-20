@@ -26,8 +26,8 @@ class JudgeFrame {
   final String point;
   final String effect;
 
-  /// 连续判定（【慧识】）：同一展台常驻，逐帧追加到左侧历史牌列。
-  bool get isChain => trick.contains('慧识');
+  /// 连续判定（【慧识】/【广材】）：同一展台常驻，逐帧追加到左侧历史牌列。
+  bool get isChain => trick.contains('慧识') || trick.contains('广材');
 
   /// ✓（绿）= 生效 / 成功；×（红）= 失效 / 失败 / 终止。
   bool get success {
@@ -350,7 +350,9 @@ class _JudgeStageView extends StatelessWidget {
                           children: [
                             _JudgeActionButton(
                               label: '✓ 继续',
-                              caption: '加 1 点体力上限并再判一次',
+                              caption: frame.trick.contains('慧识')
+                                  ? '加 1 点体力上限并再判一次'
+                                  : '再判定一次（继续判定）',
                               color: const Color(0xFF2ECC71),
                               onTap: () => JudgeStage.instance.respond('1'),
                             ),
@@ -386,15 +388,18 @@ class _JudgeStageView extends StatelessWidget {
       for (final JudgeFrame h in history) {
         if (h.suitSymbol.isNotEmpty) used.add(h.suitSymbol);
       }
+      final String contDesc = frame.trick.contains('慧识')
+          ? '生效：加 1 点体力上限并继续判定'
+          : '生效：可继续判定';
       if (used.isEmpty) {
-        return const [
-          ('任意花色', '生效：加 1 点体力上限并继续判定'),
+        return [
+          ('任意花色', contDesc),
           ('与已出现花色相同', '花色重复 → 判定终止（×）'),
         ];
       }
       return [
         (used.join(' '), '再出现这些花色 → 判定终止（×）'),
-        ('其它花色', '生效：加 1 点体力上限并继续判定'),
+        ('其它花色', contDesc),
       ];
     }
     switch (frame.trick) {
@@ -640,7 +645,10 @@ class _RuleColumn extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(frame.isChain ? '判定规则（慧识）' : '花色效果',
+          Text(
+              frame.isChain
+                  ? (frame.trick.contains('慧识') ? '判定规则（慧识）' : '判定规则（广材）')
+                  : '花色效果',
               style: const TextStyle(
                   color: Color(0xFFFFD54F),
                   fontSize: 13,

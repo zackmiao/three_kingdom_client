@@ -380,6 +380,11 @@ extension _GameRoomViewExt on _GameRoomScreenState {
         final isOppTurn = _turnPlayerId == o.id;
         // 选中的牌 → 目标合法性（与服务端 CardPlayDispatcher 一致）
         final String? selType = _selectedSingleTypeKey();
+        final String oppHero = _changShiMain[o.id] ?? o.hero;
+        final bool myFangZongInvalid =
+            _myMarks.any((m) => m.name.contains('芳踪失效'));
+        final bool oppFangZongInvalid = PlayerMark.parseList(o.marks)
+            .any((m) => m.name.contains('芳踪失效'));
         final TargetContext targetCtx = TargetContext(
           id: o.id,
           name: o.name,
@@ -390,6 +395,8 @@ extension _GameRoomViewExt on _GameRoomScreenState {
           equipCount: (o.equips.isEmpty || o.equips == '-') ? 0 : o.equips.split(',').length,
           judgeCount: (o.judges.isEmpty || o.judges == '-') ? 0 : o.judges.split(',').length,
           judgeNames: (o.judges.isEmpty || o.judges == '-') ? const <String>[] : o.judges.split(','),
+          heroName: oppHero,
+          fangZongInvalid: oppFangZongInvalid,
         );
         // 【破降】/ 服务端【选择目标】类提示（佐幸 · 锦囊等）：只需一名合法角色，与所点亮牌的牌型无关，
         // 因此不套用牌型的合法性预校验，避免点亮【杀】时远处角色被误判不可选。
@@ -409,6 +416,8 @@ extension _GameRoomViewExt on _GameRoomScreenState {
                         targetCtx,
                         attackRange: _attackRange,
                         wuShengLocked: _activeSkill == '武圣' && _selectedTargetIds.isNotEmpty,
+                        myHero: _heroName,
+                        myFangZongInvalid: myFangZongInvalid,
                       ))
                 : null);
         final bool selectable =
@@ -442,6 +451,7 @@ extension _GameRoomViewExt on _GameRoomScreenState {
           // 衍生技铭牌：开局后新获得的技能（如【潜龙】的清正/酒诗/放逐/决进）
           // 以公开标记或技能表新增形式下发，由 _noteGainedSkills 维护
           gainedSkills: _gainedSkillTags[o.id] ?? const <String>[],
+          failedMissions: o.failedMissions,
           name: o.name,
           hero: _changShiMain[o.id] ?? o.hero,
           hp: o.hp,

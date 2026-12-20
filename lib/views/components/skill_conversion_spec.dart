@@ -12,6 +12,7 @@
 //
 // ignore_for_file: prefer_const_constructors, prefer_const_literals_to_create_immutables
 
+import '../../models/card_catalog.dart';
 import '../../models/card_model.dart';
 import '../../models/target_rules.dart';
 
@@ -414,6 +415,101 @@ class GuoSeSpec extends ConversionSpec {
       const <ConversionOption>[_le];
 }
 
+/// 【文鸯 · 冲坚】：你可以将一张装备牌当【酒】或无距离限制且无视防具的任意一种【杀】使用。
+class ChongJianSpec extends ConversionSpec {
+  const ChongJianSpec();
+
+  static const ConversionOption _jiu = ConversionOption(
+      label: '酒', typeKey: 'JIU', selfUse: true, consumesWine: true);
+  static const ConversionOption _sha = ConversionOption(
+      label: '杀', typeKey: 'SHA', consumesSha: true);
+  static const ConversionOption _thunderSha = ConversionOption(
+      label: '雷杀', typeKey: 'THUNDER_SHA', consumesSha: true);
+  static const ConversionOption _fireSha = ConversionOption(
+      label: '火杀', typeKey: 'FIRE_SHA', consumesSha: true);
+
+  @override
+  String get skillKey => 'CHONGJIAN';
+
+  @override
+  String get skillName => '冲坚';
+
+  @override
+  bool acceptsSource(CardModel card, ConversionState st) =>
+      CardCatalog.isEquip(card.typeKey.toUpperCase());
+
+  @override
+  List<ConversionOption> declaredOptions(ConversionState st) =>
+      const <ConversionOption>[_jiu, _sha, _thunderSha, _fireSha];
+}
+
+/// 【星黄忠 · 骑射①】：你可以将一张装备牌当【酒】使用。
+class QiSheSpec extends ConversionSpec {
+  const QiSheSpec();
+
+  static const ConversionOption _jiu = ConversionOption(
+      label: '酒', typeKey: 'JIU', selfUse: true, consumesWine: true);
+
+  @override
+  String get skillKey => 'QISHE';
+
+  @override
+  String get skillName => '骑射';
+
+  @override
+  bool acceptsSource(CardModel card, ConversionState st) =>
+      CardCatalog.isEquip(card.typeKey.toUpperCase());
+
+  @override
+  List<ConversionOption> declaredOptions(ConversionState st) =>
+      const <ConversionOption>[_jiu];
+}
+
+/// 【刘焉 · 立牧①】：你可以将一张♦牌当【乐不思蜀】对自己使用，并回复 1 点体力。
+class LiMuSpec extends ConversionSpec {
+  const LiMuSpec();
+
+  static const ConversionOption _le = ConversionOption(
+      label: '乐不思蜀', typeKey: 'LE_BU_SI_SHU', selfUse: true);
+
+  @override
+  String get skillKey => 'LIMU';
+
+  @override
+  String get skillName => '立牧';
+
+  @override
+  bool acceptsSource(CardModel card, ConversionState st) =>
+      card.suitKey.toUpperCase() == 'DIAMOND';
+
+  @override
+  List<ConversionOption> declaredOptions(ConversionState st) =>
+      const <ConversionOption>[_le];
+}
+
+/// 【十常侍 · 高望 · 妙语】：1~2 张同花色手牌按花色当【桃】/火【杀】/【闪】/【无懈可击】。
+/// 声明牌型由选中的源牌花色决定（不弹声明面板），故 declaredOptions 仅提供占位项；
+/// 真正可点牌与声明牌型在 game_room_screen 的 `_conversionDeclared` 中按花色推导。
+class MiaoYuSpec extends ConversionSpec {
+  const MiaoYuSpec();
+
+  @override
+  String get skillKey => 'MIAOYU';
+
+  @override
+  String get skillName => '妙语';
+
+  @override
+  bool acceptsSource(CardModel card, ConversionState st) => true;
+
+  @override
+  bool canConvert(CardModel card, ConversionOption declared, ConversionState st) => true;
+
+  @override
+  List<ConversionOption> declaredOptions(ConversionState st) =>
+      const <ConversionOption>[ConversionOption(label: '桃', typeKey: 'TAO')];
+}
+
 /// 转化规范注册表：技能名 / 协议键 → 规范。
 class ConversionRegistry {
   const ConversionRegistry._();
@@ -425,15 +521,23 @@ class ConversionRegistry {
     TaoLuanSpec(),
     QingGuoSpec(),
     GuoSeSpec(),
+    ChongJianSpec(),
+    QiSheSpec(),
+    LiMuSpec(),
+    MiaoYuSpec(),
   ];
 
-  /// 主动转化技能（有声明面板）：武圣 / 龙胆 / 滔乱 / 倾国 / 国色。
+  /// 主动转化技能（有声明面板）：武圣 / 龙胆 / 滔乱 / 倾国 / 国色 / 冲坚 / 骑射 / 立牧 / 妙语。
   static const List<String> activeSkillNames = <String>[
     '武圣',
     '龙胆',
     '滔乱',
     '倾国',
     '国色',
+    '冲坚',
+    '骑射',
+    '立牧',
+    '妙语',
   ];
 
   static ConversionSpec? bySkillName(String? name) {

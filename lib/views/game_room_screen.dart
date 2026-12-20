@@ -10,6 +10,7 @@ import '../models/global_aura.dart';
 import '../models/hand_order.dart';
 import '../models/player_mark.dart';
 import '../models/opponent_model.dart';
+import '../models/pindian_data.dart';
 import '../models/prompt_rules.dart';
 import '../models/prompt_text.dart';
 import '../models/skill_model.dart';
@@ -22,6 +23,8 @@ import '../network/socket_service.dart';
 import '../services/audio_service.dart';
 import '../services/feature_flags.dart';
 import '../services/user_service.dart';
+import '../services/admin_config_store.dart';
+import '../services/admin_service.dart';
 import 'components/action_prompt_bar.dart';
 import 'components/bottom_option_bar.dart';
 import 'components/ancient_choice_overlay.dart';
@@ -36,6 +39,8 @@ import 'components/equip_strip.dart';
 import 'components/global_overlay.dart';
 import 'components/hand_card_area.dart';
 import 'components/hero_skill_picker_overlay.dart';
+import 'components/move_field_card_overlay.dart';
+import 'components/four_suit_discard_overlay.dart';
 import 'components/seat_swap_overlay.dart';
 import 'components/skill_conversion_overlay.dart';
 import 'components/skill_conversion_spec.dart';
@@ -45,7 +50,7 @@ import 'components/wugu_stage.dart';
 import 'dialogs/choice_prompt_dialog.dart';
 import 'dialogs/judge_result_dialog.dart';
 import 'dialogs/lucky_card_dialog.dart';
-import 'dialogs/pindian_dialog.dart';
+import 'components/pindian_overlay.dart';
 import 'dialogs/po_jun_pick_dialog.dart';
 import 'dialogs/qing_zheng_watch_dialog.dart';
 import 'dialogs/settings_dialog.dart';
@@ -64,6 +69,7 @@ part 'game/game_room_view.dart';
 part 'game/game_room_panels.dart';
 part 'game/game_room_widgets.dart';
 part 'game/game_room_roles.dart';
+part 'game/debug_toolbar.dart';
 
 class GameRoomScreen extends StatefulWidget {
   final String playerId;
@@ -179,6 +185,10 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   /// 只显示技能名）。由 `_noteGainedSkills` 在每次 SYNC_STATE 解析技能表后维护。
   final Map<String, List<String>> _gainedSkillTags = <String, List<String>>{};
 
+  /// 【通用使命技失败】自己已失败的使命技名（服务端 SYNC_STATE `FAILEDMISSIONS:` 段），
+  /// 在身份标签正下方以暗灰小铭牌展示（如 火计 / 除害）。
+  List<String> _failedMissions = <String>[];
+
   /// 每个座位首次同步时的技能名基线（用于区分初始技能与「后获得」的衍生技）。
   final Map<String, Set<String>> _skillBaseline = <String, Set<String>>{};
 
@@ -188,6 +198,9 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   /// 【神鲁肃·定州】交牌多选：恰好 X 张手牌/装备牌（与【爵制】同一套多选状态机）。
   bool _isDingZhouPick = false;
   int _dingZhouNeed = 0;
+
+  /// 【韩悝·宵赂】给牌：原生「手牌区选 2 张 + 点击另一名角色 + 确定」流程
+  bool _isXiaoLuGive = false;
 
   /// 正在等待玩家应答的浮层名（如 `[[SEATSWAP]]` / `[[HEROPICK]]` / 追思选将面板）。
   /// 服务端发完这类提示后紧接着还会发一条 ASK_ACTION（出牌循环继续询问），
@@ -566,8 +579,33 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       _conversionOptionList.map((o) => o.label).toList(growable: false);
 
   /// 当前声明项（下标越界或该项被次数锁住时，由引擎回落到第一个可用项）。
-  ConversionOption? get _conversionDeclared =>
-      _conversionSpec?.optionAt(_conversionOption, _conversionState);
+  /// 【妙语】按已选源牌的花色推导声明牌型（♥桃 / ♦火杀 / ♣闪 / ♠无懈可击）。
+  ConversionOption? get _conversionDeclared {
+    if (_activeSkill == '妙语') {
+      if (_selectedIndices.isEmpty) return null;
+      CardModel? first;
+      for (final c in _handCards) {
+        if (_selectedIndices.contains(c.index)) {
+          first = c;
+          break;
+        }
+      }
+      if (first == null) return null;
+      switch (first.suitKey.toUpperCase()) {
+        case 'HEART':
+          return const ConversionOption(label: '桃', typeKey: 'TAO', selfUse: true);
+        case 'DIAMOND':
+          return const ConversionOption(
+              label: '火杀', typeKey: 'FIRE_SHA', consumesSha: true);
+        case 'CLUB':
+          return const ConversionOption(label: '闪', typeKey: 'SHAN');
+        case 'SPADE':
+          return const ConversionOption(label: '无懈可击', typeKey: 'WU_XIE_KE_JI');
+      }
+      return null;
+    }
+    return _conversionSpec?.optionAt(_conversionOption, _conversionState);
+  }
 
   /// 该声明牌型当前是否被次数限制锁住（true = 置灰不可选）。
   bool _conversionOptionLocked(String label) =>
@@ -661,6 +699,35 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
 
   /// 贯石斧多选时被点亮的装备槽（WEAPON/ARMOR/OFFENSIVE_HORSE/DEFENSIVE_HORSE）。
   final Set<String> _discardEquipKeys = <String>{};
+
+  /// 通用【多区弃牌协议】ASK_DISCARD：`[[ASK_DISCARD:min~max~allowEquip]]`，
+  /// 允许手牌区 + 装备区组合选牌，回包 `H<i>,E<槽名>`。
+  bool _isAskDiscard = false;
+  bool _askDiscardAllowEquip = false;
+
+  /// 【拼点】选牌阶段：玩家直接在底部真实手牌区点一张（高亮上浮），
+  /// 再点中央展台的【确定】回包；展台本身严禁内嵌手牌。
+  bool _isPindianPick = false;
+
+  /// 拼点回包格式：`true` 回 cardId（义争 / 谣诼），`false` 回手牌下标。
+  bool _pindianWantsCardId = false;
+
+  /// 当前拼点技能名（用于提示条显示）。
+  String _pindianTitle = '拼点';
+
+  /// `|CAND|` 牌候选属于自己时的「真实手牌区 / 装备栏」选牌态：
+  /// 【流离】【嬉战】【妙语】【却敌】【洛神】等询问不再中央弹窗重画牌面，
+  /// 直接在底部真实手牌区（及主将卡装备栏）点选，点【确定】回包 cardId。
+  bool _isCandOwnPick = false;
+
+  /// 当前自己选牌询问的技能名（提示条用）。
+  String _candOwnTitle = '选择一张牌';
+
+  /// 可选的自己手牌 cardId 集合（来自 `|CAND|` 候选）。
+  Set<int> _candOwnHandCardIds = <int>{};
+
+  /// 可选的自己装备槽 → 候选 cardId（WEAPON/ARMOR/...）。
+  Map<String, String> _candOwnEquipIds = <String, String>{};
 
   /// 傅佥【破降】摸到的 3 张牌（cardId）：手牌区右下角贴「破降」角标，回合结束清空。
   Set<int> _poJiangBadgeIds = <int>{};
@@ -947,7 +1014,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       ..write(_myMarks.map((m) => '${m.name}${m.count}${m.desc}').join(','))
       ..write('|')
       ..write(_skills
-          .map((s) => '${s.name}:${s.sealedRounds}:${s.immuneCooldown}')
+          .map((s) =>
+              '${s.name}:${s.sealedRounds}:${s.immuneCooldown}:${s.disabledThisTurn}')
           .join(','))
       ..write('|')
       ..write(_auras.map((a) => '${a.name}:${a.desc}').join(','))
@@ -978,6 +1046,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       ..write(_restingIds.join(','))
       ..write('|')
       ..write(_subHeroes.entries.map((e) => '${e.key}=${e.value}').join(','))
+      ..write('|')
+      ..write(_failedMissions.join(','))
       // 十常侍结党：当前亮出的主/副将常侍变化 → 立即切换将面立绘与双将名。
       ..write('|')
       ..write(_changShiMain.entries.map((e) => '${e.key}=${e.value}').join(','))
@@ -1008,7 +1078,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
         ..write(o.dying)
         ..write(o.seatNo)
         ..write(o.subHero)
-        ..write(o.resting);
+        ..write(o.resting)
+        ..write(o.failedMissions.join(','));
     }
     return sb.toString();
   }
@@ -1032,6 +1103,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       _isJueZhiPick,
       _isDingZhouPick,
       _dingZhouNeed,
+      _isXiaoLuGive,
       _discardRequired,
       _isConfirmAsk,
       _wuxieAskId,
@@ -1104,6 +1176,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     return _isChuHaiMode ||
         _isZhangBaMode ||
         _isRenDeMode ||
+        _isXiaoLuGive ||
         (_activeSkill != null &&
             !declaredNoTarget &&
             !_conversionSelfTarget &&
@@ -1256,6 +1329,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
               Positioned.fill(child: _effectsLayer),
               // 准星线：仅在按住卡牌拖拽时出现，只重绘这一层
               Positioned.fill(child: IgnorePointer(child: _buildAimLayer())),
+              // 强化测试工具箱（仅管理员 + 测试模式开启时自行浮现，位于牌桌左边缘）
+              Positioned(left: 4, top: 96, child: DebugToolbarOverlay(host: this)),
               // 技能转化浮层（通用组件 SkillConversionOverlay）
               // 双模式分流：可声明牌型 ≥2 才弹中央面板；唯一可声明时直接用手牌上的铭牌（模式二）
               Positioned.fill(child: _conversionLayerWidget),

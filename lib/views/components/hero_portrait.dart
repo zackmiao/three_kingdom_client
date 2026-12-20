@@ -41,6 +41,12 @@ const Map<String, String> heroAssetIds = {
   '神鲁肃': 'shenlusu',
   '司马师': 'simashi',
   '十常侍': 'shichangshi',
+  '杨彪': 'yangbiao',
+  '文鸯': 'wenyang',
+  '刘焉': 'liuyan',
+  '星黄忠': 'xinghuangzhong',
+  '神甘宁': 'shenganning',
+  '花鬘': 'huaman',
   // 十常侍·【党锢】结党后亮出的主/副将常侍（子目录原画）。
   // 结党浮层候选里的 hero 字段是常侍牌（技能）名，`[changShiPersonOf]` 会解析成人名再查表。
   '张让': 'shichangshi/zhangrang',
@@ -68,6 +74,9 @@ class HeroPortrait extends StatefulWidget {
   final BoxFit fit;
   final bool showFallbackText;
 
+  /// 可选：解码宽度（像素）。候选列表预热与卡片渲染传同一值以命中同一份缓存。
+  final int? cacheWidth;
+
   /// 武将名（或常侍技能名）→ assets/heroes 下的文件 id。
   ///
   /// 支持三种写法：`张让`、`张让（滔乱）`、`滔乱`（十常侍结党候选里 hero 字段即技能名）。
@@ -84,6 +93,7 @@ class HeroPortrait extends StatefulWidget {
     required this.hero,
     this.fit = BoxFit.cover,
     this.showFallbackText = true,
+    this.cacheWidth,
   });
 
   @override
@@ -144,6 +154,7 @@ class _HeroPortraitState extends State<HeroPortrait> {
       'assets/heroes/$id.jpg',
       fit: widget.fit,
       alignment: Alignment.topCenter,
+      cacheWidth: widget.cacheWidth,
       errorBuilder: (context, error, stack) => _fallback(),
     );
     if (!HeroVideoSupport.has(id)) return portrait;

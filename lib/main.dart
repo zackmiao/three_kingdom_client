@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'network/packet.dart';
+import 'network/protocol_info.dart';
 import 'network/socket_service.dart';
 import 'network/command.dart';
 import 'config/app_config.dart';
@@ -67,12 +68,52 @@ class ThreeKingdomApp extends StatelessWidget {
           children: [
             child ?? const SizedBox.shrink(),
             const GlobalOverlayLayer(),
+            const _ProtocolMismatchGuard(),
           ],
         ),
       ),
       home: const LoginScreen(),
     );
   }
+}
+
+/// 监听握手协议版本不一致事件（[SocketService.protocolMismatch]），
+/// 在任意界面弹出「请更新到最新版本」提示。
+class _ProtocolMismatchGuard extends StatefulWidget {
+  const _ProtocolMismatchGuard();
+
+  @override
+  State<_ProtocolMismatchGuard> createState() => _ProtocolMismatchGuardState();
+}
+
+class _ProtocolMismatchGuardState extends State<_ProtocolMismatchGuard> {
+  final SocketService _socket = SocketService();
+
+  @override
+  void initState() {
+    super.initState();
+    _socket.protocolMismatch.addListener(_onMismatch);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _onMismatch());
+  }
+
+  @override
+  void dispose() {
+    _socket.protocolMismatch.removeListener(_onMismatch);
+    super.dispose();
+  }
+
+  void _onMismatch() {
+    final msg = _socket.protocolMismatch.value;
+    if (msg == null || !mounted) return;
+    _socket.protocolMismatch.value = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(GlobalOverlays.instance.info(title: '版本不兼容', body: msg));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
 
 class LoginScreen extends StatefulWidget {
@@ -140,22 +181,44 @@ class _LoginScreenState extends State<LoginScreen> {
     socket.playerId = myId;
     socket.playerName = displayName;
     final completer = Completer<String?>();
+    String? failureMsg;
     _sub?.cancel();
     _sub = socket.packetStream.listen((packet) {
+      if (packet.command == Command.PROTOCOL_MISMATCH && !completer.isCompleted) {
+        final msg = packet.data.trim();
+        failureMsg = msg.isEmpty ? kProtocolMismatchTip : msg;
+        if (mounted) {
+          setState(() => _statusMsg = failureMsg!);
+        }
+        completer.complete(null);
+        return;
+      }
       if (packet.command == Command.CONNECT_SUCCESS && !completer.isCompleted) {
-        socket.playerId = packet.data;
-        completer.complete(packet.data);
+        final raw = packet.data;
+        // 服务端未带协议版本（旧服务端）或版本不一致：拒绝进入，提示升级
+        if (protocolVersionOf(raw) != kProtocolVersion) {
+          failureMsg = kProtocolMismatchTip;
+          if (mounted) setState(() => _statusMsg = kProtocolMismatchTip);
+          completer.complete(null);
+          return;
+        }
+        final myId = protocolBaseOf(raw);
+        socket.playerId = myId;
+        completer.complete(myId);
       }
     });
     socket.sendPacket(Packet(
       command: Command.CONNECT_SUCCESS,
       senderId: myId,
-      data: displayName,
+      data: protocolAttach(displayName),
     ));
     final id = await completer.future.timeout(const Duration(seconds: 8),
         onTimeout: () => null);
     if (id == null) {
-      setState(() => _statusMsg = "握手超时，请确认服务端已启动");
+      // 版本不兼容时保留「请更新到最新版本」，不要被超时文案覆盖
+      if (failureMsg == null && mounted) {
+        setState(() => _statusMsg = "握手超时，请确认服务端已启动");
+      }
       return null;
     }
     return id;

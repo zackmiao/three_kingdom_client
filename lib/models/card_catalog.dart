@@ -55,6 +55,7 @@ class CardCatalog {
     'REN_WANG_DUN': CardInfo('仁王盾', '装备牌', '黑色【杀】对你无效', equipColor),
     'BAI_YIN_SHI_ZI': CardInfo('白银狮子', '装备牌', '受到大于 1 的伤害时，锁定为 1 点', equipColor),
     'TENG_JIA': CardInfo('藤甲', '装备牌', '普通【杀】【南蛮】【万箭】无效；火焰伤害 +1', equipColor),
+    'TAI_PING_YAO_SHU': CardInfo('太平要术', '装备牌', '防止属性伤害；手牌上限+存活势力数-1；离开装备区摸2张并流失1点体力', equipColor),
     'HAN_BING_JIAN': CardInfo('寒冰剑', '装备牌', '攻击范围 2，造成伤害时可防止之，改为弃置目标两张牌', equipColor),
     'CI_XIONG_SHUANG_GU_JIAN': CardInfo('雌雄双股剑', '装备牌', '攻击范围 2，对异性角色使用【杀】时对方需弃一张牌', equipColor),
     'FANG_TIAN_HUA_JI': CardInfo('方天画戟', '装备牌', '攻击范围 4，使用最后一张手牌【杀】时可额外指定至多两个目标', equipColor),

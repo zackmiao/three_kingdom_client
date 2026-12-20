@@ -51,6 +51,27 @@ class HeroTiers {
     // 谋甄姬 / 谋大乔：图鉴按「弱」展示
     '谋甄姬': HeroTier.weak,
     '谋大乔': HeroTier.weak,
+    // 杨彪 / 文鸯 / 刘焉 / 星黄忠 / 神甘宁：图鉴按「弱」展示
+    '杨彪': HeroTier.weak,
+    '文鸯': HeroTier.weak,
+    '刘焉': HeroTier.weak,
+    '星黄忠': HeroTier.weak,
+    '神甘宁': HeroTier.weak,
+    // 花鬘：图鉴按「弱」展示
+    '花鬘': HeroTier.weak,
+    // 刘备 / 曹操 / 孙权 / 周处 / 谋张辽……谋张角（标准与谋攻篇 12 将）：图鉴按「弱」展示
+    '刘备': HeroTier.weak,
+    '曹操': HeroTier.weak,
+    '孙权': HeroTier.weak,
+    '周处': HeroTier.weak,
+    '谋张辽': HeroTier.weak,
+    '谋袁绍': HeroTier.weak,
+    '谋吕布': HeroTier.weak,
+    '谋华雄': HeroTier.weak,
+    '谋田豫': HeroTier.weak,
+    '谋周瑜': HeroTier.weak,
+    '谋贾诩': HeroTier.weak,
+    '谋张角': HeroTier.weak,
   };
 
   /// 扩展包 → 默认档位

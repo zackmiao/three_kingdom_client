@@ -15,7 +15,13 @@ import '../services/feature_flags.dart';
 import '../services/audio_service.dart';
 import '../services/update_service.dart';
 import '../services/file_dialog.dart';
+import '../services/admin_config_store.dart';
+import '../services/admin_service.dart';
 import '../config/app_config.dart';
+import '../models/hero_model.dart';
+import '../models/hero_tier.dart';
+import '../models/skill_rarity.dart';
+import '../heroes/skill_rarity_table.dart';
 import 'components/global_overlay.dart';
 import 'dialogs/settings_dialog.dart';
 import 'dialogs/update_dialog.dart';
@@ -26,6 +32,7 @@ part 'lobby/lobby_top_bar.dart';
 part 'lobby/lobby_battle_page.dart';
 part 'lobby/lobby_profile_page.dart';
 part 'lobby/lobby_craft_page.dart';
+part 'lobby/lobby_admin_panel.dart';
 
 /// 主大厅：左侧常驻导航边栏 + 右侧主内容区（顶部精简状态栏）。
 ///
@@ -66,12 +73,40 @@ class _LobbyScreenState extends State<LobbyScreen> {
         Icons.science_outlined),
   ];
 
-  /// 当前账号可见的模式列表（测试模式仅内测账号可见；
+  /// 当前账号可见的模式列表（测试模式仅内测账号可见；管理员认证通过后也自动解锁；
   /// 另外受 config/feature_flags.json 的 `mode.<KEY>` 热开关控制，关掉即从大厅隐藏）
   List<_ModeInfo> get _visibleModes => _modes
-      .where((m) => Account.instance.beta || m.key != 'TEST')
+      .where((m) => Account.instance.beta || AdminConfigStore.instance.isAdmin || m.key != 'TEST')
       .where((m) => FeatureFlags.instance.isModeEnabled(m.key))
       .toList();
+
+  /// 左侧栏管理面板是否展开（仅管理员可见）
+  bool _adminOpen = false;
+
+  /// 管理员面板展开/收起；未认证时先弹出口令认证浮层。
+  Future<void> _openAdmin() async {
+    final AdminConfigStore store = AdminConfigStore.instance;
+    if (store.isAdmin) {
+      setState(() => _adminOpen = !_adminOpen);
+      return;
+    }
+    final String? pwd = await showAdminLoginOverlay();
+    if (pwd == null || pwd.trim().isEmpty) return;
+    if (!mounted) return;
+    final String? err = await AdminService.instance.login(pwd);
+    if (!mounted) return;
+    if (err == null) {
+      setState(() => _adminOpen = true);
+      _toast('已通过管理员认证');
+    } else {
+      _toast(err, error: true);
+    }
+  }
+
+  void _onAdminConfigChanged() {
+    if (!mounted) return;
+    setState(() {});
+  }
 
   _ModeInfo get _curMode => _modes.firstWhere((m) => m.key == _mode, orElse: () => _modes.first);
 
@@ -133,6 +168,9 @@ class _LobbyScreenState extends State<LobbyScreen> {
   @override
   void initState() {
     super.initState();
+    AdminConfigStore.instance.addListener(_onAdminConfigChanged);
+    // 管理员认证持久化：启动/重开大厅时自动读取本地口令并向服务端静默续验
+    AdminService.instance.bindAutoRestore();
     // 大厅背景音乐
     AudioService.instance.playBgm('lobby');
     _socket.playerId ??= widget.playerId;
@@ -266,6 +304,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
 
   @override
   void dispose() {
+    AdminConfigStore.instance.removeListener(_onAdminConfigChanged);
     _onlineTimer?.cancel();
     _tab.dispose();
     _online.dispose();
@@ -415,7 +454,16 @@ class _LobbyScreenState extends State<LobbyScreen> {
                         fallbackName: widget.playerName,
                         online: _online,
                         width: sidebarW,
+                        onAdmin: _openAdmin,
+                        adminOpen: _adminOpen,
                       ),
+                      if (_adminOpen)
+                        SizedBox(
+                          width: (c.maxWidth * 0.34).clamp(260.0, 360.0).toDouble(),
+                          child: _AdminSidebarPanel(
+                            onClose: () => setState(() => _adminOpen = false),
+                          ),
+                        ),
                       Expanded(
                         child: Column(
                           children: [

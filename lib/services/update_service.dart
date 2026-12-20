@@ -6,6 +6,9 @@ import 'package:flutter/foundation.dart';
 
 import '../config/app_config.dart';
 
+/// 安装包下载源策略：镜像加速优先，或直连 GitHub 原始 Release 地址。
+enum UpdateSourceMode { mirror, github }
+
 /// GitHub Release 信息（只保留客户端用得到的字段）
 class ReleaseInfo {
   final String tagName;
@@ -288,9 +291,15 @@ class UpdateService {
 
   /// 候选下载地址：配置的镜像前缀在前（按 [AppConfig.downloadMirrorPrefixes] 顺序），
   /// 直连 GitHub 兜底；[offset] 用于「切换镜像」时把下一个源提前（更后面的源仍然保留）。
-  List<String> downloadCandidates(ReleaseInfo release, {int offset = 0}) {
+  /// [mode] 为 [UpdateSourceMode.github] 时只返回 GitHub 原始 Release 地址。
+  List<String> downloadCandidates(
+    ReleaseInfo release, {
+    int offset = 0,
+    UpdateSourceMode mode = UpdateSourceMode.mirror,
+  }) {
     final direct = release.assetUrl;
     if (direct == null || direct.isEmpty) return const <String>[];
+    if (mode == UpdateSourceMode.github) return <String>[direct];
     final urls = <String>[
       for (final prefix in AppConfig.downloadMirrorPrefixes)
         if (prefix.trim().isNotEmpty) _mirrorUrl(prefix.trim(), direct),
@@ -300,6 +309,10 @@ class UpdateService {
     final start = offset % urls.length;
     return <String>[...urls.sublist(start), ...urls.sublist(0, start)];
   }
+
+  /// 是否配置了可用的加速镜像（决定更新弹窗是否显示「切换下载源」控件）。
+  bool get hasMirrorSources =>
+      AppConfig.downloadMirrorPrefixes.any((p) => p.trim().isNotEmpty);
 
   static String _mirrorUrl(String prefix, String url) =>
       prefix.endsWith('/') ? '$prefix$url' : '$prefix/$url';
@@ -317,12 +330,14 @@ class UpdateService {
     void Function(String url, int index)? onSource,
     void Function(String reason)? onSlow,
     int sourceOffset = 0,
+    UpdateSourceMode sourceMode = UpdateSourceMode.mirror,
     double slowThreshold = slowSpeedThreshold,
     Duration slowGrace = UpdateService.slowGrace,
     int connections = parallelConnections,
     DownloadCancelToken? cancelToken,
   }) async {
-    final candidates = downloadCandidates(release, offset: sourceOffset);
+    final candidates =
+        downloadCandidates(release, offset: sourceOffset, mode: sourceMode);
     if (candidates.isEmpty) {
       throw StateError('该 Release 没有上传 .exe 安装包附件');
     }

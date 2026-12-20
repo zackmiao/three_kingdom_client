@@ -41,6 +41,36 @@ void main() {
     });
   });
 
+  group('parsePromptOptions / isCardPickPromptData', () {
+    test('让节「选择要获得的牌类型」三个枚举选项全部解析', () {
+      const raw = '【让节】请选择要获得的牌类型：0 = 基本牌，1 = 锦囊牌，2 = 装备牌';
+      final opts = parsePromptOptions(raw);
+      expect(opts.map((o) => o.key).toList(), <String>['0', '1', '2']);
+      expect(opts.map((o) => o.label).toList(), <String>['基本牌', '锦囊牌', '装备牌']);
+      // 「装备牌」是牌类型枚举，不是具体牌 → 必须走可点击的文字选项条
+      expect(isCardPickPromptData(raw), isFalse);
+    });
+
+    test('|0~…|1~… 选项尾串同样可解析且不与 = 格式重复', () {
+      const raw =
+          '【讨灭】请选择：0 = 伤害 +1，1 = 夺牌，2 = 背水|0~伤害 +1|1~夺牌|2~背水';
+      final opts = parsePromptOptions(raw);
+      expect(opts.map((o) => o.key).toList(), <String>['0', '1', '2']);
+      expect(opts.map((o) => o.label).toList(), <String>['伤害 +1', '夺牌', '背水']);
+    });
+
+    test('具体选牌询问才判为 card pick', () {
+      expect(
+        isCardPickPromptData('【破降】请选择：0 = 手牌 · ♠5 杀，1 = 手牌 · ♥K 闪'),
+        isTrue,
+      );
+      expect(isCardPickPromptData('【某】请选择：0 = 装备 · 青釭剑，1 = 手牌 · 桃'), isTrue);
+      // 普通文字分支（含「手牌」字样但不是实体牌选项）不算
+      expect(isCardPickPromptData('【雌雄双股剑】是否发动：0 = 弃置一张手牌，1 = 让他摸一张牌'), isFalse);
+      expect(isCardPickPromptData('【宵赂】请选择：0 = 弃置 2 张手牌，1 = 将 2 张手牌交给一名其他角色'), isFalse);
+    });
+  });
+
   group('parseCardLabel', () {
     test('解析装备与基本牌标签', () {
       expect(parseCardLabel('仁王盾【草花K】'), ('仁王盾', '♣', 'K', false));

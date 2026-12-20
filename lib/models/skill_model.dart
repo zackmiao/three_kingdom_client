@@ -16,6 +16,10 @@ class SkillModel {
   final int sealedRounds;
   /// 【封印系统】破封免疫冷却回合数（>0 时该技能暂时不可再被封印）。
   final int immuneCooldown;
+  /// 【主公技】是否为主公技（仅在身份场且自己为主公时生效）。
+  final bool lord;
+  /// 【回合内禁用】是否被本回合禁用（回合结束自动恢复）。
+  final bool disabledThisTurn;
 
   SkillModel({
     required this.name,
@@ -27,6 +31,8 @@ class SkillModel {
     this.rarity = SkillRarity.common,
     this.sealedRounds = 0,
     this.immuneCooldown = 0,
+    this.lord = false,
+    this.disabledThisTurn = false,
   });
 
   /// 是否处于封印态（无限 -1 或剩余 > 0）。

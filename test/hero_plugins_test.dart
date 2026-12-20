@@ -27,8 +27,9 @@ void main() {
   });
 
   test('未插件化的武将返回 null（不抛异常）', () {
-    expect(HeroPlugins.of('刘备'), isNull);
-    expect(HeroPlugins.noteOf('刘备'), isNull);
-    expect(HeroPlugins.markSpec('刘备', '任意'), isNull);
+    // 「刘备」等 12 位补全武将已由并行会话接入客户端插件，这里改用未插件化的标准关羽。
+    expect(HeroPlugins.of('关羽'), isNull);
+    expect(HeroPlugins.noteOf('关羽'), isNull);
+    expect(HeroPlugins.markSpec('关羽', '任意'), isNull);
   });
 }

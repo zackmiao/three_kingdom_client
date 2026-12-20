@@ -119,7 +119,34 @@ enum Command {
 
   /// 技能指定目标的光效线：`技能名|来源ID|来源名|目标ID|目标名`
   /// （【武圣】【协力】等不经过实体牌的技能，复用【杀】的贝塞尔光效）
-  SKILL_TARGET_LINE
+  SKILL_TARGET_LINE,
+
+  // ===== 管理员系统与强化测试模式（与 com.threekingdom.network.protocol.Command 同名同序）=====
+  /// 管理员口令认证：data = 口令；回 `ADMIN_LOGIN_RESULT`
+  ADMIN_LOGIN,
+  /// 管理员认证结果：`OK|说明` 或 `FAIL|原因`
+  ADMIN_LOGIN_RESULT,
+  /// 管理员保存配置覆盖：data = `{testModeEnabled, heroTiers, skillRarities}` JSON
+  ADMIN_UPDATE_CONFIG,
+  /// 服务端下发的动态配置覆盖（新连接握手 / 登录 / 保存后广播）：data = 同上 JSON
+  ADMIN_CONFIG_SYNC,
+  /// 管理员操作回执：`OK|说明` 或 `FAIL|原因`
+  ADMIN_RESULT,
+  /// 强化测试指令（仅管理员 + testModeEnabled 放行），以下 data 均以 `playerId:` 开头
+  DEBUG_GIVE_CARD,
+  DEBUG_DAMAGE,
+  DEBUG_LOSE_HP,
+  DEBUG_RECOVER_HP,
+  DEBUG_SET_HP,
+  DEBUG_ADD_ARMOR,
+  DEBUG_DRAW,
+  DEBUG_TURN_OVER,
+  DEBUG_ADD_MARK,
+  DEBUG_SKIP_PHASE,
+  DEBUG_SET_HERO,
+
+  /// 握手协议版本不一致：服务端下发提示文本（请更新到最新版本），随后断开连接
+  PROTOCOL_MISMATCH
 }
 
 extension CommandExtension on Command {

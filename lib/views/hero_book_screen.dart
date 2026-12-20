@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../models/hero_model.dart';
 import '../models/hero_tier.dart';
+import '../models/skill_rarity.dart';
 import '../heroes/skill_rarity_table.dart';
+import '../services/admin_config_store.dart';
 import 'components/hero_portrait.dart';
 import 'components/rank_badge.dart';
 
@@ -29,6 +31,10 @@ class HeroBookScreen extends StatefulWidget {
   State<HeroBookScreen> createState() => _HeroBookScreenState();
 }
 
+/// 技能品阶：管理员动态覆盖优先，缺项回退默认品阶表。
+SkillRarity _rarityOf(String heroName, String skillName) =>
+    AdminConfigStore.instance.rarityOf(skillName) ?? SkillRarityTable.of(heroName, skillName);
+
 class _HeroBookScreenState extends State<HeroBookScreen> {
   /// 强度档位筛选（null = 全部）
   HeroTier? _tier;
@@ -44,7 +50,22 @@ class _HeroBookScreenState extends State<HeroBookScreen> {
   static const List<String> _forceOrder = <String>['魏', '蜀', '吴', '群', '神'];
 
   @override
+  void initState() {
+    super.initState();
+    // 管理员动态覆盖（强度 / 品阶）变化后实时刷新图鉴
+    AdminConfigStore.instance.addListener(_onAdminConfigChanged);
+  }
+
+  void _onAdminConfigChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// 强度评级：管理员覆盖优先，缺项回退默认档位。
+  HeroTier _tierOf(HeroModel h) => AdminConfigStore.instance.tierOf(h.name) ?? HeroTiers.of(h);
+
+  @override
   void dispose() {
+    AdminConfigStore.instance.removeListener(_onAdminConfigChanged);
     _searchController.dispose();
     super.dispose();
   }
@@ -68,7 +89,7 @@ class _HeroBookScreenState extends State<HeroBookScreen> {
     final filtered = _filtered(all);
     final groups = <HeroTier, List<HeroModel>>{};
     for (final h in filtered) {
-      groups.putIfAbsent(HeroTiers.of(h), () => <HeroModel>[]).add(h);
+      groups.putIfAbsent(_tierOf(h), () => <HeroModel>[]).add(h);
     }
     final visibleTiers = HeroTiers.displayOrder
         .where((t) => groups[t] != null && (_tier == null || _tier == t))
@@ -193,11 +214,11 @@ class _HeroBookScreenState extends State<HeroBookScreen> {
             children: [
               _tierChip('全部', null, _filtered(all).length, const Color(0xFFD4AF37)),
               for (final t in HeroTiers.displayOrder)
-                if (all.any((h) => HeroTiers.of(h) == t))
+                if (all.any((h) => _tierOf(h) == t))
                   _tierChip(
                     t.label,
                     t,
-                    all.where((h) => HeroTiers.of(h) == t).length,
+                    all.where((h) => _tierOf(h) == t).length,
                     Color(t.colorValue),
                   ),
               Padding(
@@ -454,7 +475,7 @@ class _HeroCard extends StatelessWidget {
                           children: [
                             for (final s in hero.skills)
                               Builder(builder: (_) {
-                                final rar = SkillRarityTable.of(hero.name, s.name);
+                                final rar = _rarityOf(hero.name, s.name);
                                 return Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
@@ -499,7 +520,7 @@ class _HeroCard extends StatelessWidget {
                         Padding(
                           padding: const EdgeInsets.only(bottom: 10),
                           child: Builder(builder: (_) {
-                            final rar = SkillRarityTable.of(hero.name, s.name);
+                            final rar = _rarityOf(hero.name, s.name);
                             return Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [

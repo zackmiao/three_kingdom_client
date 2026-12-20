@@ -30,17 +30,7 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
   /// - 选项里只要出现「手牌 / 装备 / 【」，说明这是**选牌**交互 → 一律不弹中央框，
   ///   交给底部手牌区 + 装备区 + 场上目标点选（原生交互流）；
   /// - 纯文字分支（不发动 / 凿险 / 戎备 …）→ 仍可走中央选项面板。
-  static bool _isCardPickPrompt(String data) {
-    for (final e in ChoicePromptDialog.options(data)) {
-      final String label = e.value;
-      if (label.contains('手牌') ||
-          label.contains('装备') ||
-          label.contains('【')) {
-        return true;
-      }
-    }
-    return false;
-  }
+  static bool _isCardPickPrompt(String data) => isCardPickPromptData(data);
 
   /// 中央浮层白名单：只有这些**明确需要专用面板**的交互才允许弹中央浮层。
   static const List<String> _centralPanelMarkers = <String>[
@@ -213,6 +203,10 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
           _isGuanShiFuDiscard = false;
           _isJueZhiPick = false;
           _isDingZhouPick = false;
+          _isXiaoLuGive = false;
+          _isCandOwnPick = false;
+          _isAskDiscard = false;
+          _askDiscardAllowEquip = false;
           _dingZhouNeed = 0;
           _discardEquipKeys.clear();
           _isDiscardPhase = packet.data.contains("弃牌阶段");
@@ -248,6 +242,10 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
           _isGuanShiFuDiscard = false;
           _isJueZhiPick = false;
           _isDingZhouPick = false;
+          _isXiaoLuGive = false;
+          _isCandOwnPick = false;
+          _isAskDiscard = false;
+          _askDiscardAllowEquip = false;
           _dingZhouNeed = 0;
           _discardEquipKeys.clear();
           _askPrompt = packet.data;
@@ -275,6 +273,27 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
             final m = RegExp(r'的\s*(\d+)\s*张牌').firstMatch(packet.data);
             _dingZhouNeed = m == null ? 0 : (int.tryParse(m.group(1)!) ?? 0);
           }
+          // 【韩悝·宵赂】：二选一之后——
+          //   弃牌：与弃牌阶段完全一致的原生手牌多选（恰好 2 张）；
+          //   给牌：原生「手牌区选 2 张 + 牌桌点击一名其他角色 + 确定」。
+          if (packet.data.contains('【宵赂】') &&
+              packet.data.contains('请选择 2 张手牌弃置')) {
+            _isDiscardPhase = true;
+            _discardRequired = 2;
+          }
+          if (packet.data.contains('【宵赂】') &&
+              packet.data.contains('请选择 2 张手牌并点击一名其他角色')) {
+            _isXiaoLuGive = true;
+          }
+          // 通用【多区弃牌协议】ASK_DISCARD：手牌区 + 装备区任意组合弃置 N 张
+          final askDiscard =
+              RegExp(r'\[\[ASK_DISCARD:(\d+)~(\d+)~(\d+)\]\]').firstMatch(packet.data);
+          if (askDiscard != null) {
+            _isAskDiscard = true;
+            _askDiscardAllowEquip = askDiscard.group(3) != '0';
+            _isDiscardPhase = true;
+            _discardRequired = int.tryParse(askDiscard.group(2)!) ?? 0;
+          }
           // 被动技能的「是否发动」询问：底部直接给【确定】/【取消】两颗按钮，
           // 提示语里统一用「点【确定】…点【取消】…」表述，不再出现 0 = / 1 = 之类的协议编号。
           _isConfirmAsk = !_isDingZhouPick &&
@@ -301,8 +320,8 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
         // 神郭嘉【慧识】：判定展台常驻，逐帧追加；进入「交牌选目标」询问时收起展台。
         // 「是否继续判定」的询问由展台自身的【✓ 继续】/【✕ 停止】按钮应答
         // （展台已抬到底部提示条上方，按钮在面板最顶层，绝不被提示条或遮罩拦截）。
-        if (packet.data.contains('【慧识】')) {
-          if (packet.data.contains('【选择目标】')) {
+        if (packet.data.contains('【慧识') || packet.data.contains('【广材')) {
+          if (packet.data.contains('【选择目标】') || packet.data.contains('|CAND|')) {
             JudgeStage.instance.dismiss();
           } else if (packet.data.contains('继续判定')) {
             JudgeStage.instance.markAwaitingContinue();
@@ -321,6 +340,33 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
         final String? heroPickRaw = _overlayMarkerOf(packet.data, 'HEROPICK');
         if (heroPickRaw != null) {
           _openHeroSkillPicker(heroPickRaw);
+          break;
+        }
+
+        // 通用原语③：移动场上牌 [[MOVEFIELD:...]]（【杨彪·让节】等复用）。
+        final String? moveFieldRaw = _overlayMarkerOf(packet.data, 'MOVEFIELD');
+        if (moveFieldRaw != null) {
+          _openMoveFieldCard(moveFieldRaw);
+          break;
+        }
+
+        // 通用原语④：双人看手牌 · 选 4 张不同花色弃置 [[FOURSUIT:...]]
+        // （【神甘宁·魄袭】【栗嵩·窥机】等复用）。
+        final String? fourSuitRaw = _overlayMarkerOf(packet.data, 'FOURSUIT');
+        if (fourSuitRaw != null) {
+          _openFourSuitDiscard(fourSuitRaw);
+          break;
+        }
+
+        // 通用原语⑤：拼点三阶段展台（【义争】【谣诼】【除害】【推弑】【筹伐】等复用）。
+        // 服务端「请选择一张手牌 / 请选择一张牌（拼点）」询问统一走 PindianOverlay，
+        // 既不再落进 |CAND| 文字列表，也不再弹旧的 PinDianDialog。
+        // 注意：【筹伐】的「令你展示至少一张手牌…成为你的拼点牌」也是拼点流程，
+        // 但它是展示多张（逗号序号）而非选一张拼点牌，不含「请选择一张」，不会误入此处。
+        if (packet.data.contains('拼点') &&
+            (packet.data.contains('请选择一张手牌') ||
+                packet.data.contains('请选择一张牌'))) {
+          _handlePindianPrompt(packet.data);
           break;
         }
 
@@ -360,6 +406,29 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
                   key: '2',
                   label: '背水',
                   subtitle: '同时执行【1】与【2】；移去其「讨灭」标记，且本次伤害不再令其获得标记',
+                  style: 'BEISHUI'),
+            ],
+            onPick: (k) => _sendResponse(k),
+          );
+        }
+
+        // 【却敌】：文鸯使用【杀】或【决斗】指定唯一目标后，三选一（含华丽【背水】选项）。
+        if (packet.data.contains('【却敌】') && packet.data.contains('背水')) {
+          _refresh(() => _isConfirmAsk = false);
+          _openChoice(
+            title: '却敌',
+            hint: '使用【杀】或【决斗】指定唯一目标后发动',
+            options: const [
+              AncientChoiceOption(
+                  key: '0', label: '获得其一张手牌', subtitle: '随机获得该角色一张手牌'),
+              AncientChoiceOption(
+                  key: '1',
+                  label: '弃置一张基本牌',
+                  subtitle: '令此牌造成的伤害 +1'),
+              AncientChoiceOption(
+                  key: '2',
+                  label: '背水',
+                  subtitle: '同时执行【1】【2】，然后减 1 点体力上限',
                   style: 'BEISHUI'),
             ],
             onPick: (k) => _sendResponse(k),
@@ -596,9 +665,18 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
             if (lb >= 0 && rb > lb) bracket = head.substring(lb + 1, rb).trim();
             String rest = rb >= 0 ? head.substring(rb + 1).trim() : '';
             rest = rest.replaceAll(RegExp(r'\[\[[^\]]*\]\]'), '').trim();
-            // 手牌选牌类询问（`cardId~牌名标签`，如【妙语】【宵赂】【窥机】【谣诼】【鸩咽】）：
-            // 同样渲染真实 5:7 牌面，让玩家看清牌画后再选（复用真实牌面选牌浮层）。
-            if (rest.contains('请选择一张牌')) {
+            // 牌候选询问（`cardId~牌名标签`，如【妙语】【流离】【嬉战】【却敌】【洛神】）：
+            // 若候选全是自己手牌/装备，`_pickCandCard` 会改走底部真实手牌区（+ 装备栏）；
+            // 其余（他人手牌 / 判定区 / 他人装备）才用真实 5:7 牌面浮层。
+            final bool looksLikeCardLabels = cands.every((c) {
+              String label = c[1];
+              final int paren = label.lastIndexOf('（');
+              if (paren > 0) label = label.substring(0, paren).trim();
+              return parseCardLabel(label) != null;
+            });
+            if (rest.contains('请选择一张牌') ||
+                rest.contains('一张基本牌') ||
+                looksLikeCardLabels) {
               _pickCandCard(cands, bracket.isEmpty ? '选择一张牌' : bracket);
               return;
             }
@@ -727,7 +805,8 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
             _askPrompt = '请从手牌中选择 1 张展示';
           });
         } else if (packet.data.contains("拼点")) {
-          PinDianDialog.show(context, packet.data, _handCards, (idx) => _sendResponse(idx.toString()));
+          // 兜底：其余拼点询问同样走三阶段拼点展台（旧 PinDianDialog 已退役）。
+          _handlePindianPrompt(packet.data);
         }
         break;
       case Command.ASK_PICK_HERO:
@@ -1021,6 +1100,20 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
     _refresh(() => _flying.add(f));
   }
 
+  /// 把服务端选项文案转成选项条目：`背水：…` 自动套用 BEISHUI 华丽样式，
+  /// 底部选项条本身会渲染「背水」徽章，因此主标题只留冒号后的效果说明。
+  AncientChoiceOption _promptChoiceOption(String key, String rawLabel) {
+    final b = splitBeishuiOptionLabel(rawLabel);
+    if (b != null) {
+      return AncientChoiceOption(
+        key: key,
+        label: b.subtitle ?? '背水',
+        style: 'BEISHUI',
+      );
+    }
+    return AncientChoiceOption(key: key, label: rawLabel);
+  }
+
   /// 选择性技能询问 → 底部横排古风按钮条。
   /// 选项来自服务端提示里的 `0 = xxx，1 = yyy` 形式；点选后立刻回传 key。
   void _showBottomOptions(String prompt) {
@@ -1030,7 +1123,7 @@ extension _GameRoomPacketsExt on _GameRoomScreenState {
       _bottomOptionTitle = ChoicePromptDialog.titleOf(prompt);
       _bottomOptionHint = '点选一项后立即结算';
       _bottomOptions = <AncientChoiceOption>[
-        for (final e in opts) AncientChoiceOption(key: e.key, label: e.value),
+        for (final e in opts) _promptChoiceOption(e.key, e.value),
       ];
       // 选项来自服务端询问：回包统一走 _sendResponse
       _bottomOptionPick = null;

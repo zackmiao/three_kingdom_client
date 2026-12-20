@@ -38,11 +38,11 @@ class _UpdateDialogState extends State<UpdateDialog> {
   /// 连续 5 秒平均速度过低 → 提示换源 / 浏览器下载
   bool _slow = false;
 
-  /// 候选下载源轮转起点（「切换镜像」时 +1）
-  int _sourceOffset = 0;
-
   /// 当前正在用的下载源（用于界面标注「下载源：镜像 gh-proxy.com / 直连 GitHub」）
   String _sourceLabel = '';
+
+  /// 用户选择的下载源策略（镜像加速 / GitHub 本站直连）
+  UpdateSourceMode _sourceMode = UpdateSourceMode.mirror;
 
   int _attempt = 0;
   DownloadCancelToken? _token;
@@ -50,16 +50,16 @@ class _UpdateDialogState extends State<UpdateDialog> {
 
   bool get _forced => widget.result.level == UpdateLevel.forced;
 
-  List<String> get _candidates =>
-      UpdateService.instance.downloadCandidates(widget.result.release);
-
   @override
   void dispose() {
     _token?.cancel();
     super.dispose();
   }
 
-  Future<void> _startDownload({int sourceOffset = 0}) async {
+  Future<void> _startDownload({
+    int sourceOffset = 0,
+    UpdateSourceMode? mode,
+  }) async {
     final release = widget.result.release;
     if (release.assetUrl == null) {
       setState(() {
@@ -68,6 +68,7 @@ class _UpdateDialogState extends State<UpdateDialog> {
       });
       return;
     }
+    final UpdateSourceMode activeMode = mode ?? _sourceMode;
     // 先取消上一次下载并等它彻底退出，避免两次下载同时写同一个临时文件
     _token?.cancel();
     final Future<void>? previous = _running;
@@ -93,21 +94,35 @@ class _UpdateDialogState extends State<UpdateDialog> {
       _total = release.assetSize;
       _speed = 0;
       _eta = null;
-      _sourceOffset = sourceOffset;
+      _sourceMode = activeMode;
       _sourceLabel = '';
     });
-    final future = _runDownload(attempt, token, sourceOffset);
+    final future = _runDownload(attempt, token, sourceOffset, activeMode);
     _running = future;
     await future;
   }
 
-  Future<void> _runDownload(
-      int attempt, DownloadCancelToken token, int sourceOffset) async {
+  /// 切换下载源：下载中或下载失败后立即用新源重新开始。
+  Future<void> _switchSource(UpdateSourceMode mode) async {
+    if (_sourceMode == mode) return;
+    final bool retry = _downloading || _error != null;
+    setState(() {
+      _sourceMode = mode;
+      if (!_downloading) _error = null;
+    });
+    if (retry && widget.result.release.assetUrl != null) {
+      await _startDownload(mode: mode);
+    }
+  }
+
+  Future<void> _runDownload(int attempt, DownloadCancelToken token,
+      int sourceOffset, UpdateSourceMode sourceMode) async {
     final release = widget.result.release;
     try {
       final file = await UpdateService.instance.downloadInstaller(
         release,
         sourceOffset: sourceOffset,
+        sourceMode: sourceMode,
         cancelToken: token,
         onSource: (url, index) {
           if (!mounted || attempt != _attempt) return;
@@ -164,6 +179,43 @@ class _UpdateDialogState extends State<UpdateDialog> {
         '${(_total / 1024 / 1024).toStringAsFixed(1)} MB';
   }
 
+  /// 下载源单选胶囊：镜像加速 / GitHub 本站。
+  Widget _sourcePill(String label, UpdateSourceMode mode) {
+    final bool selected = _sourceMode == mode;
+    return GestureDetector(
+      onTap: () => _switchSource(mode),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0x33FFD9A0) : const Color(0x12FFFFFF),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+              color: selected ? const Color(0xFFD4AF37) : const Color(0x33FFFFFF)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+              size: 12,
+              color: selected ? const Color(0xFFFFD9A0) : const Color(0xFF8D6E63),
+            ),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                color: selected ? const Color(0xFFFFE0B2) : const Color(0xFFBCAAA4),
+                fontSize: 11.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final r = widget.result;
@@ -174,10 +226,11 @@ class _UpdateDialogState extends State<UpdateDialog> {
       width: 620,
       height: 430,
       accent: accent,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
               Text(
                 _forced
                     ? '当前版本 v${r.localVersion} 与最新版本 v${r.remoteVersion} 的主版本/次版本不一致，'
@@ -185,7 +238,34 @@ class _UpdateDialogState extends State<UpdateDialog> {
                     : '当前版本 v${r.localVersion} → v${r.remoteVersion}，属于小版本修复，可稍后更新。',
                 style: const TextStyle(color: Color(0xFFD7CCC8), fontSize: 12.5, height: 1.5),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  const Text('下载源',
+                      style: TextStyle(
+                          color: Color(0xFFFFD9A0),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700)),
+                  const SizedBox(width: 8),
+                  _sourcePill('镜像加速', UpdateSourceMode.mirror),
+                  const SizedBox(width: 6),
+                  _sourcePill('GitHub 本站', UpdateSourceMode.github),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _sourceMode == UpdateSourceMode.github
+                          ? '直连原始 Release 地址'
+                          : (UpdateService.instance.hasMirrorSources
+                              ? '优先加速镜像，失败自动尝试 GitHub'
+                              : '未配置镜像，将直接连接 GitHub'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Color(0xFF8D6E63), fontSize: 10.5),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
               const Text('更新内容',
                   style: TextStyle(color: Color(0xFFFFD9A0), fontSize: 13, fontWeight: FontWeight.w700)),
               const SizedBox(height: 6),
@@ -198,11 +278,9 @@ class _UpdateDialogState extends State<UpdateDialog> {
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: const Color(0x33FFD9A0)),
                 ),
-                child: SingleChildScrollView(
-                  child: Text(
-                    r.release.body.trim().isEmpty ? '（该版本未填写更新说明）' : r.release.body.trim(),
-                    style: const TextStyle(color: Color(0xFFBCAAA4), fontSize: 12, height: 1.55),
-                  ),
+                child: Text(
+                  r.release.body.trim().isEmpty ? '（该版本未填写更新说明）' : r.release.body.trim(),
+                  style: const TextStyle(color: Color(0xFFBCAAA4), fontSize: 12, height: 1.55),
                 ),
               ),
               if (_downloading || _error != null) ...[
@@ -244,12 +322,13 @@ class _UpdateDialogState extends State<UpdateDialog> {
                   ),
                   if (_slow) ...[
                     const SizedBox(height: 6),
-                    const Text('下载速度偏慢：可点「切换镜像」或「使用浏览器下载」。',
+                    const Text('下载速度偏慢：可切换「下载源」或「使用浏览器下载」。',
                         style: TextStyle(color: Color(0xFFFFB74D), fontSize: 11.5)),
                   ],
                 ],
               ],
         ],
+        ),
       ),
       actions: [
         if (_slow || _needManual)
@@ -259,11 +338,15 @@ class _UpdateDialogState extends State<UpdateDialog> {
             onTap: () =>
                 UpdateService.instance.openReleasesPage(r.release.htmlUrl),
           ),
-        if (_slow && _downloading && _candidates.length > 1)
+        if ((_slow || _error != null) &&
+            UpdateService.instance.hasMirrorSources &&
+            r.release.assetUrl != null)
           OverlayButton(
-            label: '切换镜像',
-            width: 100,
-            onTap: () => _startDownload(sourceOffset: _sourceOffset + 1),
+            label: _sourceMode == UpdateSourceMode.mirror ? '改用 GitHub 本站' : '改用镜像加速',
+            width: 150,
+            onTap: () => _switchSource(_sourceMode == UpdateSourceMode.mirror
+                ? UpdateSourceMode.github
+                : UpdateSourceMode.mirror),
           ),
         if (!_forced && !_downloading)
           OverlayButton(

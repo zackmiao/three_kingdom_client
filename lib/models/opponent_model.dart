@@ -35,6 +35,9 @@ class OpponentModel {
   /// 休整（移出游戏，下轮回归）：卡面蒙灰盖印章，且不能成为任何牌 / 技能的目标。
   final bool resting;
 
+  /// 【通用使命技失败】已失败的使命技名（服务端 OPPONENTS 第 23 位，逗号分隔或 `-`）。
+  final List<String> failedMissions;
+
   OpponentModel({
     required this.id,
     required this.name,
@@ -58,18 +61,41 @@ class OpponentModel {
     this.seatNo = 0,
     this.subHero = '',
     this.resting = false,
+    this.failedMissions = const <String>[],
   });
 
   static OpponentModel? parse(String token) {
     if (token.trim().isEmpty) return null;
     final p = token.split('#');
     if (p.length < 8) return null;
-    // 追加字段（第 21 位起）保持宽容：`1` 视为休整标志，其余非空非 `-` 的文本视为副将名。
-    // 这样无论服务端把「副将 / 休整」谁排在前面都能正确识别。
+    // 追加字段（下标本 20 起）：20 = 副将名，21 = 休整标志，22 = 失败使命技列表（逗号分隔）。
+    // 保持宽容：老服务端可能省略末尾字段，也兼容「1 = 休整 / 其它文本 = 副将」的旧宽容格式。
     String subHero = '';
     bool resting = false;
+    String failedRaw = '';
     for (int i = 20; i < p.length; i++) {
       final String t = p[i].trim();
+      if (i == 20) {
+        // 兼容旧式宽荣写法：`#1` 直接表示休整（新格式第 20 位是副将名或 `-`）
+        if (t == '1') {
+          resting = true;
+        } else if (t.isNotEmpty && t != '-' && t != '0') {
+          subHero = t;
+        }
+        continue;
+      }
+      if (i == 21) {
+        if (t == '1') {
+          resting = true;
+        } else if (t.isNotEmpty && t != '-' && t != '0' && subHero.isEmpty) {
+          subHero = t;
+        }
+        continue;
+      }
+      if (i == 22) {
+        if (t.isNotEmpty && t != '-') failedRaw = t;
+        continue;
+      }
       if (t.isEmpty || t == '-') continue;
       if (t == '1') {
         resting = true;
@@ -78,6 +104,13 @@ class OpponentModel {
       if (t == '0') continue;
       if (subHero.isEmpty) subHero = t;
     }
+    final List<String> failedMissions = failedRaw.isEmpty
+        ? const <String>[]
+        : failedRaw
+            .split(RegExp(r'[,，;；]'))
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
     // 兼容：休整也允许以公开标记 `休整` 下发
     if (!resting) {
       final String marks = p.length > 8 ? p[8] : '';
@@ -106,6 +139,7 @@ class OpponentModel {
       seatNo: p.length > 19 ? (int.tryParse(p[19]) ?? 0) : 0,
       subHero: subHero,
       resting: resting,
+      failedMissions: failedMissions,
     );
   }
 

@@ -11,6 +11,8 @@ class _LobbySidebar extends StatelessWidget {
     required this.fallbackName,
     required this.online,
     required this.width,
+    required this.onAdmin,
+    required this.adminOpen,
   });
 
   final ValueListenable<int> tab;
@@ -18,6 +20,12 @@ class _LobbySidebar extends StatelessWidget {
   final String fallbackName;
   final ValueListenable<bool> online;
   final double width;
+
+  /// 点击【管理员面板】（未认证时弹口令框，认证后展开面板）。
+  final VoidCallback onAdmin;
+
+  /// 管理面板当前是否展开（用于选中态）。
+  final bool adminOpen;
 
   static const List<_LobbyNavData> _items = <_LobbyNavData>[
     _LobbyNavData('对战大厅', Icons.sports_esports_outlined),
@@ -51,6 +59,43 @@ class _LobbySidebar extends StatelessWidget {
                         selected: selected == i,
                         onTap: () => onSelect(i),
                       ),
+                    Container(
+                      height: 1,
+                      margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                      color: const Color(0x22D4AF37),
+                    ),
+                    // 管理员入口：未认证时带小锁，认证后显示金色「管理员」徽章
+                    AnimatedBuilder(
+                      animation: AdminConfigStore.instance,
+                      builder: (context, _) {
+                        final bool admin = AdminConfigStore.instance.isAdmin;
+                        return _LobbyNavItem(
+                          data: const _LobbyNavData('管理员面板', Icons.admin_panel_settings_outlined),
+                          selected: adminOpen,
+                          onTap: onAdmin,
+                          trailing: admin
+                              ? Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                  decoration: BoxDecoration(
+                                    gradient: const LinearGradient(
+                                      colors: <Color>[Color(0xFFFFF3C4), Color(0xFFD4AF37)],
+                                    ),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: const Color(0xFF8A6A12), width: 0.8),
+                                  ),
+                                  child: const Text(
+                                    '管理员',
+                                    style: TextStyle(
+                                      color: Color(0xFF1C1408),
+                                      fontSize: 8.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                )
+                              : const Icon(Icons.lock_outline, size: 13, color: _kLobbyMuted),
+                        );
+                      },
+                    ),
                   ],
                 );
               },
@@ -209,11 +254,15 @@ class _LobbyNavItem extends StatefulWidget {
     required this.data,
     required this.selected,
     required this.onTap,
+    this.trailing,
   });
 
   final _LobbyNavData data;
   final bool selected;
   final VoidCallback onTap;
+
+  /// 右侧附加徽章/小锁（管理员入口用）。
+  final Widget? trailing;
 
   @override
   State<_LobbyNavItem> createState() => _LobbyNavItemState();
@@ -285,6 +334,10 @@ class _LobbyNavItemState extends State<_LobbyNavItem> {
                   ),
                 ),
               ),
+              if (widget.trailing != null) ...[
+                const SizedBox(width: 4),
+                widget.trailing!,
+              ],
               const SizedBox(width: 6),
             ],
           ),

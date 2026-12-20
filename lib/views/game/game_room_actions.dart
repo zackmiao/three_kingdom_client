@@ -45,6 +45,13 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       return '【破降】请选择 1 张牌和 1 名其他角色，点击【确定】发动【破降】'
           '（已选 $n / 1 张牌，目标${t == 0 ? '未选' : '已选'}）';
     }
+    // 【宵赂】给牌：手牌区选 2 张 + 点击牌桌一名其他角色 + 确定
+    if (_isXiaoLuGive) {
+      final int n = _selectedIndices.length;
+      final int t = _selectedTargetIds.length;
+      return '【宵赂】请选择 2 张手牌并点击一名其他角色，选好后点底部【确定】将手牌交给他'
+          '（已选 $n / 2 张，目标${t == 0 ? '未选' : '已选'}）';
+    }
     if (_isGuanShiFuDiscard) {
       final int n = _selectedIndices.length + _discardEquipKeys.length;
       return '【贯石斧】请点亮两张牌（手牌或除【贯石斧】以外的装备牌）'
@@ -70,11 +77,50 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       return '【定州】请选择要交给目标的 $_dingZhouNeed 张牌（手牌或装备牌皆可，'
           '已选 $n / $_dingZhouNeed 张）';
     }
+    // 【制衡】通用多区弃牌：手牌 + 装备区任意张牌一次性弃置后摸等量牌
+    if (_isZhiHengMode) {
+      final int n = _selectedIndices.length + _discardEquipKeys.length;
+      return '【制衡】请选择要弃置的任意张牌（手牌或装备牌皆可），点【确定】弃置并摸等量的牌'
+          '（已选 $n 张）';
+    }
+    // 【拼点】展台只展示对阵牌槽与规则，选牌直接在底部真实手牌区完成。
+    if (_isPindianPick) {
+      final int n = _selectedIndices.length;
+      return n == 0
+          ? '【$_pindianTitle】请在下方手牌区点选一张拼点牌（高亮上浮），再点上方展台的【确定】；'
+              '点【取消】放弃拼点'
+          : '【$_pindianTitle】已选好拼点牌，点上方展台或这里的【确定】出牌（点【取消】放弃拼点）';
+    }
+    // `|CAND|` 自己的手牌/装备选牌（【流离】【嬉战】【妙语】【却敌】【洛神】等）：
+    // 统一走底部真实手牌区 / 主将卡装备栏点选，不再弹中央牌面浮层。
+    if (_isCandOwnPick) {
+      final int n = _selectedIndices.length + _discardEquipKeys.length;
+      return n == 0
+          ? '【$_candOwnTitle】请在下方手牌区（或主将卡装备栏）点选一张牌，再点【确定】'
+          : '【$_candOwnTitle】已选好 1 张牌，点【确定】确认（点【取消】放弃）';
+    }
+    // 【通用多区弃牌协议】ASK_DISCARD：手牌区 + 装备区任意组合弃置 N 张
+    if (_isAskDiscard) {
+      final int need = _discardRequired ?? 0;
+      final int n = _selectedIndices.length + _discardEquipKeys.length;
+      final String hint = _askDiscardAllowEquip ? '（手牌或装备牌皆可）' : '（手牌）';
+      return '【弃牌】请弃置 $need 张牌$hint，点【确定】确认（已选 $n / $need 张）';
+    }
     if (_isDiscardPhase && _discardRequired != null) {
       return '【弃牌阶段】你的手牌超过上限，请弃置 $_discardRequired 张手牌（已选 ${_selectedIndices.length} / $_discardRequired 张）';
     }
     // 技能转化（武圣 / 龙胆）：引导文案与【取消转化】统一放这里，中央浮层不再重复
     if (_isConverting) {
+      if (_activeSkill == '妙语') {
+        final n = _selectedIndices.length;
+        if (n == 0) {
+          return '【妙语】请选择 1 至 2 张同花色的手牌（再点一张同花色手牌可叠加 2 张，选好后点【确定】）';
+        }
+        final label = _conversionLabel;
+        return n >= 2
+            ? '【妙语】已选 2 张同花色手牌 → 视为【$label】（红色牌回复/伤害 +1，黑色牌额外弃置当前回合角色 1 张牌）'
+            : '【妙语】已选 1 张手牌 → 视为【$label】；可再点一张同花色手牌强化';
+      }
       final String target = _conversionLabel;
       final String tail = _isResponding ? '（点手牌后点【确定】）' : '（点手牌后选择目标）';
       final String srcWord = _activeSkill == '龙胆'
@@ -237,6 +283,8 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
 
   /// 当前选中的手牌类型（用于全卡牌目标合法性判定）
   String? _selectedSingleTypeKey() {
+    // 【宵赂】给牌：只按「一名其他角色」判定合法性，与手牌牌型无关
+    if (_isXiaoLuGive) return null;
     // 【天妒】阳面：目标合法性按「印出来的锦囊」判定，而不是按被弃置的源手牌
     if (_activeSkill == '天妒' && _tianDuTrick != null) return _tianDuTrick;
     // 转化类技能（武圣 / 龙胆 / 滔乱 等）：目标合法性按「声明的牌型」判定，
@@ -268,6 +316,18 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     final countRange = _promptCountRange;
     if (countRange != null) {
       _sendResponse('${_countValue.clamp(countRange.$1, countRange.$2)}');
+      return;
+    }
+
+    // 【拼点】点【确定】：把底部真实手牌区选中的那张牌回包（cardId 或手牌下标）。
+    if (_isPindianPick) {
+      _confirmPindianPick();
+      return;
+    }
+
+    // `|CAND|` 自己的手牌/装备选牌：把底部真实手牌区（或装备栏）选中的那张牌回包 cardId。
+    if (_isCandOwnPick) {
+      _confirmOwnCandPick();
       return;
     }
 
@@ -582,6 +642,153 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
             _conversionOption = 0;
           });
           return;
+        case '妙语':
+          if (list.isEmpty || list.length > 2) {
+            _showToast('【妙语】请选择 1 至 2 张同花色的手牌');
+            return;
+          }
+          final miaoYuCards = <CardModel>[];
+          for (final i in list) {
+            for (final c in _handCards) {
+              if (c.index == i) {
+                miaoYuCards.add(c);
+                break;
+              }
+            }
+          }
+          if (miaoYuCards.isEmpty) {
+            _showToast('【妙语】手牌已失效，请重新选择');
+            return;
+          }
+          final miaoYuSuit = miaoYuCards.first.suitKey.toUpperCase();
+          if (miaoYuCards.any((c) => c.suitKey.toUpperCase() != miaoYuSuit)) {
+            _showToast('【妙语】只能选择同花色的牌');
+            return;
+          }
+          final String miaoYuDeclared = miaoYuSuit == 'HEART'
+              ? 'TAO'
+              : miaoYuSuit == 'DIAMOND'
+                  ? 'FIRE_SHA'
+                  : miaoYuSuit == 'CLUB'
+                      ? 'SHAN'
+                      : 'WU_XIE_KE_JI';
+          final String miaoYuIds =
+              miaoYuCards.map((c) => c.cardId).join(',');
+          if (_isResponding || _inResponseAsk) {
+            _sendResponse('CONVERT:MIAOYU:$miaoYuIds:$miaoYuDeclared:');
+          } else {
+            if (miaoYuDeclared == 'SHAN') {
+              _showToast('【妙语】♣牌当【闪】只能在需要打出【闪】时使用');
+              return;
+            }
+            if (miaoYuDeclared == 'WU_XIE_KE_JI') {
+              _showToast('【妙语】♠牌当【无懈可击】只能在需要打出【无懈可击】时使用');
+              return;
+            }
+            if (miaoYuDeclared == 'FIRE_SHA' && !_shaUsable) {
+              _showToast('本回合使用【杀】的次数已用尽');
+              return;
+            }
+            if (miaoYuDeclared == 'FIRE_SHA' && target == null) {
+              _showToast('【妙语】请先点选火【杀】的目标角色');
+              return;
+            }
+            final String miaoYuTarget =
+                miaoYuDeclared == 'FIRE_SHA' ? (target ?? '') : widget.playerId;
+            _socket.sendPacket(Packet(
+              command: Command.USE_SKILL_CONVERT,
+              senderId: widget.playerId,
+              data: 'MIAOYU|$miaoYuIds|$miaoYuDeclared|$miaoYuTarget',
+            ));
+            if (miaoYuDeclared == 'FIRE_SHA') {
+              _flashConvertBeam(miaoYuTarget, miaoYuDeclared);
+            }
+          }
+          _refresh(() {
+            _activeSkill = null;
+            _selectedIndices.clear();
+            _selectedTargetIds.clear();
+            _conversionOption = 0;
+          });
+          return;
+        case '冲坚':
+          if (list.isEmpty) {
+            _showToast('【冲坚】请选择一张装备牌');
+            return;
+          }
+          final chongJianCard = _handCards.firstWhere(
+            (c) => c.index == list.first,
+            orElse: () => _handCards.first,
+          );
+          final chongJianDeclared = _conversionDeclared?.typeKey ?? 'JIU';
+          if (!isShaTypeKey(chongJianDeclared) && chongJianDeclared != 'JIU') {
+            _showToast('【冲坚】请选择要转化的牌（酒或杀）');
+            return;
+          }
+          final String chongJianTarget =
+              chongJianDeclared == 'JIU' ? widget.playerId : (target ?? '');
+          if (chongJianDeclared != 'JIU' && chongJianTarget.isEmpty) {
+            _showToast('【冲坚】请指定一名目标角色');
+            return;
+          }
+          _socket.sendPacket(Packet(
+            command: Command.USE_SKILL_CONVERT,
+            senderId: widget.playerId,
+            data:
+                'CHONGJIAN|${chongJianCard.cardId}|$chongJianDeclared|$chongJianTarget',
+          ));
+          if (chongJianDeclared != 'JIU') {
+            _flashConvertBeam(chongJianTarget, chongJianDeclared);
+          }
+          _refresh(() {
+            _activeSkill = null;
+            _selectedIndices.clear();
+            _selectedTargetIds.clear();
+            _conversionOption = 0;
+          });
+          return;
+        case '骑射':
+          if (list.isEmpty) {
+            _showToast('【骑射】请选择一张装备牌');
+            return;
+          }
+          final qiSheCard = _handCards.firstWhere(
+            (c) => c.index == list.first,
+            orElse: () => _handCards.first,
+          );
+          _socket.sendPacket(Packet(
+            command: Command.USE_SKILL_CONVERT,
+            senderId: widget.playerId,
+            data: 'QISHE|${qiSheCard.cardId}|JIU|${widget.playerId}',
+          ));
+          _refresh(() {
+            _activeSkill = null;
+            _selectedIndices.clear();
+            _selectedTargetIds.clear();
+            _conversionOption = 0;
+          });
+          return;
+        case '立牧':
+          if (list.isEmpty) {
+            _showToast('【立牧】请选择一张♦（方块）牌');
+            return;
+          }
+          final liMuCard = _handCards.firstWhere(
+            (c) => c.index == list.first,
+            orElse: () => _handCards.first,
+          );
+          _socket.sendPacket(Packet(
+            command: Command.USE_SKILL_CONVERT,
+            senderId: widget.playerId,
+            data: 'LIMU|${liMuCard.cardId}|LE_BU_SI_SHU|${widget.playerId}',
+          ));
+          _refresh(() {
+            _activeSkill = null;
+            _selectedIndices.clear();
+            _selectedTargetIds.clear();
+            _conversionOption = 0;
+          });
+          return;
         case '明策':
           if (list.isEmpty || target == null) {
             _showToast("【明策】请选择一张手牌并指定目标");
@@ -787,6 +994,27 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
           }
           _sendResponse('NIQU:$target');
           return;
+        case '义争':
+          if (target == null) {
+            _showToast('【义争】请先点选一名目标角色');
+            return;
+          }
+          _sendResponse('YIZHENG:$target');
+          return;
+        case '椎锋':
+          if (target == null) {
+            _showToast('【椎锋】请先点选一名目标角色');
+            return;
+          }
+          _sendResponse('ZHUFENG:$target');
+          return;
+        case '魄袭':
+          if (target == null) {
+            _showToast('【魄袭】请先点选一名目标角色');
+            return;
+          }
+          _sendResponse('POXI:$target');
+          return;
         default:
           break;
       }
@@ -818,6 +1046,21 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       return;
     }
 
+    // 【韩悝·宵赂】给牌：原生「手牌区选 2 张 + 点击牌桌一名其他角色 + 确定」
+    if (_isXiaoLuGive) {
+      if (list.length != 2) {
+        _showToast('【宵赂】请选择恰好 2 张手牌');
+        return;
+      }
+      if (_selectedTargetIds.isEmpty) {
+        _showToast('【宵赂】请在上方席位点击一名其他角色');
+        return;
+      }
+      _sendResponse(
+          'XIAOLUGIVE:${_selectedTargetIds.first}:${list.join(',')}');
+      return;
+    }
+
     // 【贯石斧】：与弃牌阶段同一套多选状态机（手牌 + 其它装备合计 2 张），
     // 回答格式 `H<i>,E<槽名>`，服务端统一解析；不再有独立弹窗或特殊选牌逻辑。
     if (_isGuanShiFuDiscard) {
@@ -846,6 +1089,21 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       return;
     }
 
+    // 【通用多区弃牌协议】ASK_DISCARD：手牌 H<i> + 装备 E<槽名> 一起提交
+    if (_isAskDiscard) {
+      final int need = _discardRequired ?? 0;
+      final tokens = <String>[
+        for (final i in list) 'H$i',
+        for (final k in _discardEquipKeys) 'E$k',
+      ];
+      if (tokens.length != need) {
+        _showToast('【弃牌】需弃置 $need 张牌，当前已选 ${tokens.length} 张');
+        return;
+      }
+      _sendResponse(tokens.join(','));
+      return;
+    }
+
     if (_isDiscardPhase) {
       final need = _discardRequired;
       if (need != null && list.length != need) {
@@ -857,6 +1115,20 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
         return;
       }
       _sendResponse(list.join(','));
+      return;
+    }
+
+    // 【制衡】通用多区弃牌协议：手牌 H<i> + 装备 E<槽名> 一起提交
+    if (_isZhiHengMode) {
+      final tokens = <String>[
+        for (final i in list) 'H$i',
+        for (final k in _discardEquipKeys) 'E$k',
+      ];
+      if (tokens.isEmpty) {
+        _showToast('【制衡】请先选择要弃置的牌（手牌或装备）');
+        return;
+      }
+      _sendResponse('ZHIHENG:${tokens.join(',')}');
       return;
     }
 
@@ -880,10 +1152,6 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
         return;
       }
       _sendResponse('RENDE:${list.join(",")}:${_selectedTargetIds.first}');
-      return;
-    }
-    if (_isZhiHengMode) {
-      _sendResponse('ZHIHENG:${list.join(",")}');
       return;
     }
     // 响应阶段（【南蛮入侵】/【决斗】要【杀】）也能用【丈八蛇矛】：恰好选两张手牌即可
@@ -1207,6 +1475,9 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     '谣诼',
     '窥机',
     '逆取',
+    '义争',
+    '椎锋',
+    '魄袭',
   };
 
   bool get _isPureSkillTargetMode =>
@@ -1254,6 +1525,18 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
         return null;
       case '逆取':
         // 【逆取】可对任意存活角色（含自己）造成 1 点火焰伤害
+        return null;
+      case '义争':
+        if (isMe) return '【义争】只能对其他角色发动';
+        if (handCount < 1) return '目标没有手牌';
+        if (_handCards.isEmpty) return '你没有手牌可用于拼点';
+        return null;
+      case '椎锋':
+        if (isMe) return '【椎锋】只能对其他角色发动';
+        return null;
+      case '魄袭':
+        if (isMe) return '【魄袭】只能对其他角色发动';
+        if (handCount < 1) return '目标没有手牌';
         return null;
       default:
         return null;
@@ -1343,6 +1626,19 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       _startQingZheng();
       return;
     }
+    // 孙权【制衡】：手牌 + 装备区多选，底部【确定】提交 ZHIHENG 指令；
+    // 点技能按钮等价于切换制衡模式（与提示条上的「制衡」胶囊一致）。
+    if (name == '制衡') {
+      _refresh(() {
+        _isZhiHengMode = !_isZhiHengMode;
+        _activeSkill = null;
+        _isConfirmAsk = false;
+        _selectedIndices.clear();
+        _selectedTargetIds.clear();
+        _discardEquipKeys.clear();
+      });
+      return;
+    }
     // 裴秀【爵制】：点击技能直接请求服务端进入「选牌弃置」询问（手牌 / 装备牌均可点选）
     if (name == '爵制') {
       _sendResponse('JUEZHI');
@@ -1419,10 +1715,7 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       _sendResponse('XIAOLU');
       return;
     }
-    if (name == '妙语') {
-      _sendResponse('MIAOYU');
-      return;
-    }
+    // 【妙语】走通用转化引擎（ConversionRegistry 的 MiaoYuSpec），按选中手牌花色自动声明牌型
     // 谋大乔【国色】：二选一 —— ♦牌当【乐不思蜀】使用（转化），或弃置场上的一张【乐不思蜀】
     if (name == '国色') {
       _pickGuoSeOption();
@@ -1979,12 +2272,103 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     );
   }
 
+  /// 把服务端 `|CAND|` 的牌名标签（如「青釭剑【黑桃6】」）匹配到自己的装备槽；
+  /// 匹配不到返回 null（说明该候选不在自己装备栏里）。
+  String? _ownEquipKeyForCandidateLabel(String rawLabel) {
+    final String label = rawLabel.trim();
+    String? matchSlot(String eqKey, String name) {
+      final String n = name.trim();
+      if (n.isEmpty || n == '无') return null;
+      final String suit = _equipSuit[eqKey] ?? '';
+      final String point = _equipPoint[eqKey] ?? '';
+      final String suitCn = switch (suit) {
+        'SPADE' => '黑桃',
+        'HEART' => '红桃',
+        'CLUB' => '草花',
+        'DIAMOND' => '方片',
+        _ => '',
+      };
+      if (suitCn.isEmpty || point.isEmpty) return null;
+      return '$n【$suitCn$point】' == label ? eqKey : null;
+    }
+
+    return matchSlot('WEAPON', _weapon) ??
+        matchSlot('ARMOR', _armor) ??
+        matchSlot('OFFENSIVE_HORSE', _offHorse) ??
+        matchSlot('DEFENSIVE_HORSE', _defHorse);
+  }
+
+  /// 尝试以「底部真实手牌区 / 装备栏」承载 `|CAND|` 牌候选。
+  ///
+  /// 返回 true 表示所有候选都来自自己手牌或自己的装备（进入 [_isCandOwnPick] 选牌态）；
+  /// 返回 false 表示含他人手牌 / 场上牌等，保留原中央牌面浮层（如【景略】）。
+  bool _tryStartOwnCandPick(List<List<String>> cands, String title) {
+    final Set<int> handIds = <int>{
+      for (final CardModel c in _handCards) c.cardId,
+    };
+    final Set<int> handCand = <int>{};
+    final Map<String, String> equipCand = <String, String>{};
+    for (final List<String> cand in cands) {
+      if (cand.length < 2) return false;
+      final String id = cand[0].trim();
+      final int? intId = int.tryParse(id);
+      if (intId != null && handIds.contains(intId)) {
+        handCand.add(intId);
+        continue;
+      }
+      final String? eqKey = _ownEquipKeyForCandidateLabel(cand[1]);
+      if (eqKey != null) {
+        equipCand[eqKey] = id;
+        continue;
+      }
+      return false; // 有非自己手牌/装备的候选 → 保留原牌面浮层
+    }
+    if (handCand.isEmpty && equipCand.isEmpty) return false;
+    _refresh(() {
+      _isCandOwnPick = true;
+      _candOwnTitle = title;
+      _candOwnHandCardIds = handCand;
+      _candOwnEquipIds = equipCand;
+      _selectedIndices.clear();
+      _discardEquipKeys.clear();
+      _selectedTargetIds.clear();
+      _isConfirmAsk = false;
+    });
+    return true;
+  }
+
+  /// 点【确定】提交自己手牌/装备选牌：回包所选的 cardId。
+  void _confirmOwnCandPick() {
+    if (!_isCandOwnPick) return;
+    String? id;
+    if (_discardEquipKeys.isNotEmpty) {
+      id = _candOwnEquipIds[_discardEquipKeys.first];
+    } else if (_selectedIndices.isNotEmpty) {
+      final int idx = _selectedIndices.first;
+      for (final CardModel c in _handCards) {
+        if (c.index == idx) {
+          id = '${c.cardId}';
+          break;
+        }
+      }
+    }
+    if (id == null) {
+      _showToast('请先在下方手牌区（或装备栏）点选一张牌');
+      return;
+    }
+    _sendResponse(id);
+  }
+
   /// 【景略 · 选择「死士」牌】：把目标手牌的真实 5:7 牌面渲染出来，
   /// 玩家看清牌画 / 花色 / 点数后点选 + 【确定】，不再走纯文字按钮条。
   /// 确定回包所选牌 id；取消 / 关闭回空串（服务端收到空串 = 取消发动）。
   /// 通用「真实牌面选牌」浮层：给 `|CAND|` 返回的手牌候选（`cardId~牌名标签`）
-  /// 渲染 5:7 牌面。【景略】「死士」牌、【妙语】【宵赂】【窥机】【谣诼】【鸩咽】等共用。
+  /// 渲染 5:7 牌面。【景略】「死士」牌等共用；自己手牌/装备的候选改走底部真实手牌区。
   void _pickCandCard(List<List<String>> cands, String title) {
+    // 候选牌全部属于自己（手牌 / 已装备牌）时，直接走底部真实手牌区（+ 主将卡装备栏）：
+    // 【流离】【嬉战】【妙语】【却敌】【洛神】等服务端 `|CAND|` 选自己牌的询问全部在此收口，
+    // 中央不再重画/遮挡底部手牌区。
+    if (_tryStartOwnCandPick(cands, title)) return;
     const String overlayName = 'skill:牌面选牌';
     _pinnedOverlay = overlayName;
     GlobalOverlays.instance.push<void>(
@@ -2311,6 +2695,10 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
 
   /// 判断这张牌现在能不能用：不能用的一律置暗（响应阶段看能不能响应，出牌阶段看次数/条件）。
   bool _isCardPlayableNow(CardModel card) {
+    // 【拼点】选牌：所有手牌保持亮起，直接在底部真实手牌区任选一张。
+    if (_isPindianPick) return true;
+    // `|CAND|` 自己的手牌选牌：只亮起候选手牌，其余压暗（仍由点击逻辑拦截）。
+    if (_isCandOwnPick) return _candOwnHandCardIds.contains(card.cardId);
     // 纯选目标技能（解围/行殇/放逐）：只需点目标武将卡，手牌一律不可选
     if (_isPureSkillTargetMode) return false;
     // 神郭嘉/曹髦确认型技能：等待点【确定】发指令，期间手牌不可用
@@ -2336,6 +2724,49 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     if (_isJueZhiPick) return true;
     // 【定州】多选交牌：所有手牌保持亮起，由【确定】的「恰好 X 张」校验兜底
     if (_isDingZhouPick) return true;
+    // 【宵赂】给牌：手牌任意选 2 张，选满后点击牌桌角色再确定
+    if (_isXiaoLuGive) return true;
+    // 【制衡】通用多区弃牌：所有手牌（以及装备栏）任意点选
+    if (_isZhiHengMode) return true;
+    // 【妙语】标准转化：按选中手牌的花色自动推导声明牌型（♥桃 / ♦火杀 / ♣闪 / ♠无懈可击）
+    if (_activeSkill == '妙语') {
+      final mp = _askPrompt ?? '';
+      final s = card.suitKey.toUpperCase();
+      final respondingNow = _isResponding ||
+          _inResponseAsk ||
+          mp.contains('【闪】') ||
+          _promptAsksSha(mp) ||
+          mp.contains('【桃】') ||
+          mp.contains('【无懈可击】');
+      if (respondingNow) {
+        if (mp.contains('【闪】') && !mp.contains('视为【杀】')) {
+          return s == 'CLUB' || card.typeKey.toUpperCase() == 'SHAN';
+        }
+        if (_promptAsksSha(mp)) {
+          return s == 'DIAMOND' || isShaTypeKey(card.typeKey);
+        }
+        if (mp.contains('【桃】') || mp.contains('濒死')) {
+          return s == 'HEART' ||
+              card.typeKey.toUpperCase() == 'TAO' ||
+              card.typeKey.toUpperCase() == 'JIU';
+        }
+        if (mp.contains('【无懈可击】')) {
+          return s == 'SPADE' || card.typeKey.toUpperCase() == 'WU_XIE_KE_JI';
+        }
+        return false;
+      }
+      if (_selectedIndices.contains(card.index)) return true;
+      if (_selectedIndices.length >= 2) return false;
+      if (_selectedIndices.isEmpty) {
+        return s == 'DIAMOND' ? _shaUsable : true;
+      }
+      for (final c in _handCards) {
+        if (_selectedIndices.contains(c.index)) {
+          return c.suitKey.toUpperCase() == s;
+        }
+      }
+      return false;
+    }
     // 【天妒·阳】：与弃牌阶段同款多选，所有手牌保持亮起，靠【确定】按钮的 2/2 计数兜底
     if (_activeSkill == '天妒' && _tianDuTrick != null) return true;
     // 【清正】：点技能后只选目标，花色改由中央弹窗选择 —— 手牌区不再点选
@@ -2794,6 +3225,135 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     });
   }
 
+  /// 通用原语③：移动场上牌 `[[MOVEFIELD:...]]`（【杨彪·让节】等复用）。
+  ///
+  /// 玩家已在牌桌上依次点选「源牌所在角色 → 目标角色」后，由服务端发本询问。
+  /// 弹窗内双行槽位（上行源角色、下行目标角色），点击或拖拽把有牌槽位移到
+  /// 另一行的对应空槽位；【确定】回包 `MOVE_CARD:cardId:fromPlayerId:toPlayerId:zone`，
+  /// 取消回空串。`zone` 取目标槽位名（`WEAPON / ARMOR / OFFENSIVE_HORSE /
+  /// DEFENSIVE_HORSE / JUDGE1..3`，延时锦囊槽按 1..3 编号）。
+  void _openMoveFieldCard(String raw) {
+    final MoveFieldPayload? payload = parseMoveFieldPayload(raw);
+    if (payload == null || payload.rows.length < 2) {
+      _showToast('场上牌信息不完整，无法打开移动面板');
+      return;
+    }
+    _refresh(() => _isConfirmAsk = false);
+    const String overlayName = MoveFieldCardOverlay.overlayName;
+    _pinnedOverlay = overlayName;
+    MoveFieldCardOverlay.show(
+      context,
+      title: payload.title,
+      rows: payload.rows,
+      hint: payload.hint,
+      seconds: _secondsVN,
+      totalSeconds: _countdownTotal,
+    ).then<void>((MoveFieldResult? r) {
+      if (_pinnedOverlay == overlayName) _pinnedOverlay = null;
+      if (!mounted) return;
+      _sendResponse(r?.payload ?? '');
+    });
+  }
+
+  /// 通用原语④：双人看手牌 · 选 4 张不同花色弃置 `[[FOURSUIT:...]]`
+  /// （【神甘宁·魄袭】【栗嵩·窥机】等复用）。
+  ///
+  /// 上行显示目标手牌、下行显示自己手牌；【确定】回包
+  /// `FOURSUIT:ownerId:cardId,ownerId:cardId,...`（0 张 = `FOURSUIT:` 放弃），
+  /// 取消回空串。
+  void _openFourSuitDiscard(String raw) {
+    final FourSuitPayload? payload = parseFourSuitPayload(raw);
+    if (payload == null || payload.rows.length < 2) {
+      _showToast('手牌信息不完整，无法打开选牌面板');
+      return;
+    }
+    _refresh(() => _isConfirmAsk = false);
+    const String overlayName = FourSuitDiscardOverlay.overlayName;
+    _pinnedOverlay = overlayName;
+    FourSuitDiscardOverlay.show(
+      context,
+      title: payload.title,
+      rows: payload.rows,
+      hint: payload.hint,
+      rule: payload.rule,
+      seconds: _secondsVN,
+      totalSeconds: _countdownTotal,
+      requireExactFour: payload.exact,
+    ).then<void>((FourSuitResult? r) {
+      if (_pinnedOverlay == overlayName) _pinnedOverlay = null;
+      if (!mounted) return;
+      _sendResponse(r?.payload ?? '');
+    });
+  }
+
+  /// 通用原语⑤：拼点选牌展台（【义争】【谣诼】【除害】【推弑】【筹伐】等共用）。
+  ///
+  /// 出牌等待（可选自己的手牌，听到揭牌广播后自动进阶段）→ 同步揭牌 → 赢/没赢盖章 →
+  /// 收进中央弃牌区。回包格式按服务端各技能的既有解析约定：
+  /// - 【义争】【谣诼】：服务端按 cardId 匹配手牌（义争另支持下标兜底），回 `cardId`；
+  /// - 【除害】【推弑】【筹伐】：`takeHandCard` 按手牌下标读取，回 `card.index`。
+  /// 放弃统一回 `PASS`（服务端 `HandlerUtil.isPass` 视为不出牌 / 拼点取消）。
+  void _handlePindianPrompt(String prompt) {
+    final String skill = pindianSkillOf(prompt);
+    final bool wantsCardId = prompt.contains('【义争】') || prompt.contains('谣诼');
+    _refresh(() {
+      _isConfirmAsk = false;
+      _isPindianPick = true;
+      _pindianWantsCardId = wantsCardId;
+      _pindianTitle = skill;
+      _selectedIndices.clear();
+    });
+    const String overlayName = PindianOverlay.overlayName;
+    _pinnedOverlay = overlayName;
+    PindianOverlay.show(
+      context,
+      title: skill,
+      prompt: prompt,
+      rule: pindianRuleOf(skill),
+      myName: widget.playerName,
+      seconds: _secondsVN,
+      totalSeconds: _countdownTotal,
+      onConfirm: _confirmPindianPick,
+      onCancel: _cancelPindianPick,
+    ).then<void>((_) {
+      if (_pinnedOverlay == overlayName) _pinnedOverlay = null;
+      // 展台被服务端取消 / 超时自动收起时，同步退出拼点选牌态，避免手牌区卡在选牌模式。
+      if (_isPindianPick) {
+        _refresh(() {
+          _isPindianPick = false;
+          _selectedIndices.clear();
+        });
+      }
+    });
+  }
+
+  /// 【拼点】点【确定】：回包底部真实手牌区选中的那张牌（card.index 即手牌下标）。
+  void _confirmPindianPick() {
+    if (!_isPindianPick || _selectedIndices.isEmpty) return;
+    final int idx = _selectedIndices.first;
+    CardModel? picked;
+    for (final CardModel c in _handCards) {
+      if (c.index == idx) {
+        picked = c;
+        break;
+      }
+    }
+    if (picked == null) return;
+    final String answer = _pindianWantsCardId ? '${picked.cardId}' : '${picked.index}';
+    PindianStage.instance.markSubmitted();
+    _sendResponse(answer);
+  }
+
+  /// 【拼点】取消 / 放弃：回 PASS 并收起展台（展台【取消】与底部提示条共用）。
+  void _cancelPindianPick() {
+    if (!_isPindianPick) return;
+    _isPindianPick = false;
+    _sendResponse('PASS');
+    if (GlobalOverlays.instance.topName == PindianOverlay.overlayName) {
+      GlobalOverlays.instance.pop<void>();
+    }
+  }
+
   /// 服务端 `Command.ASK_PICK_HERO`（【十常侍·结党】等双将选副将）：
   /// 与 `[[HEROPICK:...]]` 同一套浮层与回包（key / 武将名）。
   void _onAskPickHero(String raw) {
@@ -2814,6 +3374,13 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       _isGuanShiFuDiscard = false;
       _isJueZhiPick = false;
       _isDingZhouPick = false;
+      _isXiaoLuGive = false;
+      _isPindianPick = false;
+      _isCandOwnPick = false;
+      _isAskDiscard = false;
+      _askDiscardAllowEquip = false;
+      _candOwnHandCardIds = <int>{};
+      _candOwnEquipIds = <String, String>{};
       _dingZhouNeed = 0;
       _discardEquipKeys.clear();
       _askPrompt = hint.isEmpty ? '【$title】' : '【$title】$hint';
@@ -3115,6 +3682,13 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
       _isGuanShiFuDiscard = false;
       _isJueZhiPick = false;
       _isDingZhouPick = false;
+      _isXiaoLuGive = false;
+      _isPindianPick = false;
+      _isCandOwnPick = false;
+      _isAskDiscard = false;
+      _askDiscardAllowEquip = false;
+      _candOwnHandCardIds = <int>{};
+      _candOwnEquipIds = <String, String>{};
       _dingZhouNeed = 0;
       _discardEquipKeys.clear();
       _bottomOptions = const <AncientChoiceOption>[];
@@ -3141,6 +3715,7 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
 
   /// 当前询问是否只需要指定目标（不需要选牌）
   bool get _isTargetOnlyPrompt {
+    if (_isXiaoLuGive) return true;
     if (_askPrompt != null && _askPrompt!.contains('【选择目标】')) return true;
     const targetOnlySkills = {'解围', '雷击', '清正', '颂', '明策'};
     return _activeSkill != null && targetOnlySkills.contains(_activeSkill);

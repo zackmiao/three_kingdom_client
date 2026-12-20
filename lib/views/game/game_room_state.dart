@@ -129,6 +129,17 @@ extension _GameRoomStateExt on _GameRoomScreenState {
 
   void _parseBroadcastLog(String log) {
     final audio = AudioService.instance;
+    // 拼点三阶段展台（【义争】【谣诼】【除害】【推弑】【筹伐】共用）：
+    // 揭牌广播 → 推进到「同步揭牌 → 赢/没赢盖章」；拼点取消广播 → 收起展台。
+    final PindianReveal? pindianReveal = parsePindianReveal(log);
+    if (pindianReveal != null) {
+      PindianStage.instance.applyReveal(pindianReveal);
+      return;
+    }
+    if (log.contains('拼点取消')) {
+      PindianStage.instance.cancelRound();
+      return;
+    }
     // 【决斗】轮流出杀：每次有人打出【杀】，从该玩家席位飞一张【杀】到中央
     final duelPlay = RegExp(r'^(.+?)\s*打出\s*(.+?)继续决斗。').firstMatch(log);
     if (duelPlay != null) {
@@ -256,22 +267,26 @@ extension _GameRoomStateExt on _GameRoomScreenState {
       final who = rescued != null ? rescued.group(1) : _playerMentioned(log);
       if (who != null) {
         _spawnSeatFloat(who, '+${heal.group(1)}', Colors.greenAccent);
-        // 治愈光点：从中央结算区飞回被治疗者的武将卡
-        final hid = _findPlayerIdByName(who);
-        final seatKey = hid == null ? null : _seatKeys[hid];
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          _spawnFlight(
-            dest: 'seat',
-            toPos: seatKey == null ? null : _stageCenterOf(seatKey),
-            fromPos: _stageCenterOf(_centerKey),
-            typeKey: 'TAO',
-            name: '桃',
-            width: 60,
-            height: 85,
-            arc: 26,
-          );
-        });
+        // 【桃园结义】等群体回血：服务端已按座次逐个结算并留出演出节奏，
+        // 这里不再为每人生成【桃】飞牌动画（否则多人同时飞桃，与逐个回血演出冲突、画面杂乱）。
+        if (!log.contains('【桃园结义】')) {
+          // 治愈光点：从中央结算区飞回被治疗者的武将卡
+          final hid = _findPlayerIdByName(who);
+          final seatKey = hid == null ? null : _seatKeys[hid];
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            _spawnFlight(
+              dest: 'seat',
+              toPos: seatKey == null ? null : _stageCenterOf(seatKey),
+              fromPos: _stageCenterOf(_centerKey),
+              typeKey: 'TAO',
+              name: '桃',
+              width: 60,
+              height: 85,
+              arc: 26,
+            );
+          });
+        }
       } else {
         _flash('+${heal.group(1)}', Colors.greenAccent);
       }
@@ -594,6 +609,7 @@ extension _GameRoomStateExt on _GameRoomScreenState {
     _auras = <GlobalAura>[];
     _restingIds.clear();
     _subHeroes.clear();
+    _failedMissions = <String>[];
     final parts = raw.split('|');
     for (String part in parts) {
       if (part.startsWith('武将:')) {
@@ -628,21 +644,36 @@ extension _GameRoomStateExt on _GameRoomScreenState {
                   String descText = '';
                   int sealedRounds = 0;
                   int immuneCooldown = 0;
+                  bool lord = false;
+                  bool disabled = false;
                   if (hasCounter) {
                     final tail = List<String>.from(sp.sublist(5));
-                    // 末尾可选封印态位（【封印系统】）：SEALED:INF / SEALED:N / IMMUNE:N
-                    if (tail.isNotEmpty &&
-                        (tail.last.startsWith('SEALED:') ||
-                            tail.last.startsWith('IMMUNE:'))) {
-                      final token = tail.removeLast();
-                      final value = token.contains(':')
-                          ? token.substring(token.indexOf(':') + 1).toUpperCase()
-                          : '';
-                      if (token.startsWith('SEALED:')) {
-                        sealedRounds =
-                            value == 'INF' ? -1 : (int.tryParse(value) ?? 0);
-                      } else {
-                        immuneCooldown = int.tryParse(value) ?? 0;
+                    // 末尾可选标记位（顺序：品阶之后依次为封印态 / LORD / DISABLED，按 token 逐项剥离）
+                    var changed = true;
+                    while (changed && tail.isNotEmpty) {
+                      changed = false;
+                      final token = tail.last;
+                      if (token == 'LORD') {
+                        lord = true;
+                        tail.removeLast();
+                        changed = true;
+                      } else if (token == 'DISABLED' || token == 'LOCKED') {
+                        disabled = true;
+                        tail.removeLast();
+                        changed = true;
+                      } else if (token.startsWith('SEALED:') ||
+                          token.startsWith('IMMUNE:')) {
+                        tail.removeLast();
+                        final value = token.contains(':')
+                            ? token.substring(token.indexOf(':') + 1).toUpperCase()
+                            : '';
+                        if (token.startsWith('SEALED:')) {
+                          sealedRounds =
+                              value == 'INF' ? -1 : (int.tryParse(value) ?? 0);
+                        } else {
+                          immuneCooldown = int.tryParse(value) ?? 0;
+                        }
+                        changed = true;
                       }
                     }
                     if (tail.isNotEmpty && SkillRarity.isKey(tail.last)) {
@@ -658,9 +689,12 @@ extension _GameRoomStateExt on _GameRoomScreenState {
                       usable: sp.length > 2 ? sp[2] != '0' : true,
                       remain: hasCounter ? (int.tryParse(sp[3]) ?? 0) : 0,
                       cap: hasCounter ? (int.tryParse(sp[4]) ?? 0) : 0,
-                      rarity: SkillRarity.parse(rarityKey),
+                      rarity: AdminConfigStore.instance.rarityOf(sp[0]) ??
+                          SkillRarity.parse(rarityKey),
                       sealedRounds: sealedRounds,
                       immuneCooldown: immuneCooldown,
+                      lord: lord,
+                      disabledThisTurn: disabled,
                       desc: descText);
                 }
                 final sp = sk.split(':');
@@ -729,6 +763,15 @@ extension _GameRoomStateExt on _GameRoomScreenState {
           final String id = m.group(1)!.trim();
           final String sub = m.group(2)!.trim();
           if (id.isNotEmpty && sub.isNotEmpty) _subHeroes[id] = sub;
+        }
+      }
+      if (part.startsWith('FAILEDMISSIONS:')) {
+        final String body = part.substring('FAILEDMISSIONS:'.length).trim();
+        if (body.isNotEmpty && body != '-') {
+          _failedMissions = [
+            for (final String t in body.split(RegExp(r'[,，;；]')))
+              if (t.trim().isNotEmpty) t.trim()
+          ];
         }
       }
       if (part.startsWith('OPPONENTS:')) {

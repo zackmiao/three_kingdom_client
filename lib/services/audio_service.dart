@@ -118,7 +118,7 @@ class AudioService {
   /// 装备牌 typeKey（用 10【音效】装备）
   static const Set<String> _equipTypes = {
     'ZHU_GE_LIAN_NU', 'ZHANG_BA_SHE_MAO', 'QING_GANG_JIAN', 'GUAN_SHI_FU',
-    'BA_GUA_ZHEN', 'REN_WANG_DUN', 'BAI_YIN_SHI_ZI', 'TENG_JIA',
+    'BA_GUA_ZHEN', 'REN_WANG_DUN', 'BAI_YIN_SHI_ZI', 'TENG_JIA', 'TAI_PING_YAO_SHU',
     'OFFENSIVE_HORSE', 'DEFENSIVE_HORSE',
   };
 

@@ -23,6 +23,12 @@ class TargetContext {
   /// 判定区里已有的延时锦囊名字（中文，例如 乐不思蜀 / 兵粮寸断）。
   final List<String> judgeNames;
 
+  /// 目标角色的武将名（用于花鬘【芳踪】②的客户端预过滤）。
+  final String heroName;
+
+  /// 目标角色是否处于【芳踪失效】状态（嬉战弃牌效果）。
+  final bool fangZongInvalid;
+
   const TargetContext({
     required this.id,
     required this.name,
@@ -33,6 +39,8 @@ class TargetContext {
     required this.equipCount,
     required this.judgeCount,
     this.judgeNames = const [],
+    this.heroName = '',
+    this.fangZongInvalid = false,
   });
 
   int get regionCount => handCount + equipCount + judgeCount;
@@ -62,6 +70,7 @@ const Set<String> noTargetCards = {
   'REN_WANG_DUN',
   'BAI_YIN_SHI_ZI',
   'TENG_JIA',
+  'TAI_PING_YAO_SHU',
   'DEFENSIVE_HORSE',
   'OFFENSIVE_HORSE',
 };
@@ -80,13 +89,29 @@ bool cardNeedsTarget(String typeKey) {
 ///
 /// [attackRange] 我的攻击范围；[wuShengLocked] 是否已用【武圣】锁定该目标
 /// （锁定后无视距离，最多三张【杀】）。
+/// [myHero] 我的武将名；[myFangZongInvalid] 我本回合是否处于【芳踪失效】。
 String? targetBlockReason(
   String typeKey,
   TargetContext t, {
   required int attackRange,
   bool wuShengLocked = false,
+  String myHero = '',
+  bool myFangZongInvalid = false,
 }) {
   if (!t.alive) return '${t.name} 已阵亡';
+  // 花鬘【芳踪】（锁定技）伤害类卡牌目标过滤：
+  // ① 我拥有【芳踪】且未失效：出牌阶段不能指定我攻击范围内的角色为目标；
+  // ② 目标拥有【芳踪】且未失效：其在攻击范围内含有我时，我不能以它为目标。
+  const damageTypes = {'SHA', 'FIRE_SHA', 'THUNDER_SHA', 'DUEL', 'HUO_GONG'};
+  if (damageTypes.contains(typeKey) && !t.isMe) {
+    final bool withinMyRange = t.distance <= attackRange;
+    if (myHero == '花鬘' && myFangZongInvalid == false && withinMyRange) {
+      return '【芳踪】不能对攻击范围内的 ${t.name} 使用伤害类牌';
+    }
+    if (t.heroName == '花鬘' && !t.fangZongInvalid && withinMyRange) {
+      return '【芳踪】${t.name} 的攻击范围内含有你，不能对其使用伤害类牌';
+    }
+  }
   if (_shaTypes.contains(typeKey)) {
     if (t.isMe) return '不能对自己使用【杀】';
     if (!wuShengLocked && t.distance > attackRange) {

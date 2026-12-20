@@ -92,6 +92,9 @@ class TableSeatCard extends StatelessWidget {
   /// 渲染在身份角标正下方的古风小铭牌上；空列表则不显示。
   final List<String> gainedSkills;
 
+  /// 【通用使命技失败】已失败的使命技名称（如 火计 / 除害）：身份标签正下方的暗灰小铭牌。
+  final List<String> failedMissions;
+
   /// 当前回合的倒计时（每秒变化）。只有当前回合的席位卡会订阅它，
   /// 用来在卡框下沿画一条细进度条，替代旧的「出牌阶段思考中…」大胶囊。
   final ValueListenable<int>? turnSeconds;
@@ -152,6 +155,7 @@ class TableSeatCard extends StatelessWidget {
     this.wuxieTrick = '',
     this.lordTags = const [],
     this.gainedSkills = const [],
+    this.failedMissions = const [],
     this.turnSeconds,
     this.turnTotalSeconds = 0,
     this.equipOverlayScale = 0.85,
@@ -200,7 +204,8 @@ class TableSeatCard extends StatelessWidget {
   }
 
   /// 转换技名单：这些技能在身份角标下方用「黑白双色铭牌」展示当前阳 / 阴状态。
-  static const Set<String> conversionSkillNames = {'天妒', '怠攻', '掠命'};
+  /// （星黄忠·势敌 与 谋郭嘉·天妒 / 司马昭·怠攻 / 谋曹丕·掠命 同一套阴阳标识）
+  static const Set<String> conversionSkillNames = {'天妒', '怠攻', '掠命', '势敌'};
 
   /// 转换技铭牌：服务端把状态撒布成「技能名·阳 / 技能名·阴」标记，
   /// 这里解析出「纯技能名 + 是否阳态」，与觉醒技共用同一行技能栏。
@@ -989,7 +994,9 @@ class TableSeatCard extends StatelessWidget {
                 ),
                 // 觉醒 / 使命获得的衍生技 + 转换技阴阳态：身份角标正下方的古风小铭牌
                 // （只写纯技能名；转换技按阳=白底黑字 / 阴=黑底白字渲染，与移动版一致）
-                if (_gainedTags.isNotEmpty || _conversionTags.isNotEmpty)
+                if (_gainedTags.isNotEmpty ||
+                    _conversionTags.isNotEmpty ||
+                    failedMissions.isNotEmpty)
                   Positioned(
                     right: 2 * k,
                     top: (isChained ? 44 : 25) * k,
@@ -1002,6 +1009,9 @@ class TableSeatCard extends StatelessWidget {
                           _GainedSkillTag(text: s, scale: k),
                         for (final t in _conversionTags.take(2))
                           _ConversionSkillTag(tag: t, scale: k),
+                        // 使命技失败：身份标签正下方的暗灰小铭牌（如 火计 / 除害）
+                        for (final s in failedMissions.take(4))
+                          _FailedMissionTag(text: s, scale: k),
                       ],
                     ),
                   ),
@@ -1674,6 +1684,38 @@ class _GainedSkillTag extends StatelessWidget {
     );
   }
 }
+/// 使命技失败小铭牌（如「火计」「除害」）：暗灰色，挂在身份角标正下方，
+/// 与高亮的觉醒/衍生技同时存在时可清楚区分「已失败」状态。
+class _FailedMissionTag extends StatelessWidget {
+  const _FailedMissionTag({required this.text, this.scale = 1.0});
+
+  final String text;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: EdgeInsets.only(bottom: 3 * scale),
+      padding: EdgeInsets.symmetric(horizontal: 4 * scale, vertical: 1.4 * scale),
+      decoration: BoxDecoration(
+        color: const Color(0xE62A2825),
+        borderRadius: BorderRadius.circular(3 * scale),
+        border: Border.all(color: const Color(0xCC6E6A62), width: 0.8),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: const Color(0xFFA8A29A),
+          fontSize: 8.5 * scale,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.3,
+          height: 1.05,
+        ),
+      ),
+    );
+  }
+}
+
 /// 转换技状态铭牌数据：纯技能名 + 当前是否阳态。
 class _ConversionTag {
   const _ConversionTag({required this.name, required this.yang});
