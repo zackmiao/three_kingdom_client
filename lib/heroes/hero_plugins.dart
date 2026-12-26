@@ -36,7 +36,6 @@ import 'mouchengong/mouchengong_plugin.dart';
 import 'liubei/liubei_plugin.dart';
 import 'caocao/caocao_plugin.dart';
 import 'sunquan/sunquan_plugin.dart';
-import 'mouzhangliao/mouzhangliao_plugin.dart';
 import 'mouyuanshao/mouyuanshao_plugin.dart';
 import 'moulvbu/moulvbu_plugin.dart';
 import 'mouhuaxiong/mouhuaxiong_plugin.dart';
@@ -56,6 +55,7 @@ import 'wuZhangFei/wuzhangfei_plugin.dart';
 import 'wuguanyu/wuguanyu_plugin.dart';
 import 'wulukang/wulukang_plugin.dart';
 import 'wuzhugeliang/wuzhugeliang_plugin.dart';
+import 'shidengai/shidengai_plugin.dart';
 
 /// 武将客户端插件注册表（与服务端 `com.threekingdom.hero` 一一对应）。
 ///
@@ -108,7 +108,6 @@ class HeroPlugins {
       liuBeiPlugin,
       caoChaoPlugin,
       sunQuanPlugin,
-      mouZhangLiaoPlugin,
       mouYuanShaoPlugin,
       mouLvBuPlugin,
       mouHuaXiongPlugin,
@@ -128,9 +127,16 @@ class HeroPlugins {
       wuGuanYuPlugin,
       wuLuKangPlugin,
       wuZhuGeLiangPlugin,
+      shiDengAiPlugin,
     ]) {
       _registry[p.name] = p;
     }
+  }
+
+  /// 是否已注册该武将的插件（忽略 FeatureFlags；供配置型武将注册前查重）。
+  static bool isKnown(String heroName) {
+    _ensureLoaded();
+    return _registry.containsKey(heroName);
   }
 
   /// 注册（或覆盖）一个插件。

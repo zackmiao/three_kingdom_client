@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:ui' show PathMetric;
+
 import 'package:flutter/material.dart';
 import '../../models/card_catalog.dart';
 
@@ -39,6 +42,13 @@ class CardFace extends StatelessWidget {
   /// 是否显示左上角花色点数（结算区的牌可能没有花色信息）
   final bool showCorner;
 
+  /// 服务端下发的「复制牌」标记（如武·诸葛亮【智哲】）。
+  final bool copied;
+
+  /// 「点数视为 2」标记（如武·关羽【绝武】获得他人牌后的手牌）：
+  /// 左上角点数改用虚线描边数字 2，花色与原牌面主图保持不变。
+  final bool treatAsPointTwo;
+
   const CardFace({
     super.key,
     required this.typeKey,
@@ -53,6 +63,8 @@ class CardFace extends StatelessWidget {
     this.height = handH,
     this.asTransformed,
     this.showCorner = true,
+    this.copied = false,
+    this.treatAsPointTwo = false,
   });
 
   /// 手牌标准尺寸：118×165（宽高比 5:7，标准扑克牌比例）。
@@ -101,6 +113,7 @@ class CardFace extends StatelessWidget {
     // 坐骑按马名取专属牌面，其余按 typeKey 取图
     final String artKey = CardCatalog.artKey(typeKey, name);
     final accent = info.accent;
+    final Color cornerColor = isRed ? const Color(0xFFFF8A80) : const Color(0xFFF5F5F5);
 
     return Container(
       width: w,
@@ -108,12 +121,17 @@ class CardFace extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(8 * unit),
         border: Border.all(
-            color: selected ? const Color(0xFFFFC94D) : accent,
-            width: selected ? 3 : 1.4),
+          color: selected
+              ? const Color(0xFFFFC94D)
+              : (copied ? const Color(0xCC7FF0E0) : accent),
+          width: selected ? 3 : (copied ? 2.0 : 1.4),
+        ),
         boxShadow: [
           BoxShadow(
-            color: selected ? const Color(0xCCFFC94D) : Colors.black54,
-            blurRadius: selected ? 18 : 7,
+            color: selected
+                ? const Color(0xCCFFC94D)
+                : (copied ? const Color(0x996FE7D8) : Colors.black54),
+            blurRadius: selected ? 18 : (copied ? 12 : 7),
             offset: Offset(0, selected ? -4 : 2),
           ),
         ],
@@ -132,6 +150,31 @@ class CardFace extends StatelessWidget {
                 _drawnFallback(info, accent, unit),
           ),
 
+          // ---------- 1.5 复制牌：半透明青金幻影描边（不改动原牌面主图） ----------
+          if (copied)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(7 * unit),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Color(0x2278E6D6),
+                        Color(0x00000000),
+                        Color(0x22FFD54F),
+                      ],
+                    ),
+                    border: Border.all(
+                      color: const Color(0xAA6FE7D8),
+                      width: 1.8 * unit,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
           // ---------- 2. 左上角：花色 + 点数竖排（8px 安全内边距） ----------
           if (showCorner && (suitSymbol.isNotEmpty || points.isNotEmpty))
             Positioned(
@@ -146,9 +189,7 @@ class CardFace extends StatelessWidget {
                       fontSize: 16 * unit,
                       height: 1.0,
                       fontWeight: FontWeight.w900,
-                      color: isRed
-                          ? const Color(0xFFFF8A80)
-                          : const Color(0xFFF5F5F5),
+                      color: cornerColor,
                       shadows: const [
                         Shadow(color: Colors.black, blurRadius: 5),
                         Shadow(color: Colors.black, blurRadius: 2),
@@ -156,22 +197,66 @@ class CardFace extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 1),
-                  Text(
-                    points,
-                    style: TextStyle(
-                      fontSize: 18 * unit,
-                      height: 1.0,
-                      fontWeight: FontWeight.w900,
-                      color: isRed
-                          ? const Color(0xFFFF8A80)
-                          : const Color(0xFFF5F5F5),
-                      shadows: const [
-                        Shadow(color: Colors.black, blurRadius: 5),
-                        Shadow(color: Colors.black, blurRadius: 2),
+                  if (treatAsPointTwo)
+                    SizedBox(
+                      width: 20 * unit,
+                      height: 22 * unit,
+                      child: CustomPaint(
+                        painter: _DashedTwoPainter(color: cornerColor, unit: unit),
+                      ),
+                    )
+                  else
+                    Text(
+                      points,
+                      style: TextStyle(
+                        fontSize: 18 * unit,
+                        height: 1.0,
+                        fontWeight: FontWeight.w900,
+                        color: cornerColor,
+                        shadows: const [
+                          Shadow(color: Colors.black, blurRadius: 5),
+                          Shadow(color: Colors.black, blurRadius: 2),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+
+          // ---------- 2.5 复制牌角标（底部居中，避开左上点数与右下序号） ----------
+          if (copied)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 4 * unit,
+              child: IgnorePointer(
+                child: Center(
+                  child: Container(
+                    padding: EdgeInsets.symmetric(
+                        horizontal: 6 * unit, vertical: 1.6 * unit),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF3FC7B5), Color(0xFFC9A227)],
+                      ),
+                      borderRadius: BorderRadius.circular(4 * unit),
+                      boxShadow: [
+                        BoxShadow(
+                          color: const Color(0x996FE7D8),
+                          blurRadius: 6 * unit,
+                        ),
                       ],
                     ),
+                    child: Text(
+                      '复制',
+                      style: TextStyle(
+                        fontSize: 8.5 * unit,
+                        height: 1.1,
+                        fontWeight: FontWeight.w900,
+                        color: const Color(0xFF07201C),
+                      ),
+                    ),
                   ),
-                ],
+                ),
               ),
             ),
           // ---------- 5. 右上角：视为X 转化角标（悬浮，不占排版） ----------
@@ -258,4 +343,56 @@ class CardFace extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 「点数视为 2」的虚线数字 2：用路径 + 虚线笔触绘制，
+/// 不需要额外字体或资源，随牌面尺寸等比缩放。
+class _DashedTwoPainter extends CustomPainter {
+  const _DashedTwoPainter({required this.color, required this.unit});
+
+  final Color color;
+  final double unit;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final double w = size.width;
+    final double h = size.height;
+    final Path path = Path()
+      ..moveTo(w * 0.18, h * 0.28)
+      ..cubicTo(w * 0.20, h * 0.02, w * 0.82, h * 0.00, w * 0.80, h * 0.28)
+      ..cubicTo(w * 0.78, h * 0.46, w * 0.52, h * 0.64, w * 0.18, h * 0.88)
+      ..lineTo(w * 0.86, h * 0.88);
+
+    // 先画一遍整体暗影，保证在亮色牌面上也清晰可读
+    final Paint shadow = Paint()
+      ..color = Colors.black
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4.2 * unit
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, 2 * unit);
+    canvas.drawPath(path, shadow);
+
+    final Paint paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.6 * unit
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final double dash = 3.0 * unit;
+    final double gap = 1.8 * unit;
+    for (final PathMetric metric in path.computeMetrics()) {
+      double d = 0;
+      while (d < metric.length) {
+        final double e = math.min(d + dash, metric.length);
+        canvas.drawPath(metric.extractPath(d, e), paint);
+        d += dash + gap;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashedTwoPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.unit != unit;
 }

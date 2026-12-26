@@ -7,7 +7,7 @@
 #define AppName "三国杀 · 局域网对战"
 ; 版本号由 build_release.bat 通过 /DAppVersion=x.y.z 传入；单独编译时用下面的默认值
 #ifndef AppVersion
-  #define AppVersion "1.5.5"
+  #define AppVersion "1.6.0"
 #endif
 #define AppPublisher "ThreeKingdom"
 #define AppExeName "game\three_kingdom_client.exe"
@@ -53,6 +53,9 @@ Name: "default"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务:"; Flags: checkedonce
 
+; 重要：管理员配置 admin_overrides.json 属于运行期用户数据，固定保存在
+; %APPDATA%\ThreeKingdomsLAN\admin_overrides.json，不随安装包分发；
+; 严禁在此处或 build_release.bat 中收录/覆盖该文件（安装器只装 jar 与 start_server.bat）。
 [Files]
 ; 客户端 Release 全部产物（含 data\、DLL、资源与牌面素材）
 ; 精简体量：客户端只会播放 01经典 / 02大厅 / 03鏖战 三首 BGM，

@@ -1,6 +1,6 @@
 import '../hero_plugin.dart';
 
-/// 武·诸葛亮（蜀 · 武庙 3 体力）。
+/// 武·诸葛亮（蜀 · 武庙 7 体力）。
 const HeroPlugin wuZhuGeLiangPlugin = HeroPlugin(
   name: '武·诸葛亮',
   portrait: 'assets/heroes/wuzhugeliang.jpg',

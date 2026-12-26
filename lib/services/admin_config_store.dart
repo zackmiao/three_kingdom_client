@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -23,6 +24,48 @@ class AdminConfigStore extends ChangeNotifier {
   final Map<String, String> _skillRarities = <String, String>{};
   bool _testModeEnabled = false;
   bool _isAdmin = false;
+  File? _cacheFile;
+  bool _cacheEnabled = false;
+
+  /// 启动时调用：从本地缓存恢复最近一次服务端下发的配置，并开启后续自动写盘。
+  ///
+  /// 缓存位于 `%APPDATA%/ThreeKingdomsLAN/admin_cache.json`（与 settings.json 同目录），
+  /// 不会随客户端重建/更新/重启丢失；未收到服务端新配置时仍以它为最高优先级。
+  Future<void> initLocalCache() async {
+    if (_cacheEnabled) return;
+    _cacheFile = _defaultCacheFile();
+    try {
+      final File f = _cacheFile!;
+      if (f.existsSync()) {
+        _applyJsonInternal(await f.readAsString());
+      }
+    } catch (_) {
+      // 缓存读取失败：忽略，等待服务端 ADMIN_CONFIG_SYNC 覆盖
+    }
+    _cacheEnabled = true;
+  }
+
+  static File _defaultCacheFile() {
+    final Map<String, String> env = Platform.environment;
+    final String base = env['APPDATA'] ?? env['HOME'] ?? Directory.current.path;
+    final String sep = Platform.pathSeparator;
+    return File('$base${sep}ThreeKingdomsLAN${sep}admin_cache.json');
+  }
+
+  /// 测试专用：改用指定缓存文件（并尝试加载）；传 null 关闭本地缓存，避免污染真实用户目录。
+  @visibleForTesting
+  Future<void> useCacheFileForTesting(File? file) async {
+    _cacheFile = file;
+    _cacheEnabled = false;
+    if (file != null && file.existsSync()) {
+      try {
+        _applyJsonInternal(file.readAsStringSync());
+      } catch (_) {
+        // 忽略损坏缓存
+      }
+    }
+    _cacheEnabled = file != null;
+  }
 
   /// 本会话是否已通过管理员认证（断开连接/退出时清除）。
   bool get isAdmin => _isAdmin;
@@ -49,10 +92,15 @@ class AdminConfigStore extends ChangeNotifier {
   }
 
   /// 应用服务端下发的配置 JSON（`{testModeEnabled, heroTiers, skillRarities}`）。
+  /// 同时写入本地缓存，供重启/重建后（服务端同步到达前）继续展示管理员设置的品阶。
   void applyJson(String data) {
+    if (_applyJsonInternal(data) && _cacheEnabled) _persistCache();
+  }
+
+  bool _applyJsonInternal(String data) {
     try {
       final Object? root = jsonDecode(data);
-      if (root is! Map) return;
+      if (root is! Map) return false;
       _heroTiers
         ..clear()
         ..addAll(_stringMap(root['heroTiers']));
@@ -62,8 +110,32 @@ class AdminConfigStore extends ChangeNotifier {
       final Object? tm = root['testModeEnabled'];
       _testModeEnabled = tm == true || tm.toString() == 'true';
       notifyListeners();
+      return true;
     } catch (_) {
       // 畸形 JSON：保留旧值，不影响其它功能
+      return false;
+    }
+  }
+
+  void _persistCache() {
+    final File? f = _cacheFile;
+    if (!_cacheEnabled || f == null) return;
+    try {
+      f.parent.createSync(recursive: true);
+      final File tmp = File('${f.path}.tmp');
+      tmp.writeAsStringSync(
+        jsonEncode(<String, Object>{
+          'savedAt': DateTime.now().toIso8601String(),
+          'testModeEnabled': _testModeEnabled,
+          'heroTiers': _heroTiers,
+          'skillRarities': _skillRarities,
+        }),
+        flush: true,
+      );
+      if (f.existsSync()) f.deleteSync();
+      tmp.renameSync(f.path);
+    } catch (_) {
+      // 写缓存失败不影响游戏
     }
   }
 

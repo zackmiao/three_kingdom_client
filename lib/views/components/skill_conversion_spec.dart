@@ -536,7 +536,8 @@ class JueWuSpec extends ConversionSpec {
   bool get ignoreUsageLimit => true;
 
   @override
-  bool acceptsSource(CardModel card, ConversionState st) => card.pointValue == 2;
+  bool acceptsSource(CardModel card, ConversionState st) =>
+      card.effectivePointValue == 2;
 
   @override
   List<ConversionOption> declaredOptions(ConversionState st) => _options;

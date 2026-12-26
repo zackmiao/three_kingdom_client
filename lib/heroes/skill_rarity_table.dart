@@ -1,4 +1,5 @@
 import '../models/skill_rarity.dart';
+import '../services/admin_config_store.dart';
 
 /// 技能品阶的客户端权威表（服务端 SKILLS 段会带品阶；图鉴等静态页面用这张表）。
 ///
@@ -140,7 +141,6 @@ class SkillRarityTable {
     '曹操': {'奸雄': SkillRarity.rare, '护驾': SkillRarity.rare},
     '孙权': {'制衡': SkillRarity.rare, '救援': SkillRarity.common},
     '周处': {'乡害': SkillRarity.rare, '除害': SkillRarity.rare},
-    '谋张辽': {'突袭': SkillRarity.rare, '登锋': SkillRarity.rare},
     '谋袁绍': {'乱击': SkillRarity.rare, '血裔': SkillRarity.rare},
     '谋吕布': {'无双': SkillRarity.rare, '利驭': SkillRarity.rare},
     '谋华雄': {'耀武': SkillRarity.rare, '扬威': SkillRarity.rare},
@@ -160,6 +160,7 @@ class SkillRarityTable {
     '武·关羽': {'绝武': SkillRarity.rare, '武佑': SkillRarity.rare, '义贤': SkillRarity.rare},
     '武·陆抗': {'审断': SkillRarity.rare, '克构': SkillRarity.rare, '砥贤': SkillRarity.rare},
     '武·诸葛亮': {'尽瘁': SkillRarity.rare, '情势': SkillRarity.rare, '智哲': SkillRarity.rare},
+    '势·邓艾': {'屯田': SkillRarity.rare, '凿险': SkillRarity.rare, '急袭': SkillRarity.rare},
     '司马昭': {
       '镇主': SkillRarity.rare,
       '昭然': SkillRarity.common,
@@ -183,8 +184,29 @@ class SkillRarityTable {
     '跋扈': SkillRarity.epic,
   };
 
+  /// 配置型自制武将的品阶（来自 custom_heroes.json / 服务端数据）。
+  static final Map<String, Map<String, SkillRarity>> _customByHero = {};
+
+  /// 登记/刷新某位配置型武将的技能品阶表（由 CustomHeroConfigLoader 调用）。
+  static void registerCustomRarities(String heroName, Map<String, SkillRarity> rarities) {
+    _customByHero[heroName.trim()] = <String, SkillRarity>{
+      for (final e in rarities.entries) e.key.trim(): e.value,
+    };
+  }
+
+  /// 清空配置型武将品阶表（重新加载 custom_heroes.json 前调用）。
+  static void clearCustomRarities() => _customByHero.clear();
+
   /// 查询某武将某技能的品阶；未配置按普通。
+  ///
+  /// 管理员在管理面板保存的技能品阶是**唯一权威值**：只要 `AdminConfigStore`
+  /// 里有该技能的持久化覆盖（本地缓存 / 服务端同步），这里无条件优先返回它，
+  /// 不再回退代码静态常量。其次读取配置型自制武将的品阶；最后才读静态表。
   static SkillRarity of(String heroName, String skillName) {
+    final override = AdminConfigStore.instance.rarityOf(skillName);
+    if (override != null) return override;
+    final custom = _customByHero[heroName.trim()]?[skillName.trim()];
+    if (custom != null) return custom;
     final byHero = _byHero[heroName.trim()];
     final r = byHero?[skillName.trim()];
     if (r != null) return r;

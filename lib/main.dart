@@ -13,6 +13,8 @@ import 'network/command.dart';
 import 'config/app_config.dart';
 import 'services/audio_service.dart';
 import 'services/feature_flags.dart';
+import 'services/admin_config_store.dart';
+import 'services/custom_hero_config_loader.dart';
 import 'services/file_dialog.dart';
 import 'services/user_service.dart';
 import 'utils/screen_layout.dart';
@@ -50,6 +52,10 @@ Future<void> main() async {
   await AppSettings.instance.load();
   // 模块热插拔开关（config/feature_flags.json）：读不到就全部按开启处理
   await FeatureFlags.instance.load();
+  // 管理员配置本地缓存（技能品阶/武将评级）：先于服务端同步恢复，避免重启后闪回静态默认值
+  await AdminConfigStore.instance.initLocalCache();
+  // 配置型自制武将（custom_heroes.json）：纯数据条目注册进图鉴/选将/立绘/品阶表
+  await CustomHeroConfigLoader.instance.load();
   runApp(const ThreeKingdomApp());
 }
 

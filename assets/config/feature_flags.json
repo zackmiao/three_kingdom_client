@@ -42,7 +42,6 @@
   "hero.曹操": true,
   "hero.孙权": true,
   "hero.周处": true,
-  "hero.谋张辽": true,
   "hero.谋袁绍": true,
   "hero.谋吕布": true,
   "hero.谋华雄": true,
@@ -61,5 +60,6 @@
   "hero.武·张飞": true,
   "hero.武·关羽": true,
   "hero.武·陆抗": true,
-  "hero.武·诸葛亮": true
+  "hero.武·诸葛亮": true,
+  "hero.势·邓艾": true
 }

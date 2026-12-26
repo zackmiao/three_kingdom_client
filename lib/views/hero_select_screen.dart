@@ -507,7 +507,9 @@ class _HeroSelectScreenState extends State<HeroSelectScreen> {
     GlobalOverlays.instance.push<void>(
       (_) => OverlayShell(
         title: '${hero.name} · 技能预览',
-        subtitle: '${hero.force} · ${hero.hp} 体力 · ${hero.pack}',
+        subtitle: '${hero.force} · ${hero.hpDisplay} 体力'
+            '${hero.initialShield > 0 ? ' · 初始护盾 ${hero.initialShield}' : ''}'
+            ' · ${hero.pack}',
         width: 640,
         height: 540,
         child: SingleChildScrollView(
@@ -1655,9 +1657,29 @@ class _HeroRosterTile extends StatelessWidget {
                           style: const TextStyle(
                               color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w900)),
                       const SizedBox(height: 1),
-                      Text('${hero.force} · ${hero.hp} 血',
-                          style: TextStyle(
-                              color: color, fontSize: 10.5, fontWeight: FontWeight.w700)),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text('${hero.force} · ${hero.hpDisplay} 血',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    color: color,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700)),
+                          ),
+                          if (hero.initialShield > 0) ...[
+                            const SizedBox(width: 4),
+                            const Icon(Icons.shield_rounded,
+                                size: 11, color: Color(0xFF7FDFDA)),
+                            Text('${hero.initialShield}',
+                                style: const TextStyle(
+                                    color: Color(0xFFBFF4F0),
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700)),
+                          ],
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -1904,7 +1926,29 @@ class _HeroPickCardState extends State<HeroPickCard> {
                                 ],
                               ),
                               const SizedBox(height: 4),
-                              _HpGourds(count: hero.hp),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (hero.hasSpecialHp)
+                                    Text(hero.hpDisplay,
+                                        style: const TextStyle(
+                                            color: Color(0xFFE8F5E9),
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800))
+                                  else
+                                    _HpGourds(count: hero.hp),
+                                  if (hero.initialShield > 0) ...[
+                                    const SizedBox(width: 5),
+                                    const Icon(Icons.shield_rounded,
+                                        size: 12, color: Color(0xFF7FDFDA)),
+                                    Text('${hero.initialShield}',
+                                        style: const TextStyle(
+                                            color: Color(0xFFBFF4F0),
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w800)),
+                                  ],
+                                ],
+                              ),
                             ],
                           ),
                         ),

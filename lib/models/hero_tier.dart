@@ -59,12 +59,11 @@ class HeroTiers {
     '神甘宁': HeroTier.weak,
     // 花鬘：图鉴按「弱」展示
     '花鬘': HeroTier.weak,
-    // 刘备 / 曹操 / 孙权 / 周处 / 谋张辽……谋张角（标准与谋攻篇 12 将）：图鉴按「弱」展示
+    // 刘备 / 曹操 / 孙权 / 周处……谋张角（标准与谋攻篇 12 将）：图鉴按「弱」展示
     '刘备': HeroTier.weak,
     '曹操': HeroTier.weak,
     '孙权': HeroTier.weak,
     '周处': HeroTier.weak,
-    '谋张辽': HeroTier.weak,
     '谋袁绍': HeroTier.weak,
     '谋吕布': HeroTier.weak,
     '谋华雄': HeroTier.weak,
@@ -85,6 +84,7 @@ class HeroTiers {
     '武·关羽': HeroTier.medium,
     '武·陆抗': HeroTier.medium,
     '武·诸葛亮': HeroTier.medium,
+    '势·邓艾': HeroTier.medium,
   };
 
   /// 扩展包 → 默认档位
@@ -93,9 +93,45 @@ class HeroTiers {
     '谋攻篇': HeroTier.weak,
   };
 
+  /// 宽松解析档位（tag / 中文档位名 / 常见别名；无法识别返回 null）。
+  /// 供服务端 `#TIER:` 与本地 `custom_heroes.json` 的 `tier` 字段使用。
+  static HeroTier? parseTag(String? raw) {
+    if (raw == null) return null;
+    final s = raw.trim();
+    if (s.isEmpty) return null;
+    final upper = s.toUpperCase();
+    for (final t in HeroTier.values) {
+      if (t.tag.toUpperCase() == upper || t.name.toUpperCase() == upper || t.label == s) {
+        return t;
+      }
+    }
+    switch (s) {
+      case '神':
+      case '最强':
+        return HeroTier.boss;
+      case '强力':
+      case '强势':
+        return HeroTier.strong;
+      case '中等':
+      case '普通':
+        return HeroTier.medium;
+      case '偏弱':
+      case '弱将':
+        return HeroTier.weak;
+      case '垫底':
+      case '最弱':
+        return HeroTier.trash;
+      default:
+        return null;
+    }
+  }
+
   static HeroTier of(HeroModel hero) {
     final manual = overrides[hero.name];
     if (manual != null) return manual;
+    // 配置型自制武将：服务端 #TIER: / 本地 custom_heroes.json 的 tier 优先于扩展包推断
+    final configured = parseTag(hero.tierTag);
+    if (configured != null) return configured;
     for (final entry in _packTier.entries) {
       if (hero.pack.startsWith(entry.key)) return entry.value;
     }

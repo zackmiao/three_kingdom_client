@@ -383,11 +383,27 @@ class _HeroCard extends StatelessWidget {
                               color: Colors.white,
                               fontSize: 13,
                               fontWeight: FontWeight.bold)),
-                      Text('${hero.force} · ${hero.hp} 血',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              color: Colors.white54, fontSize: 10)),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text('${hero.force} · ${hero.hpDisplay} 血',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    color: Colors.white54, fontSize: 10)),
+                          ),
+                          if (hero.initialShield > 0) ...[
+                            const SizedBox(width: 4),
+                            const Icon(Icons.shield_rounded,
+                                size: 11, color: Color(0xFF7FDFDA)),
+                            Text('${hero.initialShield}',
+                                style: const TextStyle(
+                                    color: Color(0xFFBFF4F0),
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700)),
+                          ],
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -453,8 +469,40 @@ class _HeroCard extends StatelessWidget {
                                 fontSize: 20,
                                 fontWeight: FontWeight.bold)),
                         const SizedBox(height: 6),
-                        Text('${hero.force}势力 · 体力 ${hero.hp} · ${hero.pack}',
-                            style: TextStyle(color: hero.color, fontSize: 13)),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                                '${hero.force}势力 · 体力 ${hero.hpDisplay} · ${hero.pack}',
+                                style: TextStyle(color: hero.color, fontSize: 13)),
+                            if (hero.initialShield > 0)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 7, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: const Color(0x337FDFDA),
+                                  borderRadius: BorderRadius.circular(7),
+                                  border: Border.all(
+                                      color: const Color(0x887FDFDA)),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.shield_rounded,
+                                        size: 12, color: Color(0xFF7FDFDA)),
+                                    const SizedBox(width: 3),
+                                    Text('初始护盾 ${hero.initialShield}',
+                                        style: const TextStyle(
+                                            color: Color(0xFFBFF4F0),
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700)),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
                         const SizedBox(height: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(

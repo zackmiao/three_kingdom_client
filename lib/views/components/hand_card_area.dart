@@ -251,6 +251,8 @@ class _HandCardAreaState extends State<HandCardArea> {
       selected: isSelected,
       width: HandCardArea.cardW,
       height: HandCardArea.cardH,
+      copied: card.copied,
+      treatAsPointTwo: card.treatAsPointTwo,
       asTransformed:
           (card.asTransformed == 'NONE' || card.asTransformed.isEmpty)
               ? null

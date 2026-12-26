@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import '../../models/changshi.dart';
 import '../../models/hero_model.dart';
@@ -10,7 +12,6 @@ const Map<String, String> heroAssetIds = {
   '孙权': 'sunquan',
   '周处': 'zhouchu',
   '谋关羽': 'mou_guanyu',
-  '谋张辽': 'mou_zhangliao',
   '谋袁绍': 'mou_yuanshao',
   '谋吕布': 'mou_lvbu',
   '谋华雄': 'mou_huaxiong',
@@ -59,6 +60,7 @@ const Map<String, String> heroAssetIds = {
   '武·关羽': 'wuguanyu',
   '武·陆抗': 'wulukang',
   '武·诸葛亮': 'wuzhugeliang',
+  '势·邓艾': 'shidengai',
   // 十常侍·【党锢】结党后亮出的主/副将常侍（子目录原画）。
   // 结党浮层候选里的 hero 字段是常侍牌（技能）名，`[changShiPersonOf]` 会解析成人名再查表。
   '张让': 'shichangshi/zhangrang',
@@ -92,6 +94,20 @@ class HeroPortrait extends StatefulWidget {
   /// 武将名（或常侍技能名）→ assets/heroes 下的文件 id。
   ///
   /// 支持三种写法：`张让`、`张让（滔乱）`、`滔乱`（十常侍结党候选里 hero 字段即技能名）。
+  /// 配置型自制武将的立绘覆盖（heroName → 路径/id）。由 CustomHeroConfigLoader 登记。
+  static final Map<String, String> _customPortraits = <String, String>{};
+
+  /// 登记配置型武将立绘：支持 `assets/...` 资源路径、磁盘绝对路径，
+  /// 或 `assets/heroes/` 下的文件名/id（省略扩展名时按 `.jpg` 处理）。
+  static void registerCustomPortrait(String hero, String portrait) {
+    if (hero.trim().isEmpty || portrait.trim().isEmpty) return;
+    _customPortraits[hero.trim()] = portrait.trim();
+  }
+
+  static void clearCustomPortraits() => _customPortraits.clear();
+
+  static String? customPortraitOf(String hero) => _customPortraits[hero];
+
   static String? assetIdOf(String hero) {
     final String? direct = heroAssetIds[hero];
     if (direct != null) return direct;
@@ -158,8 +174,45 @@ class _HeroPortraitState extends State<HeroPortrait> {
     }
   }
 
+  /// 配置型自制武将立绘：配置字段优先，其次使用服务端 HERO_LIST 下发的 `#PORTRAIT:`。
+  Widget _buildCustomPortrait(String raw) {
+    final String p = raw.trim();
+    Widget errorBuilder(BuildContext context, Object error, StackTrace? stack) => _fallback();
+    if (p.startsWith('assets/')) {
+      return Image.asset(
+        p,
+        fit: widget.fit,
+        alignment: Alignment.topCenter,
+        cacheWidth: widget.cacheWidth,
+        errorBuilder: errorBuilder,
+      );
+    }
+    if (File(p).isAbsolute) {
+      return Image.file(
+        File(p),
+        fit: widget.fit,
+        alignment: Alignment.topCenter,
+        cacheWidth: widget.cacheWidth,
+        errorBuilder: errorBuilder,
+      );
+    }
+    final bool hasExt = p.endsWith('.jpg') || p.endsWith('.jpeg') || p.endsWith('.png') || p.endsWith('.webp');
+    return Image.asset(
+      'assets/heroes/${hasExt ? p : '$p.jpg'}',
+      fit: widget.fit,
+      alignment: Alignment.topCenter,
+      cacheWidth: widget.cacheWidth,
+      errorBuilder: errorBuilder,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final String? custom = HeroPortrait.customPortraitOf(widget.hero) ??
+        HeroCatalog.instance.byName(widget.hero)?.customPortrait;
+    if (custom != null && custom.trim().isNotEmpty) {
+      return _buildCustomPortrait(custom);
+    }
     final id = HeroPortrait.assetIdOf(widget.hero);
     if (id == null) return _fallback();
     final portrait = Image.asset(

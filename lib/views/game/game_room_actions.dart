@@ -35,7 +35,8 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
         _pendingSkill == '豪贤' ||
         _pendingSkill == '义贤' ||
         _pendingSkill == '砥贤' ||
-        _pendingSkill == '智哲') {
+        _pendingSkill == '智哲' ||
+        _pendingSkill == '屯田') {
       const Map<String, String> descs = {
         '慧识': '连续判定：花色不重复可加 1 点体力上限继续判定，最后把生效判定牌交给一名角色',
         '辉逝': '限定技：令有未触发觉醒技的角色视为满足觉醒条件，否则令其摸 4 张牌，然后减 2 点体力上限',
@@ -51,9 +52,11 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
         '义贤': '限定技：获得场上所有装备牌，或获得弃牌堆中所有装备牌',
         '砥贤': '限定技：选择点数，摸此点数张牌并令相应点数的牌本局无距离与次数限制',
         '智哲': '限定技：复制一张手牌，此牌进入弃牌堆时改为收回手牌',
+        '屯田': '消耗蓄力点，令至多等量名角色从牌堆或弃牌堆中各获得一张红桃牌',
       };
       return '【$_pendingSkill】${descs[_pendingSkill] ?? ''}（点【确定】发动，点【取消】放弃）';
     }
+    // 势·邓艾【屯田】消耗蓄力点（可配 [[COUNT:...]]）
     // 傅佥【破降】：原生点选，底部提示随选择进度实时更新
     if (_activeSkill == '破降') {
       final int n = _selectedIndices.length + _discardEquipKeys.length;
@@ -370,6 +373,7 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
         '义贤' => 'YIXIAN',
         '砥贤' => 'DIXIAN',
         '智哲' => 'ZHIZHE',
+        '屯田' => 'TUNTIAN',
         _ => 'LUANWU',
       };
       _sendResponse(cmd);
@@ -1708,7 +1712,8 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
         name == '豪贤' ||
         name == '义贤' ||
         name == '砥贤' ||
-        name == '智哲') {
+        name == '智哲' ||
+        name == '屯田') {
       if (_pendingSkill == name) {
         // 再次点击 = 取消（与底部【取消】同一复位入口）
         _cancelSkillSelection();
@@ -2821,7 +2826,8 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
         _pendingSkill == '豪贤' ||
         _pendingSkill == '义贤' ||
         _pendingSkill == '砥贤' ||
-        _pendingSkill == '智哲') {
+        _pendingSkill == '智哲' ||
+        _pendingSkill == '屯田') {
       return false;
     }
     // 【无懈可击】并发询问：只有【无懈可击】亮起可选，其余手牌压暗禁点

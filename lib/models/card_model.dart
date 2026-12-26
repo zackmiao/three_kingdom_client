@@ -13,6 +13,12 @@ class CardModel {
   /// 司马师【景略】的「死士」牌：该角色使用此牌无效；被弃置 / 回合结束时会被司马师收走。
   final bool deadSoldier;
 
+  /// 武·诸葛亮【智哲】复印出来的「复制牌」（服务端 Card.isCopied）。
+  final bool copied;
+
+  /// 【绝武】「视为点数2」：该牌在持有者手牌中按点数 2 显示（保留原花色与牌面）。
+  final bool treatAsPointTwo;
+
   CardModel({
     required this.index,
     required this.typeKey,
@@ -24,9 +30,11 @@ class CardModel {
     this.liangYi = false,
     this.qianLongLevel = 0,
     this.deadSoldier = false,
+    this.copied = false,
+    this.treatAsPointTwo = false,
   });
 
-  /// 解析服务端数据: 序号#类型#花色#点数字符#ID#中文名#转化名[#两仪#潜龙层数][#死士]
+  /// 解析服务端数据: 序号#类型#花色#点数字符#ID#中文名#转化名[#两仪#潜龙层数][#死士][#复制][#视为2]
   static CardModel? parse(String raw) {
     if (raw.trim().isEmpty) return null;
     final parts = raw.split('#');
@@ -42,6 +50,8 @@ class CardModel {
     final liangYi = parts.length > 7 && parts[7].trim() == "1";
     final qianLong = parts.length > 8 ? (int.tryParse(parts[8]) ?? 0) : 0;
     final deadSoldier = parts.length > 9 && parts[9].trim() == "1";
+    final copied = parts.length > 10 && parts[10].trim() == "1";
+    final treatAsPointTwo = parts.length > 11 && parts[11].trim() == "1";
 
     return CardModel(
       index: idx,
@@ -54,6 +64,8 @@ class CardModel {
       liangYi: liangYi,
       qianLongLevel: qianLong,
       deadSoldier: deadSoldier,
+      copied: copied,
+      treatAsPointTwo: treatAsPointTwo,
     );
   }
 
@@ -103,6 +115,9 @@ class CardModel {
         return int.tryParse(points) ?? 1;
     }
   }
+
+  /// 实际用于技能判定的点数：武·关羽【绝武】“视为 2”的牌按 2 计算。
+  int get effectivePointValue => treatAsPointTwo ? 2 : pointValue;
 
   /// 类型排序权重
   int get typePriority {
