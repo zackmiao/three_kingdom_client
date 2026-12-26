@@ -217,8 +217,10 @@ class _ChainJudgeOverlayState extends State<ChainJudgeOverlay> {
           if (widget.onContinue != null || widget.onStop != null)
             Padding(
               padding: const EdgeInsets.only(top: 10),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
                 children: <Widget>[
                   if (widget.onContinue != null)
                     _ChainActionButton(
@@ -226,8 +228,6 @@ class _ChainJudgeOverlayState extends State<ChainJudgeOverlay> {
                       color: const Color(0xFF2ECC71),
                       onTap: widget.onContinue!,
                     ),
-                  if (widget.onContinue != null && widget.onStop != null)
-                    const SizedBox(width: 16),
                   if (widget.onStop != null)
                     _ChainActionButton(
                       label: '✕ 停止',
@@ -396,8 +396,8 @@ class _ChainActionButton extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Container(
-          width: 180,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+          constraints: const BoxConstraints(minWidth: 132, minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             gradient: LinearGradient(

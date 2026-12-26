@@ -69,6 +69,24 @@ void main() {
       expect(isCardPickPromptData('【雌雄双股剑】是否发动：0 = 弃置一张手牌，1 = 让他摸一张牌'), isFalse);
       expect(isCardPickPromptData('【宵赂】请选择：0 = 弃置 2 张手牌，1 = 将 2 张手牌交给一名其他角色'), isFalse);
     });
+
+    test('askChoice 的文字选项里即使带【牌名】或花色符号也不能判成选牌', () {
+      // 谋张辽·登锋：|0~…|1~你从牌堆中获得一张【杀】|2~背水：失去1点体力
+      const denfeng =
+          '【登锋】请选择一项：|0~选择其装备区里至多两张牌，令其获得之|1~你从牌堆中获得一张【杀】|2~背水：失去1点体力';
+      expect(parsePromptOptions(denfeng).length, 3);
+      expect(isCardPickPromptData(denfeng), isFalse);
+
+      // 谋周瑜·反间：四个花色 —— 必须渲染成四枚可点选项（卡牌）
+      const fanjian = '【反间】请声明一种花色：|0~♠ 黑桃|1~♥ 红桃|2~♣ 草花|3~♦ 方片';
+      expect(parsePromptOptions(fanjian).map((o) => o.label).toList(),
+          <String>['♠ 黑桃', '♥ 红桃', '♣ 草花', '♦ 方片']);
+      expect(isCardPickPromptData(fanjian), isFalse);
+
+      // 谋贾诩·乱武 升级选项
+      const luanwu = '【乱武】鸦裔选择升级一项技能：|0~升级【帷幕】|1~升级【完杀】';
+      expect(isCardPickPromptData(luanwu), isFalse);
+    });
   });
 
   group('parseCardLabel', () {

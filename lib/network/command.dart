@@ -50,6 +50,8 @@ enum Command {
 
   /// 房间设置：房主自定义出牌/响应思考时间（秒）
   SET_ROOM_SETTING,
+    /// 房间配置：房主配置将池档位与牌堆（`tiers=...|deck=...|packs=...`）
+    SET_ROOM_CONFIG,
     // 抽将候选：`;` 分隔的武将序列化串（最多 3 名）
     HERO_CANDIDATES,
     // 重新抽取候选武将

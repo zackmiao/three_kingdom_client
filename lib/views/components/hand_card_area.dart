@@ -65,6 +65,9 @@ class HandCardArea extends StatefulWidget {
   /// 为空表示不支持理牌；弃牌阶段（onSlideSelect 非空）时横向拖动仍归「滑动多选」。
   final ValueChanged<List<int>>? onReorderCards;
 
+  /// 空列表时的占位文案（搜索/分类过滤后无匹配可用“没有符合条件的手牌”）。
+  final String emptyText;
+
   const HandCardArea({
     super.key,
     required this.handCards,
@@ -87,6 +90,7 @@ class HandCardArea extends StatefulWidget {
     this.starBadge = false,
     this.passiveConversionTest,
     this.onReorderCards,
+    this.emptyText = '手牌区空空如也',
   });
 
   /// 单张手牌标准外框（全项目共用，禁止在特殊状态分支里改尺寸）
@@ -399,9 +403,9 @@ class _HandCardAreaState extends State<HandCardArea> {
   @override
   Widget build(BuildContext context) {
     if (widget.handCards.isEmpty) {
-      return const Center(
-        child: Text('手牌区空空如也',
-            style: TextStyle(color: Colors.white24, fontSize: 12)),
+      return Center(
+        child: Text(widget.emptyText,
+            style: const TextStyle(color: Colors.white24, fontSize: 12)),
       );
     }
 

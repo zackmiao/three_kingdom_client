@@ -15,19 +15,31 @@ import 'services/audio_service.dart';
 import 'services/feature_flags.dart';
 import 'services/file_dialog.dart';
 import 'services/user_service.dart';
+import 'utils/screen_layout.dart';
 import 'views/lobby_screen.dart';
 import 'views/components/global_overlay.dart';
 import 'views/dialogs/settings_dialog.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // 手机端：锁定横屏（U 型席位在竖屏下会被压扁）+ 沉浸式全屏（隐藏状态栏与手势条）。
-  // 桌面端（Windows）这两条是空操作，不影响现有桌面布局。
+  // Android 手机端默认竖屏（竖屏三段式牌桌 + 可滚动登录页）。
+  // 桌面端（Windows）锁定横屏，保持原有大屏布局不变。
+  final bool mobilePortrait = Platform.isAndroid || Platform.isIOS;
   await SystemChrome.setPreferredOrientations(<DeviceOrientation>[
-    DeviceOrientation.landscapeLeft,
-    DeviceOrientation.landscapeRight,
+    if (mobilePortrait)
+      DeviceOrientation.portraitUp
+    else ...<DeviceOrientation>[
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ],
   ]);
-  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  if (mobilePortrait) {
+    // 竖屏手机保留系统状态栏/手势条（配合 SafeArea 避让刘海与挖孔）。
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  } else {
+    // 桌面端沿用沉浸式全屏（该调用在 Windows 上是空操作）。
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  }
   // 正式版运行日志：启动横幅（玩家反馈问题时可直接附上控制台输出）
   stdout.writeln('[启动] ${AppConfig.appName} ${AppConfig.displayVersion} '
       '(build ${AppConfig.buildNumber})');
@@ -372,213 +384,233 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final avatar = Account.instance.avatar;
-    // 手机横屏宽 800dp 左右、竖屏/窄窗更小：登录卡片宽度跟着屏幕收缩，
-    // 桌面端仍锁定 400。
+    // 竖屏手机：登录卡片占满安全区宽度、紧凑内边距，整页可滚动且键盘可上推；
+    // 桌面端仍保持原有的居中 400dp 卡片。
+    final bool portrait = ScreenLayout.isPortraitMobile(context);
     final double screenW = MediaQuery.sizeOf(context).width;
-    final double cardW = screenW > 432 ? 400 : (screenW - 32).clamp(240.0, 400.0);
-    return Scaffold(
-      body: SafeArea(
-        child: Stack(
+    final double cardW =
+        portrait ? screenW - 32 : (screenW > 432 ? 400 : (screenW - 32).clamp(240.0, 400.0));
+    final double cardPad = portrait ? 18 : 24;
+    final double fieldGap = portrait ? 10 : 12;
+    final Widget card = Container(
+      width: cardW,
+      padding: EdgeInsets.all(cardPad),
+      decoration: BoxDecoration(
+        color: const Color(0xFF2B2C34),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white24),
+        boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 10)],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Center(
-            child: SingleChildScrollView(
-              child: Container(
-                width: cardW,
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF2B2C34),
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: Colors.white24),
-                  boxShadow: const [BoxShadow(color: Colors.black45, blurRadius: 10)],
+          Text('三国杀 · 局域网联机',
+              style: TextStyle(
+                  fontSize: portrait ? 20 : 22,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.amberAccent)),
+          SizedBox(height: portrait ? 12 : 16),
+          Row(
+            children: [
+              GestureDetector(
+                onTap: Account.instance.loggedIn ? _uploadAvatar : null,
+                child: Tooltip(
+                  message: Account.instance.loggedIn ? '点击上传头像' : '登录后可上传头像',
+                  child: CircleAvatar(
+                    radius: portrait ? 24 : 28,
+                    backgroundColor: const Color(0xFF3C3F4A),
+                    backgroundImage: avatar == null ? null : MemoryImage(avatar),
+                    child: avatar == null
+                        ? Icon(Icons.person,
+                            size: portrait ? 26 : 30, color: Colors.white38)
+                        : null,
+                  ),
                 ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
                 child: Column(
-                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('三国杀 · 局域网联机',
-                        style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.amberAccent)),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        GestureDetector(
-                          onTap: Account.instance.loggedIn ? _uploadAvatar : null,
-                          child: Tooltip(
-                            message: Account.instance.loggedIn
-                                ? '点击上传头像'
-                                : '登录后可上传头像',
-                            child: CircleAvatar(
-                              radius: 28,
-                              backgroundColor: const Color(0xFF3C3F4A),
-                              backgroundImage:
-                                  avatar == null ? null : MemoryImage(avatar),
-                              child: avatar == null
-                                  ? const Icon(Icons.person,
-                                      size: 30, color: Colors.white38)
-                                  : null,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                Account.instance.loggedIn
-                                    ? '已登录：${Account.instance.name}'
-                                    : '未登录（可用游客模式）',
-                                style: const TextStyle(
-                                    fontSize: 12, color: Colors.white54),
-                              ),
-                              const SizedBox(height: 4),
-                              if (Account.instance.loggedIn)
-                                TextButton(
-                                  onPressed: _uploadAvatar,
-                                  style: TextButton.styleFrom(
-                                      padding: EdgeInsets.zero,
-                                      minimumSize: const Size(0, 24),
-                                      tapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap),
-                                  child: const Text('上传头像',
-                                      style: TextStyle(
-                                          fontSize: 12,
-                                          color: Color(0xFFFFC107))),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
+                    Text(
+                      Account.instance.loggedIn
+                          ? '已登录：${Account.instance.name}'
+                          : '未登录（可用游客模式）',
+                      style: const TextStyle(fontSize: 12, color: Colors.white54),
                     ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: _ipController,
-                      keyboardType: TextInputType.url,
-                      autocorrect: false,
-                      enableSuggestions: false,
-                      style: const TextStyle(color: Colors.white),
-                      decoration: const InputDecoration(
-                          labelText: '服务器 IP（局域网如 192.168.x.x，本机 127.0.0.1）',
-                          border: OutlineInputBorder()),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _portController,
-                      style: const TextStyle(color: Colors.white),
-                      decoration: const InputDecoration(
-                          labelText: '端口 (默认 9050)',
-                          border: OutlineInputBorder()),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _nameController,
-                      style: const TextStyle(color: Colors.white),
-                      decoration: const InputDecoration(
-                          labelText: '账号 / 昵称 (1~16 字)',
-                          border: OutlineInputBorder()),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _passwordController,
-                      obscureText: true,
-                      style: const TextStyle(color: Colors.white),
-                      onSubmitted: (_) => _accountAction(register: false),
-                      decoration: const InputDecoration(
-                          labelText: '密码 (游客模式可留空)',
-                          border: OutlineInputBorder()),
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Checkbox(
-                          value: _rememberMe,
-                          activeColor: Colors.amber[700],
-                          onChanged: _connecting
-                              ? null
-                              : (v) async {
-                                  setState(() => _rememberMe = v ?? false);
-                                  AppSettings.instance.autoLogin = _rememberMe;
-                                  if (!_rememberMe) {
-                                    await AppSettings.instance.clearLogin();
-                                  } else {
-                                    await AppSettings.instance.save();
-                                  }
-                                },
-                        ),
-                        const Expanded(
-                          child: Text('记住我（下次启动自动登录）',
-                              style: TextStyle(
-                                  color: Colors.white70, fontSize: 13)),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      width: double.infinity,
-                      height: 44,
-                      child: ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.amber[800]),
-                        onPressed: _connecting
-                            ? null
-                            : () => _accountAction(register: false),
-                        child: _connecting
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                    color: Colors.white, strokeWidth: 2))
-                            : const Text('登录并进入',
-                                style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.bold)),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed:
-                                _connecting ? null : () => _accountAction(register: true),
-                            child: const Text('注册新账号'),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: _connecting ? null : _guestEnter,
-                            child: const Text('游客进入'),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (_statusMsg.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 12.0),
-                        child: Text(_statusMsg,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                                color: Colors.redAccent, fontSize: 12)),
+                    const SizedBox(height: 4),
+                    if (Account.instance.loggedIn)
+                      TextButton(
+                        onPressed: _uploadAvatar,
+                        style: TextButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            minimumSize: Size(0, portrait ? 40 : 24),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                        child: const Text('上传头像',
+                            style: TextStyle(
+                                fontSize: 12, color: Color(0xFFFFC107))),
                       ),
                   ],
                 ),
               ),
+            ],
+          ),
+          SizedBox(height: portrait ? 12 : 16),
+          TextField(
+            controller: _ipController,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            enableSuggestions: false,
+            style: const TextStyle(color: Colors.white),
+            decoration: InputDecoration(
+                labelText: portrait
+                    ? '服务器 IP'
+                    : '服务器 IP（局域网如 192.168.x.x，本机 127.0.0.1）',
+                helperText: portrait ? '本机 127.0.0.1，局域网如 192.168.x.x' : null,
+                helperStyle: const TextStyle(fontSize: 11, color: Colors.white38),
+                isDense: portrait,
+                border: const OutlineInputBorder()),
+          ),
+          SizedBox(height: fieldGap),
+          TextField(
+            controller: _portController,
+            style: const TextStyle(color: Colors.white),
+            decoration: InputDecoration(
+                labelText: '端口 (默认 9050)',
+                isDense: portrait,
+                border: const OutlineInputBorder()),
+          ),
+          SizedBox(height: fieldGap),
+          TextField(
+            controller: _nameController,
+            style: const TextStyle(color: Colors.white),
+            decoration: InputDecoration(
+                labelText: '账号 / 昵称 (1~16 字)',
+                isDense: portrait,
+                border: const OutlineInputBorder()),
+          ),
+          SizedBox(height: fieldGap),
+          TextField(
+            controller: _passwordController,
+            obscureText: true,
+            style: const TextStyle(color: Colors.white),
+            onSubmitted: (_) => _accountAction(register: false),
+            decoration: InputDecoration(
+                labelText: '密码 (游客模式可留空)',
+                isDense: portrait,
+                border: const OutlineInputBorder()),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Checkbox(
+                value: _rememberMe,
+                activeColor: Colors.amber[700],
+                onChanged: _connecting
+                    ? null
+                    : (v) async {
+                        setState(() => _rememberMe = v ?? false);
+                        AppSettings.instance.autoLogin = _rememberMe;
+                        if (!_rememberMe) {
+                          await AppSettings.instance.clearLogin();
+                        } else {
+                          await AppSettings.instance.save();
+                        }
+                      },
+              ),
+              Expanded(
+                child: GestureDetector(
+                  onTap: _connecting
+                      ? null
+                      : () async {
+                          setState(() => _rememberMe = !_rememberMe);
+                          AppSettings.instance.autoLogin = _rememberMe;
+                          if (!_rememberMe) {
+                            await AppSettings.instance.clearLogin();
+                          } else {
+                            await AppSettings.instance.save();
+                          }
+                        },
+                  child: Text(
+                      portrait ? '记住我（下次自动登录）' : '记住我（下次启动自动登录）',
+                      style: const TextStyle(color: Colors.white70, fontSize: 13)),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            height: portrait ? 48 : 44,
+            child: ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.amber[800]),
+              onPressed: _connecting ? null : () => _accountAction(register: false),
+              child: _connecting
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                          color: Colors.white, strokeWidth: 2))
+                  : const Text('登录并进入',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold)),
             ),
           ),
-          Positioned(
-            right: 16,
-            top: 16,
-            child: IconButton(
-              tooltip: '设置',
-              icon: const Icon(Icons.settings, color: Colors.white54),
-              onPressed: () => SettingsDialog.show(context),
-            ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _connecting ? null : () => _accountAction(register: true),
+                  child: const Text('注册新账号'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _connecting ? null : _guestEnter,
+                  child: const Text('游客进入'),
+                ),
+              ),
+            ],
           ),
+          if (_statusMsg.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 12.0),
+              child: Text(_statusMsg,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
+            ),
         ],
       ),
+    );
+    return Scaffold(
+      // 键盘弹出时收缩 body，再配合 SingleChildScrollView 保证输入框与按钮都能滚到。
+      resizeToAvoidBottomInset: true,
+      body: SafeArea(
+        child: Stack(
+          children: [
+            if (portrait)
+              SingleChildScrollView(
+                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(16, 56, 16, 24),
+                child: card,
+              )
+            else
+              Center(child: SingleChildScrollView(child: card)),
+            Positioned(
+              right: portrait ? 8 : 16,
+              top: portrait ? 4 : 16,
+              child: IconButton(
+                tooltip: '设置',
+                icon: const Icon(Icons.settings, color: Colors.white54),
+                onPressed: () => SettingsDialog.show(context),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

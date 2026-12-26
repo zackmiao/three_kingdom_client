@@ -27,7 +27,15 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
         _pendingSkill == '佐幸' ||
         _pendingSkill == '酒诗' ||
         _pendingSkill == '决进' ||
-        _pendingSkill == '败移') {
+        _pendingSkill == '败移' ||
+        _pendingSkill == '绽火' ||
+        _pendingSkill == '奋怨' ||
+        _pendingSkill == '将贤' ||
+        _pendingSkill == '显略' ||
+        _pendingSkill == '豪贤' ||
+        _pendingSkill == '义贤' ||
+        _pendingSkill == '砥贤' ||
+        _pendingSkill == '智哲') {
       const Map<String, String> descs = {
         '慧识': '连续判定：花色不重复可加 1 点体力上限继续判定，最后把生效判定牌交给一名角色',
         '辉逝': '限定技：令有未触发觉醒技的角色视为满足觉醒条件，否则令其摸 4 张牌，然后减 2 点体力上限',
@@ -35,6 +43,14 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
         '酒诗': '翻面视为使用一张【酒】，翻面后从牌堆随机获得一张锦囊牌',
         '决进': '限定技：所有角色将体力调整为 1 点并获得护甲，然后令场上获得光环「向死存魏」',
         '败移': '限定技：令两名其他角色交换座次（你已受伤时才可发动）',
+        '绽火': '限定技：移去所有「军略」，令至多等量已横置角色弃置装备区所有牌，然后对其中一名造成 1 点火焰伤害',
+        '奋怨': '限定技：令【英才】对所有点数生效，直到你的下回合开始',
+        '将贤': '限定技：本回合使用因【连捷】摸的牌造成伤害时，此伤害 +X（至多 5）',
+        '显略': '观看本回合受到过伤害或失去过牌的一名其他角色的手牌，记录其中所有牌的点数',
+        '豪贤': '限定技：将弃牌堆中所有点数为 3 的牌洗入牌堆，然后获得其他角色手牌中点数为 3 的牌',
+        '义贤': '限定技：获得场上所有装备牌，或获得弃牌堆中所有装备牌',
+        '砥贤': '限定技：选择点数，摸此点数张牌并令相应点数的牌本局无距离与次数限制',
+        '智哲': '限定技：复制一张手牌，此牌进入弃牌堆时改为收回手牌',
       };
       return '【$_pendingSkill】${descs[_pendingSkill] ?? ''}（点【确定】发动，点【取消】放弃）';
     }
@@ -103,8 +119,11 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     if (_isAskDiscard) {
       final int need = _discardRequired ?? 0;
       final int n = _selectedIndices.length + _discardEquipKeys.length;
-      final String hint = _askDiscardAllowEquip ? '（手牌或装备牌皆可）' : '（手牌）';
-      return '【弃牌】请弃置 $need 张牌$hint，点【确定】确认（已选 $n / $need 张）';
+      final String title = _askPrompt == null ? '弃牌' : ChoicePromptDialog.titleOf(_askPrompt!);
+      if (_askDiscardAllowEquip) {
+        return '【$title】请选择并弃置 $need 张牌（手牌或装备牌皆可），点【确定】确认（已选 $n / $need 张）';
+      }
+      return '【$title】请选择 $need 张手牌弃置，点【确定】确认（已选 $n / $need 张）';
     }
     if (_isDiscardPhase && _discardRequired != null) {
       return '【弃牌阶段】你的手牌超过上限，请弃置 $_discardRequired 张手牌（已选 ${_selectedIndices.length} / $_discardRequired 张）';
@@ -343,6 +362,14 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
         '酒诗' => 'JIUSHI',
         '决进' => 'JUEJIN',
         '败移' => 'BAIYI',
+        '绽火' => 'ZHANHUO',
+        '奋怨' => 'FENYUAN',
+        '将贤' => 'JIANGXIAN',
+        '显略' => 'XIANLVE',
+        '豪贤' => 'HAOXIAN',
+        '义贤' => 'YIXIAN',
+        '砥贤' => 'DIXIAN',
+        '智哲' => 'ZHIZHE',
         _ => 'LUANWU',
       };
       _sendResponse(cmd);
@@ -435,6 +462,49 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
           // 转化出【杀】与普通出【杀】共用同一条攻击指示线：立刻从自己武将卡指向目标
           _flashConvertBeam(target, declaredSha);
           // 结算后立刻退出转化模式，避免再次弹出武圣浮层
+          _refresh(() {
+            _activeSkill = null;
+            _selectedIndices.clear();
+            _selectedTargetIds.clear();
+            _conversionOption = 0;
+          });
+          return;
+        case '绝武':
+          if (list.isEmpty) {
+            _showToast("【绝武】请选择一张点数为 2 的手牌");
+            return;
+          }
+          final jueWuCard = _handCards.firstWhere(
+            (c) => c.index == list.first,
+            orElse: () => _handCards.first,
+          );
+          final jueWuDeclared = _conversionDeclared?.typeKey ?? 'SHA';
+          if (_isResponding || _inResponseAsk) {
+            _sendResponse('CONVERT:JUEWU:${jueWuCard.cardId}:$jueWuDeclared:');
+            _refresh(() {
+              _activeSkill = null;
+              _selectedIndices.clear();
+              _selectedTargetIds.clear();
+              _conversionOption = 0;
+            });
+            return;
+          }
+          final bool jueWuNeedsTarget = _conversionNeedsTarget;
+          if (jueWuNeedsTarget && _selectedTargetIds.isEmpty) {
+            _showToast('【绝武】请指定一名目标');
+            return;
+          }
+          final String jueWuTarget = !jueWuNeedsTarget
+              ? widget.playerId
+              : _selectedTargetIds.join(',');
+          _socket.sendPacket(Packet(
+            command: Command.USE_SKILL_CONVERT,
+            senderId: widget.playerId,
+            data: 'JUEWU|${jueWuCard.cardId}|$jueWuDeclared|$jueWuTarget',
+          ));
+          if (kShaTypeKeys.contains(jueWuDeclared)) {
+            _flashConvertBeam(_selectedTargetIds.isEmpty ? widget.playerId : _selectedTargetIds.first, jueWuDeclared);
+          }
           _refresh(() {
             _activeSkill = null;
             _selectedIndices.clear();
@@ -803,13 +873,6 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
           }
           _sendResponse('LUANJI:${list[0]},${list[1]}');
           return;
-        case '突袭':
-          if (list.isEmpty) {
-            _showToast("【突袭】请选择任意张要弃置的手牌");
-            return;
-          }
-          _sendResponse('TUXI:${list.join(",")}');
-          return;
         case '反间':
           if (list.isEmpty || target == null) {
             _showToast("【反间】请选择一张手牌并指定目标");
@@ -1014,6 +1077,27 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
             return;
           }
           _sendResponse('POXI:$target');
+          return;
+        case '攻心':
+          if (target == null) {
+            _showToast('【攻心】请先点选一名目标角色');
+            return;
+          }
+          _sendResponse('GONGXIN:$target');
+          return;
+        case '英霸':
+          if (target == null) {
+            _showToast('【英霸】请先点选一名目标角色');
+            return;
+          }
+          _sendResponse('YINGBA:$target');
+          return;
+        case '克构':
+          if (target == null) {
+            _showToast('【克构】请先点选一名目标角色');
+            return;
+          }
+          _sendResponse('KEGOU:$target');
           return;
         default:
           break;
@@ -1478,6 +1562,9 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
     '义争',
     '椎锋',
     '魄袭',
+    '攻心',
+    '英霸',
+    '克构',
   };
 
   bool get _isPureSkillTargetMode =>
@@ -1513,6 +1600,17 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
         return null;
       case '景略':
         if (isMe) return '【景略】只能对其他角色发动';
+        if (handCount < 1) return '目标没有手牌';
+        return null;
+      case '攻心':
+        if (isMe) return '【攻心】只能对其他角色发动';
+        if (handCount < 1) return '目标没有手牌';
+        return null;
+      case '英霸':
+        if (isMe) return '【英霸】只能对其他角色发动';
+        return null;
+      case '克构':
+        if (isMe) return '【克构】只能对其他角色发动';
         if (handCount < 1) return '目标没有手牌';
         return null;
       case '谣诼':
@@ -1602,7 +1700,15 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
         name == '佐幸' ||
         name == '酒诗' ||
         name == '决进' ||
-        name == '败移') {
+        name == '败移' ||
+        name == '绽火' ||
+        name == '奋怨' ||
+        name == '将贤' ||
+        name == '显略' ||
+        name == '豪贤' ||
+        name == '义贤' ||
+        name == '砥贤' ||
+        name == '智哲') {
       if (_pendingSkill == name) {
         // 再次点击 = 取消（与底部【取消】同一复位入口）
         _cancelSkillSelection();
@@ -2707,7 +2813,15 @@ extension _GameRoomActionsExt on _GameRoomScreenState {
         _pendingSkill == '佐幸' ||
         _pendingSkill == '酒诗' ||
         _pendingSkill == '决进' ||
-        _pendingSkill == '败移') {
+        _pendingSkill == '败移' ||
+        _pendingSkill == '绽火' ||
+        _pendingSkill == '奋怨' ||
+        _pendingSkill == '将贤' ||
+        _pendingSkill == '显略' ||
+        _pendingSkill == '豪贤' ||
+        _pendingSkill == '义贤' ||
+        _pendingSkill == '砥贤' ||
+        _pendingSkill == '智哲') {
       return false;
     }
     // 【无懈可击】并发询问：只有【无懈可击】亮起可选，其余手牌压暗禁点
@@ -3748,90 +3862,94 @@ class _JingLueCardPickerState extends State<_JingLueCardPicker> {
 
   @override
   Widget build(BuildContext context) {
+    final List<Widget> cards = <Widget>[];
+    for (int i = 0; i < widget.cands.length; i++) {
+      final String id = widget.cands[i][0];
+      String label = widget.cands[i][1];
+      // 服务端手牌候选标签会带「（持有者名）」后缀：先剥掉再解析牌名/花色/点数。
+      final int paren = label.lastIndexOf('（');
+      if (paren > 0) label = label.substring(0, paren).trim();
+      final parsed = parseCardLabel(label);
+      // 只渲染能解析出真实牌名/花色/点数的候选；协议异常时绝不伪造 ♠ / ? 假牌。
+      if (parsed == null) continue;
+      final String name = parsed.$1;
+      final String suit = parsed.$2;
+      final String point = parsed.$3;
+      final bool red = parsed.$4;
+      final bool on = _picked == id;
+      cards.add(
+        GestureDetector(
+          key: ValueKey<String>('jinglue-card-$id'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _picked = id),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              color: on ? const Color(0x33FFC107) : Colors.transparent,
+              border: Border.all(
+                color: on ? const Color(0xFFFFD54F) : const Color(0x22FFFFFF),
+                width: on ? 2.4 : 1,
+              ),
+              boxShadow: on
+                  ? const <BoxShadow>[
+                      BoxShadow(
+                        color: Color(0x66FFC107),
+                        blurRadius: 14,
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                // 5:7 比例：86 × 120.4
+                CardFace(
+                  typeKey: CardCatalog.typeKeyOfName(name) ?? name,
+                  name: name,
+                  suitSymbol: suit,
+                  points: point,
+                  isRed: red,
+                  index: i + 1,
+                  showIndex: false,
+                  selected: on,
+                  width: 86,
+                  height: 86 * 7 / 5,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  name,
+                  style: TextStyle(
+                    color: on ? const Color(0xFFFFE082) : kOverlayMuted,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return OverlayShell(
       title: widget.title,
       subtitle: widget.subtitle,
       width: 760,
       height: 520,
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        spacing: 12,
-        runSpacing: 14,
-        children: <Widget>[
-          for (int i = 0; i < widget.cands.length; i++)
-            Builder(
-              builder: (_) {
-                final String id = widget.cands[i][0];
-                String label = widget.cands[i][1];
-                // 服务端手牌候选标签会带「（持有者名）」后缀：先剥掉再解析牌名/花色/点数。
-                final int paren = label.lastIndexOf('（');
-                if (paren > 0) label = label.substring(0, paren).trim();
-                final parsed = parseCardLabel(label);
-                final String name = parsed?.$1 ?? label;
-                final String suit = parsed?.$2 ?? '♠';
-                final String point = parsed?.$3 ?? '?';
-                final bool red = parsed?.$4 ?? false;
-                final bool on = _picked == id;
-                return GestureDetector(
-                  key: ValueKey<String>('jinglue-card-$id'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () => setState(() => _picked = id),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 120),
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
-                      color: on ? const Color(0x33FFC107) : Colors.transparent,
-                      border: Border.all(
-                        color: on
-                            ? const Color(0xFFFFD54F)
-                            : const Color(0x22FFFFFF),
-                        width: on ? 2.4 : 1,
-                      ),
-                      boxShadow: on
-                          ? const <BoxShadow>[
-                              BoxShadow(
-                                color: Color(0x66FFC107),
-                                blurRadius: 14,
-                              ),
-                            ]
-                          : null,
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        // 5:7 比例：86 × 120.4
-                        CardFace(
-                          typeKey: CardCatalog.typeKeyOfName(name) ?? name,
-                          name: name,
-                          suitSymbol: suit,
-                          points: point,
-                          isRed: red,
-                          index: i + 1,
-                          showIndex: false,
-                          selected: on,
-                          width: 86,
-                          height: 86 * 7 / 5,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          name,
-                          style: TextStyle(
-                            color: on
-                                ? const Color(0xFFFFE082)
-                                : kOverlayMuted,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              },
+      child: cards.isEmpty
+          ? const Center(
+              child: Text(
+                '候选牌数据格式异常，无法渲染牌面',
+                style: TextStyle(color: kOverlayMuted, fontSize: 13),
+              ),
+            )
+          : Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 12,
+              runSpacing: 14,
+              children: cards,
             ),
-        ],
-      ),
       actions: <Widget>[
         OverlayButton(label: '取消', onTap: widget.onCancel),
         OverlayButton(

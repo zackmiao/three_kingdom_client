@@ -53,6 +53,13 @@ class SkillConversionOverlay extends StatelessWidget {
     if (collapsed) {
       return const IgnorePointer(ignoring: true, child: SizedBox.shrink());
     }
+    // 手机竖屏：宽度不超过可视区域，多列在窄屏自动退化为单列。
+    final double maxW = MediaQuery.sizeOf(context).width - 20;
+    final double effW = width > maxW ? maxW : width;
+    final bool narrow = effW < 420;
+    final int cols = (columns > 1 && effW < columns * 206 + 8 * (columns - 1))
+        ? 1
+        : columns;
     Widget option(int i) => GestureDetector(
           onTap: (onSelect == null || lockedOptions.contains(options[i]))
               ? null
@@ -65,13 +72,13 @@ class SkillConversionOverlay extends StatelessWidget {
         );
 
     final Widget optionList;
-    if (columns > 1) {
+    if (cols > 1) {
       final List<Widget> rows = <Widget>[];
-      for (var i = 0; i < options.length; i += columns) {
+      for (var i = 0; i < options.length; i += cols) {
         rows.add(Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            for (var j = 0; j < columns; j++) ...<Widget>[
+            for (var j = 0; j < cols; j++) ...<Widget>[
               if (j > 0) const SizedBox(width: 8),
               if (i + j < options.length)
                 option(i + j)
@@ -80,7 +87,7 @@ class SkillConversionOverlay extends StatelessWidget {
             ],
           ],
         ));
-        if (i + columns < options.length) rows.add(const SizedBox(height: 9));
+        if (i + cols < options.length) rows.add(const SizedBox(height: 9));
       }
       optionList = Column(mainAxisSize: MainAxisSize.min, children: rows);
     } else {
@@ -97,13 +104,16 @@ class SkillConversionOverlay extends StatelessWidget {
 
     final double maxListHeight = MediaQuery.of(context).size.height * 0.52;
     return SizedBox(
-      width: width,
+      width: effW,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           // 阶段一：金色艺术标题（通透底 + 黑色描边框，悬浮在牌桌上）
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 6),
+            padding: EdgeInsets.symmetric(
+              horizontal: narrow ? 14 : 24,
+              vertical: 6,
+            ),
             decoration: BoxDecoration(
               color: const Color(0x33120B03),
               borderRadius: BorderRadius.circular(10),
@@ -124,6 +134,9 @@ class SkillConversionOverlay extends StatelessWidget {
                       Shadow(color: Color(0xCC3A1F00), blurRadius: 16, offset: Offset(0, 3)),
                       Shadow(color: Color(0x66FFC107), blurRadius: 26),
                     ],
+                  ).copyWith(
+                    fontSize: narrow ? 24 : 30,
+                    letterSpacing: narrow ? 6 : 10,
                   ),
                 ),
                 if (options.length > 1) ...[

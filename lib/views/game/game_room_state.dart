@@ -610,6 +610,7 @@ extension _GameRoomStateExt on _GameRoomScreenState {
     _restingIds.clear();
     _subHeroes.clear();
     _failedMissions = <String>[];
+    _extraDefDistance = 0;
     final parts = raw.split('|');
     for (String part in parts) {
       if (part.startsWith('武将:')) {
@@ -764,6 +765,10 @@ extension _GameRoomStateExt on _GameRoomScreenState {
           final String sub = m.group(2)!.trim();
           if (id.isNotEmpty && sub.isNotEmpty) _subHeroes[id] = sub;
         }
+      }
+      if (part.startsWith('EXTRA_DEF:')) {
+        final int v = int.tryParse(part.substring('EXTRA_DEF:'.length).trim()) ?? 0;
+        _extraDefDistance = v < 0 ? 0 : v;
       }
       if (part.startsWith('FAILEDMISSIONS:')) {
         final String body = part.substring('FAILEDMISSIONS:'.length).trim();

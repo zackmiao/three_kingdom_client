@@ -44,6 +44,18 @@ import 'moutianyu/moutianyu_plugin.dart';
 import 'mouzhouyu/mouzhouyu_plugin.dart';
 import 'moujiaxu/moujiaxu_plugin.dart';
 import 'mouzhangjiao/mouzhangjiao_plugin.dart';
+import 'jiecaocao/jiecaocao_plugin.dart';
+import 'shenlvmeng/shenlvmeng_plugin.dart';
+import 'shentaishici/shentaishici_plugin.dart';
+import 'shensunce/shensunce_plugin.dart';
+import 'quyi/quyi_plugin.dart';
+import 'shenluxun/shenluxun_plugin.dart';
+import 'wuluxun/wuluxun_plugin.dart';
+import 'wuhuangfusong/wuhuangfusong_plugin.dart';
+import 'wuZhangFei/wuzhangfei_plugin.dart';
+import 'wuguanyu/wuguanyu_plugin.dart';
+import 'wulukang/wulukang_plugin.dart';
+import 'wuzhugeliang/wuzhugeliang_plugin.dart';
 
 /// 武将客户端插件注册表（与服务端 `com.threekingdom.hero` 一一对应）。
 ///
@@ -104,6 +116,18 @@ class HeroPlugins {
       mouZhouYuPlugin,
       mouJiaXuPlugin,
       mouZhangJiaoPlugin,
+      jieCaoCaoPlugin,
+      shenLvMengPlugin,
+      shenTaiShiCiPlugin,
+      shenSunCePlugin,
+      quYiPlugin,
+      shenLuXunPlugin,
+      wuLuXunPlugin,
+      wuHuangfuSongPlugin,
+      wuZhangFeiPlugin,
+      wuGuanYuPlugin,
+      wuLuKangPlugin,
+      wuZhuGeLiangPlugin,
     ]) {
       _registry[p.name] = p;
     }

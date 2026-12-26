@@ -510,6 +510,38 @@ class MiaoYuSpec extends ConversionSpec {
       const <ConversionOption>[ConversionOption(label: '桃', typeKey: 'TAO')];
 }
 
+/// 【武·关羽 · 绝武】：点数为 2 的牌可当任意伤害牌使用（每种牌名每回合限一次）。
+/// 还可转化为专属锦囊【水淹七军】。次数与牌名限制由服务端统一校验。
+class JueWuSpec extends ConversionSpec {
+  const JueWuSpec();
+
+  static const List<ConversionOption> _options = <ConversionOption>[
+    ConversionOption(label: '杀', typeKey: 'SHA', consumesSha: true),
+    ConversionOption(label: '雷杀', typeKey: 'THUNDER_SHA', consumesSha: true),
+    ConversionOption(label: '火杀', typeKey: 'FIRE_SHA', consumesSha: true),
+    ConversionOption(label: '决斗', typeKey: 'DUEL'),
+    ConversionOption(label: '火攻', typeKey: 'HUO_GONG'),
+    ConversionOption(label: '南蛮入侵', typeKey: 'NAN_MAN_RU_QIN'),
+    ConversionOption(label: '万箭齐发', typeKey: 'WAN_JIAN_QI_FA'),
+    ConversionOption(label: '水淹七军', typeKey: 'SHUI_YAN_QI_JUN'),
+  ];
+
+  @override
+  String get skillKey => 'JUEWU';
+
+  @override
+  String get skillName => '绝武';
+
+  @override
+  bool get ignoreUsageLimit => true;
+
+  @override
+  bool acceptsSource(CardModel card, ConversionState st) => card.pointValue == 2;
+
+  @override
+  List<ConversionOption> declaredOptions(ConversionState st) => _options;
+}
+
 /// 转化规范注册表：技能名 / 协议键 → 规范。
 class ConversionRegistry {
   const ConversionRegistry._();
@@ -525,6 +557,7 @@ class ConversionRegistry {
     QiSheSpec(),
     LiMuSpec(),
     MiaoYuSpec(),
+    JueWuSpec(),
   ];
 
   /// 主动转化技能（有声明面板）：武圣 / 龙胆 / 滔乱 / 倾国 / 国色 / 冲坚 / 骑射 / 立牧 / 妙语。
@@ -538,6 +571,7 @@ class ConversionRegistry {
     '骑射',
     '立牧',
     '妙语',
+    '绝武',
   ];
 
   static ConversionSpec? bySkillName(String? name) {

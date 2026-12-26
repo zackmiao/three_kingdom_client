@@ -121,8 +121,11 @@ class _DebugToolbarOverlayState extends State<DebugToolbarOverlay> {
       ]),
       builder: (BuildContext context, Widget? _) {
         final AdminConfigStore store = AdminConfigStore.instance;
-        // 仅管理员 + 测试模式开启时显示；否则完全不占位
-        if (!store.isAdmin || !store.testModeEnabled) return const SizedBox.shrink();
+        // 仅管理员 + 测试模式开启 + 当前为「测试模式」房间时显示；
+        // 普通身份场 / 2v2 / 斗地主即使管理员已认证也不挂载局内测试工具箱。
+        if (!store.isAdmin || !store.testModeEnabled || _host._gameMode != 'TEST') {
+          return const SizedBox.shrink();
+        }
         if (!_open) return _collapsedIcon();
         return _panel();
       },
@@ -130,14 +133,15 @@ class _DebugToolbarOverlayState extends State<DebugToolbarOverlay> {
   }
 
   Widget _collapsedIcon() {
+    final double side = ScreenLayout.isPortraitMobile(context) ? 40 : 34;
     return Tooltip(
       message: '管理 · 测试工具箱（点击展开）',
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () => setState(() => _open = true),
         child: Container(
-          width: 34,
-          height: 34,
+          width: side,
+          height: side,
           decoration: BoxDecoration(
             color: const Color(0xCC0E0A06),
             shape: BoxShape.circle,

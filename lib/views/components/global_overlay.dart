@@ -413,10 +413,14 @@ class OverlayShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final Size screen = MediaQuery.sizeOf(context);
+    // 手机竖屏（360~430dp）不再强制 460 的最小宽度，避免把按钮/标题挤出屏幕。
+    final bool narrow = screen.width < 520;
     // 通用弹窗不小于 kOverlayMinWidth（技能详情/确认框不再缩成一小团），
     // 但绝不超出屏幕 94%。
     final double wanted = width < kOverlayMinWidth ? kOverlayMinWidth : width;
-    final double w = wanted > screen.width * 0.94 ? screen.width * 0.94 : wanted;
+    final double w = narrow
+        ? screen.width - 16
+        : (wanted > screen.width * 0.94 ? screen.width * 0.94 : wanted);
     // 手机横屏可用高度只有 360~430dp：短屏取屏高 86%，桌面仍为 64%。
     final double hFraction = screen.height < 600 ? 0.86 : 0.64;
     final double h = height ?? (screen.height * hFraction).clamp(240.0, kOverlayMaxHeight);
@@ -437,9 +441,9 @@ class OverlayShell extends StatelessWidget {
             children: <Widget>[
               // 头部：固定 58 高，标题 + 副标题 + 右侧附件
               SizedBox(
-                height: 58,
+                height: narrow ? 50 : 58,
                 child: Padding(
-                  padding: const EdgeInsets.only(left: 18, right: 10),
+                  padding: EdgeInsets.only(left: narrow ? 12 : 18, right: 10),
                   child: Row(
                     children: <Widget>[
                       Expanded(
@@ -453,9 +457,9 @@ class OverlayShell extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 color: accent,
-                                fontSize: 20,
+                                fontSize: narrow ? 16 : 20,
                                 fontWeight: FontWeight.w900,
-                                letterSpacing: 2,
+                                letterSpacing: narrow ? 1 : 2,
                               ),
                             ),
                             if (subtitle != null && subtitle!.isNotEmpty)
@@ -465,9 +469,9 @@ class OverlayShell extends StatelessWidget {
                                   subtitle!,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     color: kOverlayMuted,
-                                    fontSize: 12.5,
+                                    fontSize: narrow ? 11 : 12.5,
                                   ),
                                 ),
                               ),
@@ -483,27 +487,49 @@ class OverlayShell extends StatelessWidget {
               // 主体：单一滚动区（禁止再嵌套第二个滚动容器）
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+                  padding: narrow
+                      ? const EdgeInsets.fromLTRB(12, 10, 12, 10)
+                      : const EdgeInsets.fromLTRB(20, 16, 20, 16),
                   child: child,
                 ),
               ),
               if (actions.isNotEmpty) ...<Widget>[
                 Container(height: 1, color: kOverlayGoldDim),
                 SizedBox(
-                  height: 58,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: <Widget>[
-                      for (int i = 0; i < actions.length; i++)
-                        Padding(
-                          padding: EdgeInsets.only(
-                            left: 10,
-                            right: i == actions.length - 1 ? 16 : 0,
+                  height: narrow ? 56 : 58,
+                  child: narrow
+                      ? Center(
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            reverse: true,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                for (int i = 0; i < actions.length; i++)
+                                  Padding(
+                                    padding: EdgeInsets.only(
+                                      left: i == 0 ? 0 : 8,
+                                    ),
+                                    child: actions[i],
+                                  ),
+                              ],
+                            ),
                           ),
-                          child: actions[i],
+                        )
+                      : Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: <Widget>[
+                            for (int i = 0; i < actions.length; i++)
+                              Padding(
+                                padding: EdgeInsets.only(
+                                  left: 10,
+                                  right: i == actions.length - 1 ? 16 : 0,
+                                ),
+                                child: actions[i],
+                              ),
+                          ],
                         ),
-                    ],
-                  ),
                 ),
               ],
             ],

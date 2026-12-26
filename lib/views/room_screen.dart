@@ -2,13 +2,16 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../models/hero_model.dart';
+import '../models/hero_tier.dart';
 import '../models/room_member_model.dart';
 import '../network/command.dart';
 import '../network/packet.dart';
 import '../network/socket_service.dart';
 import '../services/user_service.dart';
+import '../utils/screen_layout.dart';
 import 'hero_select_screen.dart';
 
+import 'components/global_overlay.dart';
 import 'hero_book_screen.dart';
 import 'lobby_screen.dart';
 
@@ -41,6 +44,13 @@ class _RoomScreenState extends State<RoomScreen> {
 
   /// 房主设置的「出牌/响应思考时间」（秒）；0 = 不限时（测试模式）。
   int _responseSeconds = 25;
+
+  /// 房间配置（ROOM_SYNC 第 9~12 段）：将池档位 / 牌堆份数 / 扩展包 / 扩展包元数据。
+  Set<String> _allowedTiers = {'BOSS', 'S', 'A', 'B', 'C'};
+  int _deckCopies = 1;
+  Set<String> _deckPacks = {'STANDARD'};
+  List<_DeckPackMeta> _deckPackMetas = const [];
+  final ValueNotifier<int> _roomConfigRev = ValueNotifier<int>(0);
   List<RoomMemberModel> _members = [];
   final ValueNotifier<List<HeroModel>> _candidates = ValueNotifier<List<HeroModel>>(const []);
   final Set<String> _avatarRequested = <String>{};
@@ -161,6 +171,7 @@ class _RoomScreenState extends State<RoomScreen> {
     _subscription?.cancel();
     _swapTimer?.cancel();
     _candidates.dispose();
+    _roomConfigRev.dispose();
     super.dispose();
   }
 
@@ -180,6 +191,27 @@ class _RoomScreenState extends State<RoomScreen> {
     if (parts.length > 7 && parts[7].trim().isNotEmpty) {
       _responseSeconds = int.tryParse(parts[7].trim()) ?? _responseSeconds;
     }
+    // 第 9~12 段：将池档位（逗号分隔）、牌堆份数、扩展包（逗号分隔）、扩展包元数据
+    if (parts.length > 8 && parts[8].trim().isNotEmpty) {
+      _allowedTiers = parts[8]
+          .split(',')
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty)
+          .toSet();
+    }
+    if (parts.length > 9 && parts[9].trim().isNotEmpty) {
+      _deckCopies = (int.tryParse(parts[9].trim()) ?? _deckCopies).clamp(1, 3);
+    }
+    if (parts.length > 10 && parts[10].trim().isNotEmpty) {
+      _deckPacks = parts[10]
+          .split(',')
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty)
+          .toSet();
+    }
+    if (parts.length > 11) {
+      _deckPackMetas = _DeckPackMeta.parseAll(parts[11]);
+    }
 
     final memRaw = parts.length > 5 ? parts[5].trim() : "";
     _members = memRaw.isEmpty
@@ -189,6 +221,7 @@ class _RoomScreenState extends State<RoomScreen> {
             .map((t) => RoomMemberModel.parse(t))
             .whereType<RoomMemberModel>()
             .toList();
+    _roomConfigRev.value++;
   }
 
   void _setMode(String modeKey) {
@@ -298,6 +331,259 @@ class _RoomScreenState extends State<RoomScreen> {
     );
   }
 
+  // ==================== 房间配置：将池与牌堆 ====================
+
+  void _openRoomConfig() {
+    GlobalOverlays.instance.push<void>(
+      (_) => OverlayShell(
+        title: '房间配置 · 将池与牌堆',
+        subtitle: '仅房主可修改，改动会实时同步给房间内所有玩家',
+        width: 720,
+        height: 600,
+        actions: [
+          OverlayButton(
+            label: '关闭',
+            width: 108,
+            onTap: () => GlobalOverlays.instance.pop<void>(),
+          ),
+        ],
+        child: ValueListenableBuilder<int>(
+          valueListenable: _roomConfigRev,
+          builder: (context, _, __) => _buildRoomConfigBody(),
+        ),
+      ),
+      name: 'room:config',
+      scrim: true,
+    );
+  }
+
+  Widget _buildRoomConfigBody() {
+    final isHost = widget.playerId == _hostId;
+    return SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            isHost ? '你是房主：点击下方选项即可修改。' : '仅房主可修改（当前为只读）。',
+            style: TextStyle(
+                color: isHost ? const Color(0xFFFFD9A0) : Colors.white38,
+                fontSize: 12),
+          ),
+          const SizedBox(height: 14),
+          _buildTierSection(isHost),
+          const SizedBox(height: 18),
+          Container(height: 1, color: const Color(0x33D4AF37)),
+          const SizedBox(height: 14),
+          _buildDeckSection(isHost),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTierSection(bool isHost) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('将池筛选（武将强度档位）',
+            style: TextStyle(
+                color: Color(0xFFFFE08A), fontSize: 14, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 4),
+        const Text('多选允许出场的强度档位；修改后会自动替换不合规的已选武将，并重新抽取各玩家候选。',
+            style: TextStyle(color: Colors.white54, fontSize: 12)),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final tier in HeroTiers.displayOrder)
+              _configChip(
+                label: '${tier.label} ${tier.tag}',
+                selected: _allowedTiers.contains(tier.tag),
+                enabled: isHost,
+                onTap: () => _toggleTier(tier.tag),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDeckSection(bool isHost) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('牌堆配置',
+            style: TextStyle(
+                color: Color(0xFFFFE08A), fontSize: 14, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 8),
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            const Text('初始牌堆份数：',
+                style: TextStyle(color: Colors.white70, fontSize: 13)),
+            _configStepButton('-',
+                isHost && _deckCopies > 1 ? () => _sendRoomConfig(copies: _deckCopies - 1) : null),
+            Text('$_deckCopies 份 · 共 ${_deckCopies * 160} 张',
+                style: const TextStyle(
+                    color: Color(0xFFFFD9A0), fontSize: 13, fontWeight: FontWeight.w700)),
+            _configStepButton('+',
+                isHost && _deckCopies < 3 ? () => _sendRoomConfig(copies: _deckCopies + 1) : null),
+            const Text('（每份 = 标准军争 160 张，最多 3 份）',
+                style: TextStyle(color: Colors.white38, fontSize: 11)),
+          ],
+        ),
+        const SizedBox(height: 14),
+        const Text('牌堆扩展包（模块化开关；后续新增扩展包会自动出现在这里）',
+            style: TextStyle(color: Colors.white54, fontSize: 12)),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            if (_deckPackMetas.isEmpty)
+              _configChip(label: '标准军争（必选）', selected: true, enabled: false),
+            for (final meta in _deckPackMetas)
+              _configChip(
+                label: meta.required ? '${meta.label}（必选）' : meta.label,
+                selected: _deckPacks.contains(meta.key),
+                enabled: isHost && !meta.required,
+                onTap: meta.required ? null : () => _togglePack(meta.key),
+                tooltip: meta.description,
+              ),
+          ],
+        ),
+        if (isHost) ...[
+          const SizedBox(height: 14),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OverlayButton(
+              label: '重置为默认',
+              width: 132,
+              onTap: _resetRoomConfig,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _configChip({
+    required String label,
+    required bool selected,
+    required bool enabled,
+    VoidCallback? onTap,
+    String? tooltip,
+  }) {
+    final bool mobile = ScreenLayout.isPortraitMobile(context);
+    final chip = InkWell(
+      onTap: enabled ? onTap : null,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: 14, vertical: mobile ? 11 : 8),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF5A3E12) : const Color(0x22FFFFFF),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+              color: selected ? const Color(0xFFE0B655) : const Color(0x33FFFFFF)),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: enabled ? Colors.white : Colors.white54,
+            fontSize: 13,
+            fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+          ),
+        ),
+      ),
+    );
+    return tooltip == null || tooltip.isEmpty ? chip : Tooltip(message: tooltip, child: chip);
+  }
+
+  Widget _configStepButton(String label, VoidCallback? onTap) {
+    final enabled = onTap != null;
+    final bool mobile = ScreenLayout.isPortraitMobile(context);
+    final double side = mobile ? 42 : 30;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        width: side,
+        height: side,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: const Color(0x22FFFFFF),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+              color: enabled ? const Color(0x88D4AF37) : const Color(0x22FFFFFF)),
+        ),
+        child: Text(label,
+            style: TextStyle(
+                color: enabled ? const Color(0xFFFFE0B2) : Colors.white24,
+                fontSize: 16,
+                fontWeight: FontWeight.bold)),
+      ),
+    );
+  }
+
+  void _toggleTier(String tag) {
+    final next = Set<String>.of(_allowedTiers);
+    if (next.contains(tag)) {
+      if (next.length <= 1) {
+        _toastHint('将池至少保留一个强度档位');
+        return;
+      }
+      next.remove(tag);
+    } else {
+      next.add(tag);
+    }
+    _sendRoomConfig(tiers: next);
+  }
+
+  void _togglePack(String key) {
+    final next = Set<String>.of(_deckPacks);
+    if (next.contains(key)) {
+      next.remove(key);
+    } else {
+      next.add(key);
+    }
+    _sendRoomConfig(packs: next);
+  }
+
+  void _resetRoomConfig() {
+    _sendRoomConfig(
+      tiers: {'BOSS', 'S', 'A', 'B', 'C'},
+      copies: 1,
+      packs: {'STANDARD'},
+    );
+  }
+
+  void _toastHint(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(text), duration: const Duration(seconds: 2)),
+    );
+  }
+
+  void _sendRoomConfig({Set<String>? tiers, int? copies, Set<String>? packs}) {
+    final parts = <String>[];
+    if (tiers != null) {
+      final ordered = HeroTiers.displayOrder
+          .where((t) => tiers.contains(t.tag))
+          .map((t) => t.tag);
+      parts.add('tiers=${ordered.join(',')}');
+    }
+    if (copies != null) parts.add('deck=$copies');
+    if (packs != null) parts.add('packs=${packs.join(',')}');
+    if (parts.isEmpty) return;
+    _socket.sendPacket(Packet(
+      command: Command.SET_ROOM_CONFIG,
+      senderId: widget.playerId,
+      data: parts.join('|'),
+    ));
+  }
+
   void _leaveRoom() {
     _socket.sendPacket(Packet(command: Command.LEAVE_ROOM, senderId: widget.playerId, data: "LEAVE"));
     _backToLobby();
@@ -311,8 +597,292 @@ class _RoomScreenState extends State<RoomScreen> {
     ));
   }
 
+  /// ==================== 竖屏手机端（安卓）适配 ====================
+
+  /// 竖屏专用顶栏：房间名/房间号一行，设置与添加 AI 收进图标按钮。
+  PreferredSizeWidget _buildMobileAppBar(bool isHost) {
+    return AppBar(
+      backgroundColor: const Color(0xFF24252E),
+      elevation: 0,
+      leading: IconButton(
+        icon: const Icon(Icons.arrow_back, color: Colors.redAccent),
+        tooltip: '退出房间',
+        onPressed: _leaveRoom,
+      ),
+      titleSpacing: 0,
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            _roomName.isEmpty ? '房间 $_roomId' : _roomName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '房间号 $_roomId · ${_members.length}/$_maxPlayers 人 · $_modeLabel',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 10.5, color: Colors.white60),
+          ),
+        ],
+      ),
+      actions: [
+        IconButton(
+          tooltip: '将池/牌堆',
+          icon: const Icon(Icons.tune, color: Color(0xFFFFD9A0)),
+          onPressed: _openRoomConfig,
+        ),
+        if (isHost)
+          IconButton(
+            tooltip: '添加AI人机',
+            icon: Icon(Icons.smart_toy,
+                color: _members.length < _maxPlayers
+                    ? Colors.cyanAccent
+                    : Colors.white24),
+            onPressed: _members.length < _maxPlayers
+                ? () {
+                    _socket.sendPacket(Packet(
+                        command: Command.ADD_AI,
+                        senderId: widget.playerId,
+                        data: "ADD_AI"));
+                  }
+                : null,
+          ),
+      ],
+    );
+  }
+
+  /// 将池摘要（竖屏摘要行使用）。
+  String _tierSummaryText() {
+    final List<String> parts = <String>[];
+    for (final tier in HeroTiers.displayOrder) {
+      if (_allowedTiers.contains(tier.tag)) parts.add(tier.label);
+    }
+    if (parts.length == HeroTiers.displayOrder.length) return '全档';
+    return parts.isEmpty ? '未选择' : parts.join('/');
+  }
+
+  /// 牌堆扩展包摘要（竖屏摘要行使用）。
+  String _packSummaryText() {
+    final List<String> labels = <String>[];
+    for (final meta in _deckPackMetas) {
+      if (_deckPacks.contains(meta.key)) labels.add(meta.label);
+    }
+    if (labels.isEmpty) return '标准军争';
+    return labels.join('+');
+  }
+
+  /// 竖屏紧凑小胶囊（最小热区 40dp 高）。
+  Widget _mobileChip(String label, {bool selected = false, VoidCallback? onTap}) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 40, minWidth: 44),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF5A3E12) : const Color(0x22FFFFFF),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+              color: selected ? const Color(0xFFE0B655) : const Color(0x33FFFFFF)),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: onTap == null ? Colors.white70 : Colors.white,
+            fontSize: 12,
+            fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 竖屏步进按钮（最小热区 44×40）。
+  Widget _mobileStepChip(String label, VoidCallback? onTap) {
+    final bool enabled = onTap != null;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        width: 44,
+        height: 40,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: const Color(0x22FFFFFF),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+              color: enabled ? const Color(0x88D4AF37) : const Color(0x22FFFFFF)),
+        ),
+        child: Text(label,
+            style: TextStyle(
+                color: enabled ? const Color(0xFFFFE0B2) : Colors.white24,
+                fontSize: 18,
+                fontWeight: FontWeight.bold)),
+      ),
+    );
+  }
+
+  /// 竖屏顶部摘要区：将池 / 牌堆 / 模式 / 响应时间 / 图鉴入口。
+  Widget _buildMobileSummary(bool isHost) {
+    return Container(
+      key: const ValueKey('room-mobile-summary'),
+      margin: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E1F27),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0x33FFFFFF)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _mobileChip('将池 ${_tierSummaryText()}', onTap: _openRoomConfig),
+              _mobileChip('牌堆 $_deckCopies 份 · ${_packSummaryText()}', onTap: _openRoomConfig),
+              _mobileChip('候选中 ${_candidates.value.length} 名'),
+            ],
+          ),
+          const SizedBox(height: 6),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                const Text('模式：', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                if (isHost)
+                  for (final entry in _visibleModeLabels.entries)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: _mobileChip(entry.value,
+                          selected: _mode == entry.key,
+                          onTap: () => _setMode(entry.key)),
+                    )
+                else
+                  Padding(
+                    padding: const EdgeInsets.only(right: 10),
+                    child: _mobileChip(_modeLabel),
+                  ),
+                const SizedBox(width: 4),
+                const Text('响应：', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                if (isHost) ...[
+                  _mobileStepChip('-', _responseSeconds > 0 ? () => _bumpResponseSeconds(-5) : null),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 7),
+                    child: Text(
+                      _responseSeconds <= 0 ? '不限时' : '${_responseSeconds}s',
+                      style: const TextStyle(
+                          color: Color(0xFFFFD9A0),
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  _mobileStepChip('+', () => _bumpResponseSeconds(5)),
+                ] else ...[
+                  Text(
+                    _responseSeconds <= 0 ? '不限时' : '${_responseSeconds}s',
+                    style: const TextStyle(
+                        color: Color(0xFFFFD9A0),
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold),
+                  ),
+                ],
+                const SizedBox(width: 8),
+                _mobileChip('武将图鉴', onTap: () => HeroBookScreen.show(context)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 竖屏底部固定按钮：退出房间 + 准备/开始游戏（minHeight 48）。
+  Widget _buildMobileFooter(bool isHost, RoomMemberModel myMember) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: const BoxDecoration(
+        color: Color(0xFF24252E),
+        border: Border(top: BorderSide(color: Color(0x22FFFFFF))),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                  foregroundColor: Colors.redAccent,
+                  side: const BorderSide(color: Color(0x66FF5252)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                icon: const Icon(Icons.exit_to_app, size: 18),
+                label: const Text('退出房间', style: TextStyle(fontWeight: FontWeight.w700)),
+                onPressed: _leaveRoom,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 2,
+              child: isHost
+                  ? ElevatedButton.icon(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.amber[800],
+                        minimumSize: const Size.fromHeight(48),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                      ),
+                      icon: const Icon(Icons.play_arrow_rounded, size: 22),
+                      label: const Text('开始游戏',
+                          style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold)),
+                      onPressed: () {
+                        _socket.sendPacket(Packet(
+                            command: Command.START_GAME,
+                            senderId: widget.playerId,
+                            data: "START"));
+                      },
+                    )
+                  : ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor:
+                            myMember.isReady ? Colors.grey[700] : Colors.green[700],
+                        minimumSize: const Size.fromHeight(48),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10)),
+                      ),
+                      onPressed: () {
+                        _socket.sendPacket(Packet(
+                            command: Command.TOGGLE_READY,
+                            senderId: widget.playerId,
+                            data: "TOGGLE"));
+                      },
+                      child: Text(myMember.isReady ? '取消准备' : '准备就绪',
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold)),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final bool mobile = ScreenLayout.isPortraitMobile(context);
     final isHost = widget.playerId == _hostId;
     final RoomMemberModel myMember = _members.firstWhere(
       (m) => m.id == widget.playerId,
@@ -322,7 +892,7 @@ class _RoomScreenState extends State<RoomScreen> {
 
     return Scaffold(
       backgroundColor: const Color(0xFF181920),
-      appBar: AppBar(
+      appBar: mobile ? _buildMobileAppBar(isHost) : AppBar(
         title: Text(
             '$_roomName ($_roomId)  [$_modeLabel · ${_members.length}/$_maxPlayers 人 · '
             '响应${_responseSeconds <= 0 ? '不限时' : '${_responseSeconds}s'}]'),
@@ -333,6 +903,15 @@ class _RoomScreenState extends State<RoomScreen> {
           onPressed: _leaveRoom,
         ),
         actions: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2.0),
+            child: TextButton.icon(
+              icon: const Icon(Icons.tune, size: 16, color: Color(0xFFFFD9A0)),
+              label: const Text('将池/牌堆',
+                  style: TextStyle(color: Color(0xFFFFD9A0), fontSize: 12)),
+              onPressed: _openRoomConfig,
+            ),
+          ),
           if (isHost && _members.length < _maxPlayers)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4.0, vertical: 8.0),
@@ -359,14 +938,15 @@ class _RoomScreenState extends State<RoomScreen> {
           Positioned.fill(
             child: Column(
         children: [
+          if (mobile) _buildMobileSummary(isHost),
           Expanded(
             child: GridView.builder(
-              padding: const EdgeInsets.all(16),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 4,
-                childAspectRatio: 0.82,
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
+              padding: EdgeInsets.all(mobile ? 12 : 16),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: mobile ? 2 : 4,
+                childAspectRatio: mobile ? 1.05 : 0.82,
+                crossAxisSpacing: mobile ? 10 : 16,
+                mainAxisSpacing: mobile ? 10 : 16,
               ),
               itemCount: _maxPlayers,
               itemBuilder: (context, idx) {
@@ -486,7 +1066,9 @@ class _RoomScreenState extends State<RoomScreen> {
               },
             ),
           ),
-          Container(
+          mobile
+              ? _buildMobileFooter(isHost, myMember)
+              : Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
             color: const Color(0xFF24252E),
             child: Row(
@@ -597,7 +1179,7 @@ class _RoomScreenState extends State<RoomScreen> {
         Positioned(
           left: 0,
           right: 0,
-          bottom: 86,
+          bottom: mobile ? 78 : 86,
           child: Center(child: _buildSwapBar()),
         ),
       ],
@@ -639,11 +1221,12 @@ class _RoomScreenState extends State<RoomScreen> {
   }
 
   Widget _swapButton(String label, Color color, VoidCallback onTap) {
+    final bool mobile = ScreenLayout.isPortraitMobile(context);
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 74,
-        height: 32,
+        width: mobile ? 84 : 74,
+        height: mobile ? 42 : 32,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: color,
@@ -655,6 +1238,38 @@ class _RoomScreenState extends State<RoomScreen> {
                 color: Color(0xFFF0E3C2), fontSize: 13, fontWeight: FontWeight.w700)),
       ),
     );
+  }
+}
+
+/// 牌堆扩展包元数据（来自服务端 ROOM_SYNC 第 12 段：`key~名称~必选1/0~说明`）。
+class _DeckPackMeta {
+  final String key;
+  final String label;
+  final bool required;
+  final String description;
+
+  const _DeckPackMeta({
+    required this.key,
+    required this.label,
+    required this.required,
+    required this.description,
+  });
+
+  static List<_DeckPackMeta> parseAll(String raw) {
+    final out = <_DeckPackMeta>[];
+    for (final token in raw.split(';')) {
+      final t = token.trim();
+      if (t.isEmpty) continue;
+      final sp = t.split('~');
+      if (sp.length < 3) continue;
+      out.add(_DeckPackMeta(
+        key: sp[0].trim(),
+        label: sp[1].trim(),
+        required: sp[2].trim() == '1',
+        description: sp.length > 3 ? sp.sublist(3).join('~') : '',
+      ));
+    }
+    return out;
   }
 }
 

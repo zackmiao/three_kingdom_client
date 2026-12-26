@@ -72,6 +72,19 @@ class HeroTiers {
     '谋周瑜': HeroTier.weak,
     '谋贾诩': HeroTier.weak,
     '谋张角': HeroTier.weak,
+    '界曹操': HeroTier.weak,
+    '神吕蒙': HeroTier.weak,
+    '神太史慈': HeroTier.weak,
+    '神孙策': HeroTier.weak,
+    '麴义': HeroTier.weak,
+    '神陆逊': HeroTier.weak,
+    // 武·陆逊：强度档位统一为「中」
+    '武·陆逊': HeroTier.medium,
+    '武·皇甫嵩': HeroTier.medium,
+    '武·张飞': HeroTier.medium,
+    '武·关羽': HeroTier.medium,
+    '武·陆抗': HeroTier.medium,
+    '武·诸葛亮': HeroTier.medium,
   };
 
   /// 扩展包 → 默认档位

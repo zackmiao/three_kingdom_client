@@ -8,6 +8,7 @@ import '../models/card_model.dart';
 import '../models/changshi.dart';
 import '../models/global_aura.dart';
 import '../models/hand_order.dart';
+import '../models/hand_filter.dart';
 import '../models/player_mark.dart';
 import '../models/opponent_model.dart';
 import '../models/pindian_data.dart';
@@ -61,6 +62,8 @@ import 'game/game_log_parser.dart';
 import 'lobby_screen.dart';
 import 'room_screen.dart';
 import 'ui_scale.dart';
+import '../utils/screen_layout.dart';
+import 'components/hero_portrait.dart';
 part 'game/game_room_packets.dart';
 part 'game/game_room_effects.dart';
 part 'game/game_room_state.dart';
@@ -70,6 +73,7 @@ part 'game/game_room_panels.dart';
 part 'game/game_room_widgets.dart';
 part 'game/game_room_roles.dart';
 part 'game/debug_toolbar.dart';
+part 'game/game_room_mobile.dart';
 
 class GameRoomScreen extends StatefulWidget {
   final String playerId;
@@ -124,6 +128,53 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       _applyLocalOrder(_handCards, _localCardOrder);
   List<CardModel> get _orderedStarCards =>
       _applyLocalOrder(_starCards, _localStarOrder);
+
+  /// 手牌「搜牌 / 分类视图」：只影响显示，不改动服务端手牌与 `card.index`。
+  bool _handSearchOpen = false;
+  HandFilterKind _handFilter = HandFilterKind.all;
+  String _handQuery = '';
+  final TextEditingController _handQueryCtrl = TextEditingController();
+
+  /// 当前可见手牌：退出检索 = 完整手牌；检索中 = 分类 + 关键字过滤后的子集。
+  List<CardModel> get _visibleHandCards {
+    if (!_handSearchOpen) return _orderedHandCards;
+    return HandFilter.apply(_orderedHandCards, _handFilter, _handQuery);
+  }
+
+  /// 是否处于「过滤掉部分手牌」的状态（此时禁理牌/滑动多选，避免隐藏的牌被拖乱）。
+  bool get _handFiltering =>
+      _handSearchOpen &&
+      (_handFilter != HandFilterKind.all || _handQuery.trim().isNotEmpty);
+
+  void _toggleHandSearch() {
+    _refresh(() {
+      _handSearchOpen = !_handSearchOpen;
+      if (!_handSearchOpen) {
+        _handFilter = HandFilterKind.all;
+        _handQuery = '';
+        _handQueryCtrl.clear();
+      }
+    });
+  }
+
+  void _closeHandSearch() {
+    if (!_handSearchOpen) return;
+    _refresh(() {
+      _handSearchOpen = false;
+      _handFilter = HandFilterKind.all;
+      _handQuery = '';
+      _handQueryCtrl.clear();
+    });
+  }
+
+  void _setHandFilter(HandFilterKind kind) {
+    _refresh(() => _handFilter = kind);
+  }
+
+  void _setHandQuery(String value) {
+    if (_handQuery == value) return;
+    _refresh(() => _handQuery = value);
+  }
 
   List<CardModel> _applyLocalOrder(List<CardModel> cards, List<int> order) =>
       HandOrder.apply(cards, order);
@@ -188,6 +239,11 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   /// 【通用使命技失败】自己已失败的使命技名（服务端 SYNC_STATE `FAILEDMISSIONS:` 段），
   /// 在身份标签正下方以暗灰小铭牌展示（如 火计 / 除害）。
   List<String> _failedMissions = <String>[];
+
+  /// 【防御距离技能加成】其他角色计算与自己的距离 +X（服务端 SYNC_STATE `EXTRA_DEF:` 段，
+  /// 由 DefenseDistance 统一汇总，如公孙康【据辽】、星黄忠【势敌·阴】）。
+  /// 防御马槽位未装备时直接显示 +X，已装备时与马的 +y 合并显示为 +(X+y)。
+  int _extraDefDistance = 0;
 
   /// 每个座位首次同步时的技能名基线（用于区分初始技能与「后获得」的衍生技）。
   final Map<String, Set<String>> _skillBaseline = <String, Set<String>>{};
@@ -424,7 +480,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
   bool _isRenDeMode = false;
   bool _isZhiHengMode = false;
   bool _isChuHaiMode = false;
-  String? _activeSkill; // 谋攻篇主动技：武圣 / 乱击 / 突袭 / 国色 / 明策 / 反间 / 据守 ...
+  String? _activeSkill; // 谋攻篇主动技：武圣 / 乱击 / 国色 / 明策 / 反间 / 据守 ...
 
   /// 非选择类（确认型）技能的「选中待确认」态：
   /// 点技能按钮只高亮并点亮底部【确定】，再点【确定】才真正发包，避免一碰就发动（防误触）。
@@ -1048,6 +1104,8 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       ..write(_subHeroes.entries.map((e) => '${e.key}=${e.value}').join(','))
       ..write('|')
       ..write(_failedMissions.join(','))
+      ..write('|')
+      ..write(_extraDefDistance)
       // 十常侍结党：当前亮出的主/副将常侍变化 → 立即切换将面立绘与双将名。
       ..write('|')
       ..write(_changShiMain.entries.map((e) => '${e.key}=${e.value}').join(','))
@@ -1079,7 +1137,9 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
         ..write(o.seatNo)
         ..write(o.subHero)
         ..write(o.resting)
-        ..write(o.failedMissions.join(','));
+        ..write(o.failedMissions.join(','))
+        ..write('|')
+        ..write(o.extraDefDistance);
     }
     return sb.toString();
   }
@@ -1117,6 +1177,10 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
       _isRenDeMode,
       _isZhiHengMode,
       _isChuHaiMode,
+      // 手牌搜牌/分类视图：开关、分类与关键字都纳入签名，触发局部手牌层刷新
+      _handSearchOpen,
+      _handFilter.index,
+      _handQuery,
       _juShouEquips.join(','),
       _isGuanShiFuDiscard,
       _discardEquipKeys.join(','),
@@ -1217,6 +1281,7 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
     _cardSweepTimer?.cancel();
     _countdownTimer?.cancel();
     _secondsVN.dispose();
+    _handQueryCtrl.dispose();
     _aimFromVN.dispose();
     _aimPosVN.dispose();
     _boardRev.dispose();
@@ -1260,6 +1325,11 @@ class _GameRoomScreenState extends State<GameRoomScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // 安卓手机竖屏（9:16 / 20:9）走独立的三段式布局：对手区 / 结算台 / 操控区，
+    // 不再套用 1500×940 的桌面设计基准。Windows 桌面端仍走下方原横屏布局。
+    if (ScreenLayout.isPortraitMobile(context)) {
+      return _buildMobileScaffold();
+    }
     // 根 build 刻意不读取任何对局状态：所有状态变化都通过 _boardRev/_handRev/
     // _promptRev/_fxRev 通知到各自的局部层（见下方各 Layer 组件），
     // 因此弹窗开合 / 悬停 / 倒计时走动 / 手牌点选都不会重建整棵树。

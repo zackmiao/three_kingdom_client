@@ -95,6 +95,11 @@ class TableSeatCard extends StatelessWidget {
   /// 【通用使命技失败】已失败的使命技名称（如 火计 / 除害）：身份标签正下方的暗灰小铭牌。
   final List<String> failedMissions;
 
+  /// 【防御距离技能加成】其他角色计算与该角色的距离 +X（如公孙康【据辽】、
+  /// 星黄忠【势敌·阴】）。未装备防御马且 X>0 时在 +1 马槽位显示 `+X`；
+  /// 已装备防御马时与马自身 +1 合并显示为 `+(X+1)`。默认为 0，不影响其他武将。
+  final int extraDefDistance;
+
   /// 当前回合的倒计时（每秒变化）。只有当前回合的席位卡会订阅它，
   /// 用来在卡框下沿画一条细进度条，替代旧的「出牌阶段思考中…」大胶囊。
   final ValueListenable<int>? turnSeconds;
@@ -156,6 +161,7 @@ class TableSeatCard extends StatelessWidget {
     this.lordTags = const [],
     this.gainedSkills = const [],
     this.failedMissions = const [],
+    this.extraDefDistance = 0,
     this.turnSeconds,
     this.turnTotalSeconds = 0,
     this.equipOverlayScale = 0.85,
@@ -701,9 +707,22 @@ class TableSeatCard extends StatelessWidget {
       }
     }
     final List<EquipStripRow> rows = <EquipStripRow>[];
+    final int extraDef = extraDefDistance > 0 ? extraDefDistance : 0;
     for (final slot in order) {
       final v = parsed[slot];
-      if (v == null) continue;
+      if (v == null) {
+        // 技能提供了额外防御距离但未装备防御马：在 +1 马槽位直接显示 +X，
+        // 提醒玩家该武将拥有「其他角色计算与其距离 +X」的技能（X 为 0 时不留空行）。
+        if (slot == 'DEFENSIVE_HORSE' && extraDef > 0) {
+          rows.add(EquipStripRow(
+            icon: icons[slot]!,
+            slotKey: slot,
+            name: '+$extraDef',
+            tooltip: '防御距离 +$extraDef（技能加成）',
+          ));
+        }
+        continue;
+      }
       final String symbol = switch (v[1]) {
         'SPADE' => '♠',
         'HEART' => '♥',
@@ -711,13 +730,17 @@ class TableSeatCard extends StatelessWidget {
         'DIAMOND' => '♦',
         _ => '',
       };
+      // 已装备防御马：正常显示马名，同时把技能 +x 与马自身 +1 合并为 +(x+1)。
+      final bool isDefHorse = slot == 'DEFENSIVE_HORSE';
+      final bool mergeDef = isDefHorse && extraDef > 0;
       rows.add(EquipStripRow(
         icon: icons[slot]!,
         slotKey: slot,
-        name: v[0],
+        name: mergeDef ? '${v[0]} +${extraDef + 1}' : v[0],
         suitSymbol: symbol,
         point: v[2],
         isRed: v[1] == 'HEART' || v[1] == 'DIAMOND',
+        tooltip: mergeDef ? '${v[0]}：防御距离 +${extraDef + 1}' : null,
       ));
     }
     return rows;

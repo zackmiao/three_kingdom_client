@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../network/command.dart';
 import '../network/packet.dart';
@@ -17,6 +18,7 @@ import '../services/update_service.dart';
 import '../services/file_dialog.dart';
 import '../services/admin_config_store.dart';
 import '../services/admin_service.dart';
+import '../utils/screen_layout.dart';
 import '../config/app_config.dart';
 import '../models/hero_model.dart';
 import '../models/hero_tier.dart';
@@ -33,6 +35,7 @@ part 'lobby/lobby_battle_page.dart';
 part 'lobby/lobby_profile_page.dart';
 part 'lobby/lobby_craft_page.dart';
 part 'lobby/lobby_admin_panel.dart';
+part 'lobby/lobby_feedback_panel.dart';
 
 /// 主大厅：左侧常驻导航边栏 + 右侧主内容区（顶部精简状态栏）。
 ///
@@ -106,6 +109,15 @@ class _LobbyScreenState extends State<LobbyScreen> {
   void _onAdminConfigChanged() {
     if (!mounted) return;
     setState(() {});
+  }
+
+  /// 打开「问题反馈」浮层面板（入口在大厅左侧边栏「制作武将」正下方）。
+  Future<void> _openFeedback() async {
+    final String? msg = await showFeedbackOverlay(
+      Account.instance.name ?? widget.playerName,
+    );
+    if (!mounted) return;
+    if (msg != null) _toast(msg);
   }
 
   _ModeInfo get _curMode => _modes.firstWhere((m) => m.key == _mode, orElse: () => _modes.first);
@@ -436,6 +448,8 @@ class _LobbyScreenState extends State<LobbyScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // 手机竖屏：底部导航 + 顶部紧凑入口；桌面端保持左侧常驻边栏。
+    if (ScreenLayout.isPortraitMobile(context)) return _buildMobileScaffold();
     return Scaffold(
       backgroundColor: const Color(0xFF0B0806),
       body: Stack(
@@ -456,6 +470,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
                         width: sidebarW,
                         onAdmin: _openAdmin,
                         adminOpen: _adminOpen,
+                        onFeedback: _openFeedback,
                       ),
                       if (_adminOpen)
                         SizedBox(
@@ -488,6 +503,170 @@ class _LobbyScreenState extends State<LobbyScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// 手机竖屏大厅：顶部紧凑栏（管理员 / 问题反馈 / 设置）+ 中部内容 + 底部四页导航。
+  /// 管理面板在窄屏改为全屏浮层，保留全部条目与保存按钮。
+  Widget _buildMobileScaffold() {
+    return Scaffold(
+      backgroundColor: const Color(0xFF0B0806),
+      body: Stack(
+        children: [
+          const Positioned.fill(child: _LobbyBackdrop()),
+          Positioned.fill(
+            child: SafeArea(
+              child: Column(
+                children: [
+                  _buildMobileTopBar(),
+                  Expanded(child: _buildTabContent()),
+                  _buildMobileBottomNav(),
+                ],
+              ),
+            ),
+          ),
+          if (_adminOpen)
+            Positioned.fill(
+              child: ColoredBox(
+                color: const Color(0xF70B0806),
+                child: SafeArea(
+                  child: _AdminSidebarPanel(
+                    onClose: () => setState(() => _adminOpen = false),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMobileTopBar() {
+    Widget action({
+      required IconData icon,
+      required String tooltip,
+      required VoidCallback onTap,
+      Color color = _kLobbyMuted,
+    }) {
+      return IconButton(
+        tooltip: tooltip,
+        onPressed: onTap,
+        icon: Icon(icon, size: 22, color: color),
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+      );
+    }
+
+    return Container(
+      height: 52,
+      padding: const EdgeInsets.only(left: 14, right: 4),
+      decoration: const BoxDecoration(
+        color: Color(0xCC0C0906),
+        border: Border(bottom: BorderSide(color: _kLobbyGoldLine)),
+      ),
+      child: ValueListenableBuilder<int>(
+        valueListenable: _tab,
+        builder: (context, tab, _) {
+          return Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _tabTitles[tab],
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: _kLobbyText,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.2,
+                  ),
+                ),
+              ),
+              AnimatedBuilder(
+                animation: AdminConfigStore.instance,
+                builder: (context, _) {
+                  final bool admin = AdminConfigStore.instance.isAdmin;
+                  return action(
+                    icon: Icons.admin_panel_settings_outlined,
+                    tooltip: admin ? '管理员面板' : '管理员认证',
+                    onTap: _openAdmin,
+                    color: admin ? _kLobbyGold : _kLobbyMuted,
+                  );
+                },
+              ),
+              action(
+                icon: Icons.feedback_outlined,
+                tooltip: '问题反馈',
+                onTap: _openFeedback,
+              ),
+              action(
+                icon: Icons.settings_outlined,
+                tooltip: '设置',
+                onTap: () => SettingsDialog.show(context),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildMobileBottomNav() {
+    const List<IconData> icons = <IconData>[
+      Icons.sports_esports_outlined,
+      Icons.menu_book_outlined,
+      Icons.person_outline,
+      Icons.handyman_outlined,
+    ];
+    return Container(
+      decoration: const BoxDecoration(
+        color: Color(0xE60C0906),
+        border: Border(top: BorderSide(color: _kLobbyGoldLine)),
+      ),
+      child: ValueListenableBuilder<int>(
+        valueListenable: _tab,
+        builder: (context, tab, _) {
+          return Row(
+            children: [
+              for (int i = 0; i < _tabTitles.length; i++)
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    selected: tab == i,
+                    label: _tabTitles[i],
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _setTab(i),
+                      child: SizedBox(
+                        height: 54,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(icons[i],
+                                size: 22,
+                                color: tab == i ? _kLobbyGold : _kLobbyMuted),
+                            const SizedBox(height: 2),
+                            Text(
+                              _tabTitles[i],
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: tab == i ? _kLobbyGold : _kLobbyMuted,
+                                fontSize: 10.5,
+                                fontWeight:
+                                    tab == i ? FontWeight.w800 : FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }

@@ -38,6 +38,10 @@ class OpponentModel {
   /// 【通用使命技失败】已失败的使命技名（服务端 OPPONENTS 第 23 位，逗号分隔或 `-`）。
   final List<String> failedMissions;
 
+  /// 【防御距离技能加成】其他角色计算与该角色的距离 +X（服务端 OPPONENTS 第 24 位，
+  /// 如公孙康【据辽】、星黄忠【势敌·阴】）。不含防御马本身的 +y。
+  final int extraDefDistance;
+
   OpponentModel({
     required this.id,
     required this.name,
@@ -62,17 +66,19 @@ class OpponentModel {
     this.subHero = '',
     this.resting = false,
     this.failedMissions = const <String>[],
+    this.extraDefDistance = 0,
   });
 
   static OpponentModel? parse(String token) {
     if (token.trim().isEmpty) return null;
     final p = token.split('#');
     if (p.length < 8) return null;
-    // 追加字段（下标本 20 起）：20 = 副将名，21 = 休整标志，22 = 失败使命技列表（逗号分隔）。
-    // 保持宽容：老服务端可能省略末尾字段，也兼容「1 = 休整 / 其它文本 = 副将」的旧宽容格式。
+    // 追加字段（下标 20 起）：20 = 副将名，21 = 休整标志，22 = 失败使命技列表（逗号分隔），
+    // 23 = 技能提供的防御距离加成 extraDefDistance（可选，老服务端省略视为 0）。
     String subHero = '';
     bool resting = false;
     String failedRaw = '';
+    int extraDefDistance = 0;
     for (int i = 20; i < p.length; i++) {
       final String t = p[i].trim();
       if (i == 20) {
@@ -94,6 +100,11 @@ class OpponentModel {
       }
       if (i == 22) {
         if (t.isNotEmpty && t != '-') failedRaw = t;
+        continue;
+      }
+      if (i == 23) {
+        extraDefDistance = int.tryParse(t) ?? 0;
+        if (extraDefDistance < 0) extraDefDistance = 0;
         continue;
       }
       if (t.isEmpty || t == '-') continue;
@@ -140,6 +151,7 @@ class OpponentModel {
       subHero: subHero,
       resting: resting,
       failedMissions: failedMissions,
+      extraDefDistance: extraDefDistance,
     );
   }
 

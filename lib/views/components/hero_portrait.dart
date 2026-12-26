@@ -47,6 +47,18 @@ const Map<String, String> heroAssetIds = {
   '星黄忠': 'xinghuangzhong',
   '神甘宁': 'shenganning',
   '花鬘': 'huaman',
+  '界曹操': 'jiecaocao',
+  '神吕蒙': 'shenlvmeng',
+  '神太史慈': 'shentaishici',
+  '神孙策': 'shensunce',
+  '神陆逊': 'shenluxun',
+  '麴义': 'quyi',
+  '武·陆逊': 'wuluxun',
+  '武·皇甫嵩': 'wuhuangfusong',
+  '武·张飞': 'wuzhangfei',
+  '武·关羽': 'wuguanyu',
+  '武·陆抗': 'wulukang',
+  '武·诸葛亮': 'wuzhugeliang',
   // 十常侍·【党锢】结党后亮出的主/副将常侍（子目录原画）。
   // 结党浮层候选里的 hero 字段是常侍牌（技能）名，`[changShiPersonOf]` 会解析成人名再查表。
   '张让': 'shichangshi/zhangrang',

@@ -13,6 +13,7 @@ class _LobbySidebar extends StatelessWidget {
     required this.width,
     required this.onAdmin,
     required this.adminOpen,
+    required this.onFeedback,
   });
 
   final ValueListenable<int> tab;
@@ -26,6 +27,9 @@ class _LobbySidebar extends StatelessWidget {
 
   /// 管理面板当前是否展开（用于选中态）。
   final bool adminOpen;
+
+  /// 点击【问题反馈】（入口位于「制作武将」正下方），打开反馈面板。
+  final VoidCallback onFeedback;
 
   static const List<_LobbyNavData> _items = <_LobbyNavData>[
     _LobbyNavData('对战大厅', Icons.sports_esports_outlined),
@@ -59,6 +63,12 @@ class _LobbySidebar extends StatelessWidget {
                         selected: selected == i,
                         onTap: () => onSelect(i),
                       ),
+                    // 问题反馈入口：紧跟在「制作武将」正下方（不影响 _tab 选中态）
+                    _LobbyNavItem(
+                      data: const _LobbyNavData('问题反馈', Icons.feedback_outlined),
+                      selected: false,
+                      onTap: onFeedback,
+                    ),
                     Container(
                       height: 1,
                       margin: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),

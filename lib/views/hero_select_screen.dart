@@ -11,6 +11,7 @@ import '../services/admin_config_store.dart';
 import '../services/audio_service.dart';
 import '../network/packet.dart';
 import '../network/socket_service.dart';
+import '../utils/screen_layout.dart';
 import 'components/global_overlay.dart';
 import 'components/hero_portrait.dart';
 import 'game_room_screen.dart';
@@ -682,11 +683,343 @@ class _HeroSelectScreenState extends State<HeroSelectScreen> {
         _ => Icons.help_outline_rounded,
       };
 
+  // ==================== 竖屏手机端（安卓）适配 ====================
+
+  Widget _buildMobileBody() {
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF3B2316), Color(0xFF1E130C), Color(0xFF0B0705)],
+          stops: [0.0, 0.52, 1.0],
+        ),
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment(0, -1.05),
+                  radius: 0.95,
+                  colors: [Color(0x55C98A3C), Color(0x00C98A3C)],
+                ),
+              ),
+            ),
+          ),
+          const IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: Alignment.center,
+                  radius: 1.15,
+                  colors: [Color(0x00000000), Color(0xAA000000)],
+                  stops: [0.62, 1.0],
+                ),
+              ),
+            ),
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+              child: Column(
+                children: [
+                  ValueListenableBuilder<int>(
+                    valueListenable: _controlsRev,
+                    builder: (_, __, ___) => _buildMobileIdentityHeader(),
+                  ),
+                  const SizedBox(height: 6),
+                  ValueListenableBuilder<int>(
+                    valueListenable: _controlsRev,
+                    builder: (_, __, ___) => _buildOpponentBubbles(),
+                  ),
+                  const SizedBox(height: 4),
+                  Expanded(child: _buildMobileCardArea()),
+                  const SizedBox(height: 8),
+                  ValueListenableBuilder<int>(
+                    valueListenable: _controlsRev,
+                    builder: (_, __, ___) => _buildMobileBottomBar(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 竖屏紧凑铭牌：座次 + 身份/阵营 + 模式进度 + 倒计时。
+  Widget _buildMobileIdentityHeader() {
+    final rc = _roleColor;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildCountdownBar(),
+        const SizedBox(height: 6),
+        Container(
+          padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            gradient: const LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: [Color(0xF224160D), Color(0xF0170E08), Color(0xF2241409)],
+            ),
+            border: Border.all(color: const Color(0x99D4AF37)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Text('你是 ',
+                      style: TextStyle(
+                          color: Color(0xFFD9C7A0), fontSize: 12, fontWeight: FontWeight.w600)),
+                  Text('${_seatNo > 0 ? _seatNo : '?'}',
+                      style: const TextStyle(
+                          color: Color(0xFFFFE08A),
+                          fontSize: 26,
+                          fontWeight: FontWeight.w900,
+                          height: 1.0)),
+                  const Text(' 号位',
+                      style: TextStyle(
+                          color: Color(0xFFFFE08A), fontSize: 14, fontWeight: FontWeight.w800)),
+                  const SizedBox(width: 8),
+                  Container(width: 1, height: 26, color: const Color(0x66D4AF37)),
+                  const SizedBox(width: 8),
+                  Icon(_roleIcon, size: 16, color: rc),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(_roleLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            color: rc, fontSize: 14, fontWeight: FontWeight.w900)),
+                  ),
+                  const Spacer(),
+                  if (_secondsTotal > 0)
+                    ValueListenableBuilder<int>(
+                      valueListenable: _secondsLeftVN,
+                      builder: (_, left, __) => _buildCountdown(left),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text('$_modeLabel · $_progressText',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      color: Color(0xFFF3E3BE), fontSize: 11.5, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 1),
+              Text(_hint.isEmpty ? _seatDetail : '$_seatDetail · $_hint',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Color(0xFFB9A785), fontSize: 10.5)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 竖屏候选区：默认 2 列网格；全量自选（管理员测试模式）沿用搜索网格。
+  Widget _buildMobileCardArea() {
+    if (_heroes.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(
+              width: 46,
+              height: 46,
+              child: CircularProgressIndicator(strokeWidth: 3, color: Color(0xFFFFC107)),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              _phase == 'MAIN_PICK' ? '主公正在选将，请稍候…' : '等待服务端发放候选武将…',
+              style: const TextStyle(color: Colors.white70, fontSize: 15),
+            ),
+          ],
+        ),
+      );
+    }
+    final int count = _heroes.length;
+    if (count > 8) return _buildFullRoster();
+    return LayoutBuilder(builder: (context, box) {
+      const double spacing = 10;
+      final double itemW = (box.maxWidth - spacing) / 2;
+      final double itemH = (itemW / 0.58).clamp(255.0, 380.0);
+      return GridView.builder(
+        padding: const EdgeInsets.only(bottom: 4),
+        physics: const ClampingScrollPhysics(),
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          crossAxisSpacing: spacing,
+          mainAxisSpacing: 10,
+          childAspectRatio: itemW / itemH,
+        ),
+        itemCount: count,
+        itemBuilder: (context, i) => i < _slots.length
+            ? _HeroSlotView(host: this, controller: _slots[i], height: itemH)
+            : HeroPickCard(
+                key: ValueKey('hero-slot-$i-${_heroes[i].name}'),
+                hero: _heroes[i],
+                slot: i,
+                selected: _selected == i,
+                height: itemH,
+                onTap: _canPick ? () => _onSlotTap(i) : null,
+                onReroll: _canPick &&
+                        !_rerolledSlots.contains(i) &&
+                        _rerollPending == null
+                    ? () => _onSlotReroll(i)
+                    : null,
+                rerolled: _rerolledSlots.contains(i),
+                pending: _rerollPending == i,
+                onPreview: () => _previewSkills(_heroes[i]),
+              ),
+      );
+    });
+  }
+
+  /// 竖屏底部固定区：叫分（不叫/100/200/300）或确认出战。
+  Widget _buildMobileBottomBar() {
+    if (_phase == 'BID' && _bidPromptOpen) {
+      return _buildMobileBidBar();
+    }
+    if (_canPick || _pickSent) {
+      final hero = _selected == null ? null : _heroes[_selected!];
+      final String status = _pickSent
+          ? '已确认 · 等待其他玩家…'
+          : (hero == null ? '点击一名武将卡选中，再确认出战' : '已选中【${hero.name}】');
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(status,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Color(0xFFE8D9B0), fontSize: 13)),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 48,
+            child: ElevatedButton.icon(
+              onPressed: (!_canPick || _selected == null || _pickSent)
+                  ? null
+                  : () => _afterPointer(_confirmPick),
+              icon: const Icon(Icons.check_circle, size: 18),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFFFC107),
+                foregroundColor: Colors.black,
+                disabledBackgroundColor: const Color(0x33FFFFFF),
+                disabledForegroundColor: Colors.white38,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              label: const Text('确认出战',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+            ),
+          ),
+        ],
+      );
+    }
+    return SizedBox(
+      height: 48,
+      child: Center(
+        child: Text(
+          _phase == 'BID'
+              ? (_myBid == null ? '等待其他玩家叫分…' : '你已叫分 ${_myBid == 0 ? '不叫' : '$_myBid 分'}，等待结果…')
+              : '全员选定后自动进入牌局',
+          style: const TextStyle(color: Colors.white54, fontSize: 13),
+        ),
+      ),
+    );
+  }
+
+  /// 竖屏叫分栏：4 个按钮等宽铺满，热区 48dp。
+  Widget _buildMobileBidBar() {
+    Widget btn(String label, bool enabled, VoidCallback onTap, Color color) {
+      return Expanded(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 3),
+          child: SizedBox(
+            height: 48,
+            child: ElevatedButton(
+              onPressed: enabled ? onTap : null,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: color,
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: const Color(0xFF2A2A2A),
+                disabledForegroundColor: Colors.white24,
+                padding: EdgeInsets.zero,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(label,
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_bidOrder.isNotEmpty) ...[
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              for (final line in _bidOrder)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: const Color(0x33FFC94D),
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(color: const Color(0x55FFC94D)),
+                  ),
+                  child: Text(line,
+                      style: const TextStyle(color: Color(0xFFE8D9B0), fontSize: 11)),
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+        ],
+        Text(
+            '当前最高叫分：$_bidHighest 分${_bidLeader.isEmpty ? '（尚无人叫分）' : '（$_bidLeader）'}',
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Color(0xFFFFE082), fontSize: 12)),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            btn('不叫', true, () => _afterPointer(() => _bid(0)), const Color(0xFF546E7A)),
+            btn('100 分', 100 > _bidHighest, () => _afterPointer(() => _bid(100)),
+                const Color(0xFF8D6E63)),
+            btn('200 分', 200 > _bidHighest, () => _afterPointer(() => _bid(200)),
+                const Color(0xFF8D6E63)),
+            btn('300 分', 300 > _bidHighest, () => _afterPointer(() => _bid(300)),
+                const Color(0xFFFFB300)),
+          ],
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final bool mobile = ScreenLayout.isPortraitMobile(context);
     return Scaffold(
       backgroundColor: const Color(0xFF0B0705),
-      body: ScaledStage(
+      body: mobile ? _buildMobileBody() : ScaledStage(
         child: DecoratedBox(
           decoration: const BoxDecoration(
             gradient: LinearGradient(
@@ -1461,7 +1794,9 @@ class _HeroPickCardState extends State<HeroPickCard> {
     final hero = widget.hero;
     final forceColor = hero.color;
     final selected = widget.selected;
-    final cardH = (widget.height - 39).clamp(200.0, 540.0);
+    final bool mobile = ScreenLayout.isPortraitMobile(context);
+    final double actionH = mobile ? 44 : 32;
+    final cardH = (widget.height - (actionH + 7)).clamp(200.0, 540.0);
     final bool disabled = widget.pending || widget.rerolled;
     final forceChar = hero.force.isEmpty ? '?' : hero.force.substring(0, 1);
     return Column(
@@ -1639,7 +1974,7 @@ class _HeroPickCardState extends State<HeroPickCard> {
         ),
         const SizedBox(height: 7),
         SizedBox(
-          height: 32,
+          height: actionH,
           child: Row(
             children: [
               Expanded(

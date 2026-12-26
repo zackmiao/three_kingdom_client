@@ -452,6 +452,7 @@ extension _GameRoomViewExt on _GameRoomScreenState {
           // 以公开标记或技能表新增形式下发，由 _noteGainedSkills 维护
           gainedSkills: _gainedSkillTags[o.id] ?? const <String>[],
           failedMissions: o.failedMissions,
+          extraDefDistance: o.extraDefDistance,
           name: o.name,
           hero: _changShiMain[o.id] ?? o.hero,
           hp: o.hp,

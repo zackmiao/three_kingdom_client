@@ -36,6 +36,8 @@ class CardCatalog {
     'WAN_JIAN_QI_FA': CardInfo('万箭齐发', '锦囊牌', '所有其他角色需打出【闪】，否则受到 1 点伤害', trickColor),
     'TAO_YUAN_JIE_YI': CardInfo('桃园结义', '锦囊牌', '所有角色各回复 1 点体力', trickColor),
     'WU_GU_FENG_DENG': CardInfo('五谷丰登', '锦囊牌', '亮出等同存活人数的牌，按顺序各取一张', trickColor),
+    'JIE_DAO_SHA_REN': CardInfo('借刀杀人', '锦囊牌',
+        '出牌阶段，对装备区里有武器牌的一名其他角色使用，令其对其攻击范围内一名角色使用【杀】，否则将武器交给你', trickColor),
     'HUO_GONG': CardInfo('火攻', '锦囊牌', '目标展示一张手牌，你弃同花色牌对其造成 1 点火焰伤害', trickColor),
     'TIE_SUO_LIAN_HUAN': CardInfo('铁索连环', '锦囊牌', '横置或重置角色；也可重铸（弃置后摸一张）', trickColor),
     'QI_ZHENG_XIANG_SHENG': CardInfo(
@@ -61,6 +63,8 @@ class CardCatalog {
     'FANG_TIAN_HUA_JI': CardInfo('方天画戟', '装备牌', '攻击范围 4，使用最后一张手牌【杀】时可额外指定至多两个目标', equipColor),
     'QI_LIN_GONG': CardInfo('麒麟弓', '装备牌', '攻击范围 5，造成伤害时可弃置目标一匹马', equipColor),
     'GU_DING_DAO': CardInfo('古锭刀', '装备牌', '攻击范围 2，目标无手牌时【杀】伤害 +1', equipColor),
+    'QING_LONG_YAN_YUE_DAO': CardInfo('青龙偃月刀', '装备牌',
+        '攻击范围 3，你使用的【杀】被【闪】抵消时，可再使用一张【杀】', equipColor),
     'ZHU_QUE_YU_SHAN': CardInfo('朱雀羽扇', '装备牌', '攻击范围 4，可将普通【杀】当【火杀】使用', equipColor),
     'DEFENSIVE_HORSE': CardInfo('+1马', '装备牌', '其他角色计算与你的距离 +1', equipColor),
     'OFFENSIVE_HORSE': CardInfo('-1马', '装备牌', '你计算与其他角色的距离 -1', equipColor),

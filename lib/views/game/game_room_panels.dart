@@ -22,10 +22,11 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
           // 手机/窄舞台自动按 34% 收窄（不小于 300），避免把中段手牌区挤没。
           final double rightWidth =
               (bottomBox.maxWidth * 0.34).clamp(300.0, 400.0).toDouble();
-          return Row(
+          final bool mobile = ScreenLayout.isPortraitMobile(context);
+          final Widget board = Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _buildLeftTools(),
+                if (!mobile) _buildLeftTools(),
                 // 手牌
                 Expanded(
                   child: Stack(
@@ -33,12 +34,14 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                       Positioned.fill(
                         child: HandCardArea(
                           key: _handKey,
-                          handCards: _orderedHandCards,
+                          handCards: _visibleHandCards,
+                          emptyText: _handFiltering ? '没有符合条件的手牌' : '手牌区空空如也',
                           selectedIndices: _selectedIndices,
                           maxHandCards: _maxHandCards,
                           enabled: _askPrompt != null,
                           isPlayable: _isCardPlayableNow,
-                          onReorderCards: _onHandReorder,
+                          // 过滤模式只显示匹配项，此时禁止拖动理牌（隐藏牌不能被重排丢掉）
+                          onReorderCards: _handFiltering ? null : _onHandReorder,
                           shaBonus: _myMarks.any((m) => m.name.contains('酒')),
                           // 技能转化：模式一（多选声明）在选中牌中央贴铭牌；
                           // 模式二（唯一声明）改为给所有可转化手牌贴下半部横向铭牌
@@ -234,8 +237,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                                   _isZhiHengMode ||
                                   isJuShou ||
                                   _activeSkill == '天妒' ||
-                                  _activeSkill == '乱击' ||
-                                  _activeSkill == '突袭';
+                                  _activeSkill == '乱击';
                               if (canMultiSelect) {
                                 if (_selectedIndices.contains(card.index)) {
                                   _selectedIndices.remove(card.index);
@@ -302,9 +304,37 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                     ],
                   ),
                 ),
-                _buildRightZone(rightWidth),
+                if (!mobile) _buildRightZone(rightWidth),
               ],
             );
+          if (!mobile) return board;
+          // 手机竖屏：上排「我的迷你武将卡 + 技能横条」，下排是等比缩放的
+          // 横向手牌区（仍复用整套手牌点选/滑动多选/装备滑入交互）。
+          return Column(
+            children: [
+              _buildMobileSelfStrip(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                color: const Color(0x33000000),
+                child: _buildMobileSkillBar(),
+              ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (ctx, box) => Align(
+                    alignment: Alignment.bottomCenter,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: SizedBox(
+                        width: box.maxWidth,
+                        height: 182,
+                        child: board,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
         },
       ),
     );
@@ -618,7 +648,172 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
 
   /// 悬浮提示条（提示文案 + 放大版【确定】/【取消】+ 倒计时）：
   /// 独立图层，悬在手牌区正上方，不再占用底部手牌区的高度。
+  /// 开启搜牌 / 分类视图时，检索面板叠在提示条上方（同一图层内 Column 向上生长，不挤压手牌）。
   Widget _buildPromptBar() {
+    final prompt = _buildPromptBarInner();
+    if (!_handSearchOpen) return prompt;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // 轻量展开动画（淡入 + 上滑），不重建手牌区
+        TweenAnimationBuilder<double>(
+          tween: Tween<double>(begin: 0, end: 1),
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutCubic,
+          builder: (context, t, child) => Opacity(
+            opacity: t,
+            child: Transform.translate(
+              offset: Offset(0, (1 - t) * 10),
+              child: child,
+            ),
+          ),
+          child: _buildHandSearchPanel(),
+        ),
+        prompt,
+      ],
+    );
+  }
+
+  /// 搜牌 / 分类视图面板：分类胶囊 + 关键字搜索框，实时过滤高亮手牌。
+  Widget _buildHandSearchPanel() {
+    final total = _handCards.length;
+    final visible = _visibleHandCards.length;
+    return Align(
+      alignment: Alignment.bottomCenter,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+        constraints: const BoxConstraints(maxWidth: 980),
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        decoration: BoxDecoration(
+          color: const Color(0xF2140E09),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0x88D4AF37)),
+          boxShadow: const [
+            BoxShadow(color: Color(0x55000000), blurRadius: 6, offset: Offset(0, 2)),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(children: [
+              const Icon(Icons.search, size: 15, color: Color(0xFFFFE082)),
+              const SizedBox(width: 6),
+              const Text('搜牌 · 分类视图',
+                  style: TextStyle(
+                      color: Color(0xFFFFE082), fontSize: 12, fontWeight: FontWeight.w800)),
+              const SizedBox(width: 8),
+              Text('显示 $visible / $total 张',
+                  style: const TextStyle(color: Colors.white54, fontSize: 11)),
+              const Spacer(),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _closeHandSearch,
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text('退出检索',
+                        style: TextStyle(color: Color(0xFFFFD9A0), fontSize: 11)),
+                    SizedBox(width: 2),
+                    Icon(Icons.close, size: 13, color: Color(0xFFFFD9A0)),
+                  ]),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 6),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final k in HandFilterKind.values) _handFilterChip(k),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            SizedBox(
+              height: 32,
+              child: TextField(
+                controller: _handQueryCtrl,
+                onChanged: _setHandQuery,
+                style: const TextStyle(color: Color(0xFFF3E6D0), fontSize: 12),
+                cursorColor: const Color(0xFFFFD98A),
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: '搜索牌名 / 点数 / 花色（如：无懈、火杀、黑桃7、♠K）',
+                  hintStyle: const TextStyle(color: Color(0x88FFFFFF), fontSize: 11),
+                  prefixIcon: const Icon(Icons.filter_alt_outlined,
+                      size: 15, color: Color(0xAAFFE0B2)),
+                  prefixIconConstraints:
+                      const BoxConstraints(minWidth: 28, minHeight: 28),
+                  suffixIcon: _handQuery.isEmpty
+                      ? null
+                      : GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            _handQueryCtrl.clear();
+                            _setHandQuery('');
+                          },
+                          child: const Icon(Icons.clear,
+                              size: 15, color: Color(0xCCFFFFFF)),
+                        ),
+                  suffixIconConstraints:
+                      const BoxConstraints(minWidth: 28, minHeight: 28),
+                  filled: true,
+                  fillColor: const Color(0x22FFFFFF),
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: const BorderSide(color: Color(0x55D4AF37)),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: const BorderSide(color: Color(0xFFD4AF37), width: 1.2),
+                  ),
+                ),
+              ),
+            ),
+            if (_handFiltering) ...[
+              const SizedBox(height: 4),
+              const Text('仅显示匹配手牌（可正常选中 / 打出 / 拖拽）；点左侧「搜牌」或右上「退出检索」恢复完整手牌。',
+                  style: TextStyle(color: Color(0x99FFFFFF), fontSize: 10)),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _handFilterChip(HandFilterKind kind) {
+    final selected = _handFilter == kind;
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _setHandFilter(kind),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: selected ? const Color(0xFF5A3E12) : const Color(0x22FFFFFF),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected ? const Color(0xFFE0B655) : const Color(0x33FFFFFF),
+            ),
+          ),
+          child: Text(
+            kind.label,
+            style: TextStyle(
+              color: selected ? const Color(0xFFFFE08A) : Colors.white70,
+              fontSize: 11,
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w500,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPromptBarInner() {
     if (_askPrompt == null && !_isConverting) return const SizedBox.shrink();
     final Widget bar = ActionPromptBar(
       prompt: _displayPrompt,
@@ -822,6 +1017,8 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
   Widget _buildConversionLayer() {
     if (!_isConverting || !_conversionNeedsPanel) return const SizedBox.shrink();
     final spec = _conversionSpec;
+    final bool mobile = ScreenLayout.isPortraitMobile(context);
+    final bool multiColumn = !mobile && _conversionOptions.length > 8;
     return Stack(
       children: [
         if (_selectedIndices.isEmpty) const Positioned.fill(child: ConversionVignette()),
@@ -833,9 +1030,12 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
               options: _conversionOptions,
               selectedIndex: _conversionOption,
               collapsed: _selectedIndices.isNotEmpty,
-              // 多牌型转化（如【滔乱】18 项）用三列网格 + 可滚动，避免压到操作栏与手牌区
-              columns: _conversionOptions.length > 8 ? 3 : 1,
-              width: _conversionOptions.length > 8 ? 660 : 560,
+              // 多牌型转化（如【滔乱】18 项）用三列网格 + 可滚动，避免压到操作栏与手牌区；
+              // 手机竖屏宽度不足，统一单列并交给 SkillConversionOverlay 内部 clamp。
+              columns: multiColumn ? 3 : 1,
+              width: multiColumn
+                  ? 660
+                  : (mobile ? MediaQuery.sizeOf(context).width - 28 : 560),
               // 次数用尽的声明项灰化并加锁（杀/雷杀/火杀 用尽、酒已喝过）
               lockedOptions:
                   _conversionOptions.where(_conversionOptionLocked).toSet(),
@@ -919,9 +1119,9 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
           tool(Icons.sort, '按类型', () {
             _sortHandBy((a, b) => a.typePriority.compareTo(b.typePriority));
           }),
-          tool(Icons.sort_by_alpha, '按点数', () {
-            _sortHandBy((a, b) => a.pointValue.compareTo(b.pointValue));
-          }),
+          // 搜牌 / 分类视图：替代原先的「按点数」按钮（按类型排序保留）
+          tool(_handSearchOpen ? Icons.manage_search : Icons.search, '搜牌', _toggleHandSearch,
+              active: _handSearchOpen),
           // 根 build 不再随 _refresh 重建：打开战况抽屉前主动重建一次，
           // 让抽屉拿到最新的战报日志列表。
           if (AppSettings.instance.showBattleLog)
@@ -1064,6 +1264,7 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
                         equipOverlay: _buildEquipOverlay(),
                         // 装备栏实际行数：席位卡据此把手牌数菱形/昵称上移到安全区
                         equipRowCount: _myEquipRowCount,
+                        extraDefDistance: _extraDefDistance,
                         equips: '',
                         judges: _judgeAreaCards,
                         marks: const <String>[],
@@ -1209,7 +1410,9 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
               ]
             : const [BoxShadow(color: Color(0x66FFB300), blurRadius: 8)]);
     // 紧凑横条：高度再收一档（36/42 → 30/34），贴合主将卡左边缘
-    final double chipH = compact ? 30 : 34;
+    // 手机竖屏：技能键满足 44dp 最小触控热区。
+    final double chipH =
+        ScreenLayout.isPortraitMobile(context) ? 44 : (compact ? 30 : 34);
     final Widget plaque = GestureDetector(
       onTap: () {
         // 技能按钮点击音（主动技切换转化模式 / 被动技看描述都会响）
@@ -1645,14 +1848,18 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
     });
   }
 
-  /// 主视角装备栏实际渲染的行数（有装备 / 已废除的槽位才算一行）。
+  /// 主视角装备栏实际渲染的行数（有装备 / 已废除的槽位才算一行；
+  /// 未装备防御马但技能提供额外防御距离 +X 时，+1 马槽位也占一行）。
   int get _myEquipRowCount {
     bool row(String name, String key) =>
         (name != '无' && name.isNotEmpty) || _abolishedSlots.contains(key);
+    final bool defRow = row(_defHorse, 'DEFENSIVE_HORSE');
+    final bool extraDefRow = !defRow && _extraDefDistance > 0;
     return (row(_weapon, 'WEAPON') ? 1 : 0) +
         (row(_armor, 'ARMOR') ? 1 : 0) +
         (row(_offHorse, 'OFFENSIVE_HORSE') ? 1 : 0) +
-        (row(_defHorse, 'DEFENSIVE_HORSE') ? 1 : 0);
+        (defRow ? 1 : 0) +
+        (extraDefRow ? 1 : 0);
   }
 
   /// 主视角装备浓缩条：直接叠在主将卡底部半透明深色区（参照官方参考图）。
@@ -1665,7 +1872,18 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
     void add(String icon, String label, String name, String eqKey) {
       final bool has = name != '无' && name.isNotEmpty;
       final bool abolished = _abolishedSlots.contains(eqKey);
-      if (!has && !abolished) return;
+      // 未装备防御马但技能提供额外防御距离 +X（据辽 / 势敌·阴等）时，+1 马槽位显示 +X
+      final bool skillDefRow = eqKey == 'DEFENSIVE_HORSE' &&
+          !has &&
+          !abolished &&
+          _extraDefDistance > 0;
+      if (!has && !abolished && !skillDefRow) return;
+      // 已装备防御马时，把技能 +x 与马自身 +1 合并显示为 +(x+1)
+      final bool mergeDefHorse =
+          eqKey == 'DEFENSIVE_HORSE' && has && _extraDefDistance > 0;
+      final String displayName = mergeDefHorse
+          ? '$name +${_extraDefDistance + 1}'
+          : (skillDefRow ? '+$_extraDefDistance' : name);
       final bool picking = _activeSkill == '据守';
       final bool picked = _juShouEquips.contains(eqKey);
       // 【贯石斧】：与弃牌阶段同一套多选状态机 —— 除【贯石斧】本身以外的已装备牌都可点亮
@@ -1775,14 +1993,20 @@ extension _GameRoomPanelsExt on _GameRoomScreenState {
         EquipStripRow(
           icon: icon,
           slotKey: eqKey,
-          name: name,
+          name: displayName,
           suitSymbol: has ? symbol : '',
           point: has ? point : '',
           isRed: red,
           highlighted: lit,
           abolished: abolished,
           onTap: onTap,
-          tooltip: has ? '$label：$name' : '$label：已废除',
+          tooltip: has
+              ? (mergeDefHorse
+                  ? '$label：$name（防御距离 +${_extraDefDistance + 1}）'
+                  : '$label：$name')
+              : (skillDefRow
+                  ? '$label：防御距离 +$_extraDefDistance（技能加成）'
+                  : '$label：已废除'),
         ),
       );
     }
